@@ -108,7 +108,7 @@ Log in with `/connect` and the provider shows up. Switch providers on or off in 
 <tr>
 <td valign="top">
 
-| American | Plans |
+| American/EU | Plans |
 | --- | --- |
 | [Anthropic (Claude)](docs/readme/providers.md#anthropic-claude)\* | Personal · Business |
 | [Claude API](docs/readme/providers.md#claude-api)\* | Personal · Business |
@@ -118,6 +118,7 @@ Log in with `/connect` and the provider shows up. Switch providers on or off in 
 | GitHub Copilot | Personal · [Business](docs/readme/providers.md#github-copilot)\* |
 | [Google AGY](docs/readme/providers.md#google-agy-quick-setup)\* | Personal · Business |
 | [Google AGY (ACP)](docs/readme/providers.md#google-agy-acp)\* | Personal · Business |
+| Mistral AI | Personal · Business |
 | Ollama Cloud | Personal |
 | OpenAI | Personal · Business |
 | OpenCode Go | Personal |

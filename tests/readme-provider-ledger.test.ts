@@ -7,7 +7,7 @@ function read(path: string): string {
   return readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 }
 
-const REGIONS = ["American", "Chinese"] as const;
+const REGIONS = ["American/EU", "Chinese"] as const;
 const PLANS = ["Personal", "Business"] as const;
 
 type Region = (typeof REGIONS)[number];
