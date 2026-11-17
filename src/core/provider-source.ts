@@ -242,10 +242,14 @@ function storeProvider(
   ctx: QuotaProviderContext,
   checkingMinIntervalMs: number,
   definition?: QuotaProviderDefinition,
+  liveLocal = false,
 ): StoreProvider {
   const settingsKey = providerSettingsKey(provider.id, ctx.config, definition);
   let minIntervalMs = definition?.minIntervalMs;
-  if (provider.minIntervalMs !== undefined) {
+  if (liveLocal) {
+    // Local data in place of the provider's own request: its floor doesn't apply.
+    minIntervalMs = 0;
+  } else if (provider.minIntervalMs !== undefined) {
     minIntervalMs = Math.max(provider.minIntervalMs, checkingMinIntervalMs, minIntervalMs ?? 0);
   } else if (isLiveLocalUsageProviderId(provider.id)) {
     // Cursor counts OpenCode's own history: cheap, and stale at once.
@@ -360,8 +364,33 @@ async function readProviderSource(
     (definition) => definition.minIntervalMs !== undefined,
   );
   const { minIntervalMs } = loaded.settings.providers.checking;
+  const usageAccounts = await Promise.all(
+    enabled.map(async (provider, index) => {
+      if (!available[index] || !provider.usageAccounts) return [];
+      try {
+        return Object.entries((await provider.usageAccounts(ctx)) ?? {}).map(
+          ([id, account]) => [id, { providerId: provider.id, account }] as const,
+        );
+      } catch {
+        return [];
+      }
+    }),
+  );
+  const providerAccounts = Object.fromEntries(usageAccounts.flat());
+  const liveLocal = await Promise.all(
+    enabled.map(async (provider, index) => {
+      if (!available[index] || !provider.liveLocalUsage) return false;
+      try {
+        return await provider.liveLocalUsage(ctx);
+      } catch {
+        return false;
+      }
+    }),
+  );
+  const liveLocalIds = new Set(enabled.filter((_, index) => liveLocal[index]).map(({ id }) => id));
   return {
     ...(scoped.length ? { scope: JSON.stringify(scoped) } : {}),
+    ...(Object.keys(providerAccounts).length ? { providerAccounts } : {}),
     providers: enabled
       .filter((_, index) => available[index])
       .flatMap((provider) =>
@@ -369,7 +398,7 @@ async function readProviderSource(
           ? customDefinitions.map((definition) =>
               storeProvider(provider, ctx, minIntervalMs, definition),
             )
-          : [storeProvider(provider, ctx, minIntervalMs)],
+          : [storeProvider(provider, ctx, minIntervalMs, undefined, liveLocalIds.has(provider.id))],
       ),
     minIntervalMs,
     providerIdsForModel: (model) => providerIdsForModel(providers, ctx, model),

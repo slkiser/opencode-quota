@@ -43,7 +43,7 @@ import {
 } from "./lib/opencode-auth.js";
 import { reconcileDetectedProvidersInGlobalConfig } from "./lib/opencode-config-providers.js";
 import { resolvePricingKey } from "./lib/pricing-key.js";
-import { getQuotaProviderRuntimeIds } from "./lib/provider-metadata.js";
+import { getQuotaProviderIdsForRuntimeId } from "./lib/provider-metadata.js";
 import { statusReport } from "./lib/quota-dialog-commands.js";
 import {
   containsQuotaReport,
@@ -162,8 +162,8 @@ export function createQuotaServerPlugin(
                 (id) =>
                   runtime.has(id) ||
                   (id !== "google-agy-acp" &&
-                    !getQuotaProviderRuntimeIds(id).some(
-                      (runtimeId) => runtimeId !== id && runtime.has(runtimeId),
+                    ![...runtime].some((runtimeId) =>
+                      getQuotaProviderIdsForRuntimeId(runtimeId).some((owner) => owner === id),
                     )),
               ),
             });
