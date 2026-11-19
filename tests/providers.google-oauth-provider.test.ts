@@ -26,6 +26,7 @@ import {
 import { __resetResolvedAuthIdentityForTests } from "../src/lib/resolved-auth-identity.js";
 import { googleAgyProvider } from "../src/providers/google-agy.js";
 import { googleGeminiCliProvider } from "../src/providers/google-gemini-cli.js";
+import { errorWords } from "../src/view/row-facts.js";
 import type { CredentialDatabaseRow } from "./helpers/credential-database.js";
 import { createFakeIntegration, type FakeCredential } from "./helpers/fake-integration.js";
 import { NO_PROJECT_DIRECTORY } from "./helpers/opencode-folders.js";
@@ -179,6 +180,18 @@ describe.each(PROVIDERS)("$name provider", (flavor) => {
 
     expect(fetched.rows).toEqual([]);
     expect(errorDebug(fetched)).toEqual([`[${name} work]: ${name} quota API error: 500`]);
+  });
+
+  it("shows an unreachable token refresh as a network error", async () => {
+    installCompanion(flavor);
+    world.storeLogins([googleLogin(flavor, "work")]);
+    fakeHttp((url) => {
+      if (url === "https://oauth2.googleapis.com/token") throw new Error("socket hang up");
+      return new Response("{}", { status: 401 });
+    });
+
+    const fetched = await fetchRows(provider);
+    expect(errorWords({ name, error: fetched.error }, Date.now())).toBe(`Can't reach ${name}`);
   });
 
   it("passes the request timeout only when the user configured it", async () => {

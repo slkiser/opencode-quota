@@ -305,6 +305,8 @@ async function refreshAccessToken(
   const { failure } = reply;
   if (failure.kind === "timeout")
     return { error: "Token refresh timeout", facts: failureFacts(failure) };
+  if (failure.kind === "network")
+    return { error: "Token refresh failed", facts: failureFacts(failure) };
   if (failure.kind !== "http") return { error: "Token refresh failed" };
   // Google answers a refresh token or client it no longer accepts with 400.
   const facts = failureFacts(failure, failure.status === 400 ? "login_expired" : failure.code);
