@@ -95,6 +95,7 @@ describe.runIf(POSIX)("google-agy-acp quota", () => {
     const fetched = await fetchRows(googleAgyAcpProvider);
 
     expect(agy.runs()).toEqual(["-p /usage --output-format json"]);
+    expect(fetched.rows.map((row) => row.method)).toEqual(Array(4).fill("local_cli"));
     expect(rowSummary(fetched.rows)).toEqual([
       [
         "google-agy-acp.gemini.weekly",

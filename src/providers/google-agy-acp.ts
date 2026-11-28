@@ -10,8 +10,8 @@ import {
   keySlug,
   type ProviderFetchResult,
   type ProviderRow,
-  quotaRow,
   WEEKLY,
+  windowRows,
 } from "./contract.js";
 
 const PROVIDER_ID = "google-agy-acp";
@@ -81,13 +81,22 @@ function usageRows(groups: readonly UsageGroup[]): ProviderRow[] {
         bucket.window === "weekly" ? WEEKLY : bucket.window === "5h" ? FIVE_HOUR : undefined;
       if (!slot) continue;
       rows.push(
-        quotaRow({
-          key: `${familyKey}.${slot.key}`,
-          label: `${family} ${slot.label}`,
-          window: slot.window,
-          percentRemaining: Math.max(0, Math.min(100, bucket.remaining_fraction * 100)),
-          resetsAt: resetTime(bucket.reset_time),
-        }),
+        ...windowRows(
+          [
+            {
+              slot: {
+                key: `${familyKey}.${slot.key}`,
+                label: `${family} ${slot.label}`,
+                window: slot.window,
+              },
+              value: {
+                percentRemaining: Math.max(0, Math.min(100, bucket.remaining_fraction * 100)),
+                resetTimeIso: resetTime(bucket.reset_time),
+              },
+            },
+          ],
+          "local_cli",
+        ),
       );
     }
   }
