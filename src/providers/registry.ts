@@ -16,6 +16,7 @@ import { copilotProvider } from "./copilot.js";
 import { cursorProvider } from "./cursor.js";
 import { deepseekProvider } from "./deepseek.js";
 import { zaiProvider, zhipuProvider } from "./glm-coding-plan.js";
+import { googleAgyAcpProvider } from "./google-agy-acp.js";
 import { googleAgyProvider } from "./google-agy.js";
 import { googleGeminiCliProvider } from "./google-gemini-cli.js";
 import { kimiCodePlanCnProvider, kimiCodePlanGlobalProvider } from "./kimi-code.js";
@@ -44,6 +45,7 @@ const PROVIDERS_BY_ID = {
   "alibaba-token-plan": alibabaTokenPlanProvider,
   "google-gemini-cli": googleGeminiCliProvider,
   "google-agy": googleAgyProvider,
+  "google-agy-acp": googleAgyAcpProvider,
   zai: zaiProvider,
   zhipu: zhipuProvider,
   "minimax-coding-plan": minimaxCodingPlanProvider,

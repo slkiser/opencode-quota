@@ -24,6 +24,7 @@ Most providers work automatically. `Automatic` means OpenCode Quota reuses the l
 | Cursor             | [Needs setup](#cursor)                 | Local estimate     | Budget and spend   |
 | GitHub Copilot     | Automatic                              | Remote API         | Budget and usage   |
 | Google AGY         | [Needs setup](#google-agy-quick-setup) | Remote API         | Quota              |
+| Google AGY (ACP)   | [Needs setup](#google-agy-acp)         | Local CLI          | Quota              |
 | Ollama Cloud       | Automatic                              | Remote API         | Quota and balance  |
 | OpenAI             | Automatic                              | Remote API         | Quota and credits  |
 | OpenCode Go        | Automatic                              | Remote API         | Quota              |
@@ -45,6 +46,7 @@ Most providers work automatically. `Automatic` means OpenCode Quota reuses the l
 | Gemini CLI              | [Needs setup](#gemini-cli)             | Remote API         | Quota              |
 | GitHub Copilot          | [Needs setup](#github-copilot)         | Remote API         | Budget and usage   |
 | Google AGY              | [Needs setup](#google-agy-quick-setup) | Remote API         | Quota              |
+| Google AGY (ACP)        | [Needs setup](#google-agy-acp)         | Local CLI          | Quota              |
 | OpenAI                  | Automatic                              | Remote API         | Quota and credits  |
 | OpenCode Zen            | Automatic                              | Remote API         | Budget and balance |
 | OpenRouter              | Automatic                              | Remote API         | Budget and spend   |
@@ -455,6 +457,15 @@ opencode auth login google-agy
 - It shows the companion's grouped weekly and five-hour windows for each account. AGY logins copied from OpenCode 1 keep working.
 - Sign-ins made with [`opencode-antigravity-auth`](https://github.com/NoeFabris/opencode-antigravity-auth) (stored under `google`) show here too, and Gemini CLI skips them. A sign-in copied from OpenCode 1 counts once its account has been in that plugin's `antigravity-accounts.json` while OpenCode runs. The companion above is still needed for its OAuth client.
 - If the login has no project id, set `OPENCODE_AGY_PROJECT_ID`, or `providers.google-agy.settings.projectId` in [OpenCode config](troubleshooting.md#opencode-config-files) (the OpenCode 1 form `provider.google-agy.options.projectId` also works).
+
+<a id="google-agy-acp"></a>
+
+### Google AGY (ACP)
+
+For the `google-agy-acp` provider of [`@anthonyhaussman/opencode-agy-auth`](https://github.com/anthonyhaussman/opencode-agy-auth), which drives your local `agy` CLI. Sign in with `agy` itself; quota runs `agy -p /usage --output-format json` and shows the weekly and five-hour windows for each model family.
+
+- The CLI is `agy` on `PATH`, or the path in `OPENCODE_AGY_PATH` (the same variable the plugin reads).
+- Results are not cached: the agy login lives in agy, so quota cannot tell when it changes.
 
 <a id="gemini-cli"></a>
 
