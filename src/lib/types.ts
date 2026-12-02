@@ -224,6 +224,8 @@ export interface OpenCodeGoWindow {
   percentRemaining: number;
   /** Canonical ISO reset timestamp. */
   resetTimeIso: string;
+  /** Canonical ISO period start, when the provider reports one. */
+  startTimeIso?: string;
 }
 
 /** Strictly validated result from the OpenCode Go usage API. */

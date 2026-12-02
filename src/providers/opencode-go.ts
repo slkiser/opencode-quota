@@ -84,6 +84,7 @@ function goRows(
         ...OPENCODE_GO_SLOTS[window],
         percentRemaining: result[window].percentRemaining,
         resetsAt: result[window].resetTimeIso,
+        ...(result[window].startTimeIso ? { windowStartedAt: result[window].startTimeIso } : {}),
       }),
   );
 }
