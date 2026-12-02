@@ -52,6 +52,13 @@ function isValidOffsetIsoTimestamp(value: string): boolean {
   );
 }
 
+/** A valid offset-qualified timestamp in canonical UTC form, or null. */
+function canonicalStartTime(value: unknown): string | null {
+  if (typeof value !== "string" || !isValidOffsetIsoTimestamp(value)) return null;
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? new Date(time).toISOString() : null;
+}
+
 /** All three windows in order; the first invalid window fails the whole response. */
 function normalizeWindows(
   normalize: (windowKey: OpenCodeGoWindowKey) => OpenCodeGoWindow | OpenCodeGoResult,
@@ -172,6 +179,7 @@ function normalizeConsoleMeter(
   windowKey: OpenCodeGoWindowKey,
   meter: Record<string, unknown>,
   fallbackResetsAtIso: string | null,
+  fallbackStartsAtIso: string | null,
 ): OpenCodeGoWindow | OpenCodeGoResult {
   const limit = asMicroCents(meter.limitMicroCents);
   const used = asMicroCents(meter.usedMicroCents);
@@ -192,11 +200,16 @@ function normalizeConsoleMeter(
     return contractError(`console ${windowKey} resetsAt is missing or invalid`);
   }
 
+  const startTimeIso =
+    canonicalStartTime(meter.startsAt) ??
+    (windowKey === "monthly" ? canonicalStartTime(fallbackStartsAtIso) : null);
+
   return {
     status: percent >= 100 ? "rate-limited" : "ok",
     usagePercent: percent,
     percentRemaining: 100 - percent,
     resetTimeIso: new Date(resetTime).toISOString(),
+    ...(startTimeIso ? { startTimeIso } : {}),
   };
 }
 
@@ -263,10 +276,11 @@ export async function queryOpenCodeGoConsoleStatus(
   if (!meters) return contractError("console access meters are missing");
 
   const endsAt = typeof access.endsAt === "string" ? access.endsAt : null;
+  const startsAt = typeof access.startsAt === "string" ? access.startsAt : null;
   return normalizeWindows((windowKey) => {
     const meterKey = CONSOLE_METER_KEYS[windowKey];
     const meter = asRecord(meters[meterKey]);
     if (!meter) return contractError(`console ${meterKey} meter is missing`);
-    return normalizeConsoleMeter(windowKey, meter, endsAt);
+    return normalizeConsoleMeter(windowKey, meter, endsAt, startsAt);
   });
 }
