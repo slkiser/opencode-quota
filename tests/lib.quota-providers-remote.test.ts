@@ -517,6 +517,55 @@ describe("openrouter-key-v1", () => {
 });
 
 describe("json-v1", () => {
+  const shortWindow = { field: "duration", equals: "3h" };
+  const shortQuota = jsonSource({
+    mappings: [
+      {
+        resultType: "quota",
+        name: "3h",
+        resetTime: { path: ["limits", shortWindow, "reset_at"], encoding: "iso-8601" },
+        metric: {
+          type: "used-limit",
+          used: { path: ["usage", "3h", "used"] },
+          limit: { path: ["limits", { ...shortWindow }, "cap"] },
+        },
+      },
+    ],
+  });
+  const shortLimit = { duration: "3h", cap: 30, reset_at: "2026-12-04T06:00:00+08:00" };
+  const otherLimit = { duration: "12h", cap: 70, reset_at: "2026-12-04T12:00:00+08:00" };
+  const usageByWindow = { "3h": { used: 9 } };
+
+  it("joins keyed usage to the corresponding limit and reset regardless of array order", async () => {
+    const validated = validateQuotaProviders([shortQuota]);
+    expect(validated.issues).toEqual([]);
+    const definition = validated.value?.[0] as JsonV1Source;
+    const result = await fetchBody(
+      { usage: usageByWindow, limits: [otherLimit, shortLimit] },
+      definition,
+    );
+
+    expect(shown(definition, result).rows).toEqual([
+      expect.objectContaining({
+        label: "3h",
+        percentRemaining: 70,
+        resetsAt: "2026-12-03T22:00:00.000Z",
+      }),
+    ]);
+  });
+
+  it.each([
+    { limits: [otherLimit], issue: "did not match an array item" },
+    { limits: [shortLimit, shortLimit], issue: "matched more than one array item" },
+    {
+      limits: Array.from({ length: 101 }, () => otherLimit),
+      issue: "exceeded the array lookup limit",
+    },
+  ])("rejects an unsafe or ambiguous lookup: $issue", async ({ limits, issue }) => {
+    const result = await fetchBody({ usage: usageByWindow, limits }, shortQuota);
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining(issue) });
+  });
+
   it("shows every row of a definition that passed the checker with the longest label and names", async () => {
     const longest = "😀".repeat(80);
     const checked = validateQuotaProviders([

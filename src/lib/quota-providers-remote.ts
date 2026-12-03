@@ -242,6 +242,22 @@ function exceedsJsonDepth(value: unknown, maxDepth: number): boolean {
 function resolveJsonV1Path(root: unknown, path: JsonV1Path): JsonV1Resolved<unknown> {
   let current = root;
   for (const segment of path) {
+    if (typeof segment !== "string") {
+      if (!Array.isArray(current)) return { ok: false, issue: "had wrong type" };
+      if (current.length > JSON_V1_MAX_ITEMS) {
+        return { ok: false, issue: "exceeded the array lookup limit" };
+      }
+      let match: Record<string, unknown> | undefined;
+      for (const item of current) {
+        if (!isRecord(item) || !Object.hasOwn(item, segment.field)) continue;
+        if (item[segment.field] !== segment.equals) continue;
+        if (match) return { ok: false, issue: "matched more than one array item" };
+        match = item;
+      }
+      if (!match) return { ok: false, issue: "did not match an array item" };
+      current = match;
+      continue;
+    }
     if (!isRecord(current)) return { ok: false, issue: "had wrong type" };
     if (!Object.hasOwn(current, segment)) return { ok: false, issue: "was missing" };
     current = current[segment];

@@ -185,7 +185,9 @@ export type QuotaProviderRemoteFormat = (typeof QUOTA_PROVIDER_REMOTE_FORMATS)[n
 type QuotaProviderMode = (typeof QUOTA_PROVIDER_MODES)[number];
 type QuotaProviderWindowType = (typeof QUOTA_PROVIDER_WINDOW_TYPES)[number];
 
-export type JsonV1Path = string[];
+type JsonV1ArraySelector = { field: string; equals: string };
+
+export type JsonV1Path = Array<string | JsonV1ArraySelector>;
 
 export type JsonV1NumberSource =
   | { path: JsonV1Path; divideBy?: 100 | 1_000 | 1_000_000 }
@@ -571,6 +573,19 @@ function normalizeJsonV1StaticText(value: unknown, maxCodePoints: number): strin
   return length >= 1 && length <= maxCodePoints ? normalized : null;
 }
 
+function isJsonV1PathText(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    codePointLength(value) >= 1 &&
+    codePointLength(value) <= JSON_V1_MAX_PATH_SEGMENT_CODE_POINTS &&
+    !ASCII_OR_UNICODE_CONTROL_PATTERN.test(value)
+  );
+}
+
+function isJsonV1Property(value: unknown): value is string {
+  return isJsonV1PathText(value) && !JSON_V1_FORBIDDEN_PATH_SEGMENTS.has(value);
+}
+
 function validateJsonV1Path(
   value: unknown,
   key: string,
@@ -585,20 +600,25 @@ function validateJsonV1Path(
     return undefined;
   }
 
-  const path: string[] = [];
+  const path: JsonV1Path = [];
   for (let index = 0; index < value.length; index += 1) {
     const segment = value[index];
-    if (
-      typeof segment !== "string" ||
-      codePointLength(segment) < 1 ||
-      codePointLength(segment) > JSON_V1_MAX_PATH_SEGMENT_CODE_POINTS ||
-      ASCII_OR_UNICODE_CONTROL_PATTERN.test(segment) ||
-      JSON_V1_FORBIDDEN_PATH_SEGMENTS.has(segment)
-    ) {
-      adapterIssue(issues, `${key}[${index}]`, "expected a safe 1-64 code point property segment");
+    const segmentKey = `${key}[${index}]`;
+    if (isJsonV1Property(segment)) {
+      path.push(segment);
       continue;
     }
-    path.push(segment);
+    if (!isRecord(segment)) {
+      adapterIssue(issues, segmentKey, "expected a safe property segment or array selector");
+      continue;
+    }
+    validateKnownAdapterFields(segment, ["field", "equals"], segmentKey, issues);
+    const { field, equals } = segment;
+    if (!isJsonV1Property(field) || !isJsonV1PathText(equals)) {
+      adapterIssue(issues, segmentKey, "expected a safe field and a 1-64 code point match string");
+      continue;
+    }
+    path.push({ field, equals });
   }
   return path.length === value.length ? path : undefined;
 }

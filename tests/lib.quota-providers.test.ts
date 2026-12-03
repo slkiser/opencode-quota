@@ -534,6 +534,16 @@ describe("quotaProviders schema", () => {
       `${M0}.metric.value.path[0]`,
     ],
     [
+      "forbidden array selector field",
+      jsonV1(usedFrom({ path: ["limits", { field: "__proto__", equals: "3h" }, "cap"] })),
+      `${M0}.metric.value.path[1]`,
+    ],
+    [
+      "array selector match must be a string",
+      jsonV1(usedFrom({ path: ["limits", { field: "duration", equals: 3 }, "cap"] })),
+      `${M0}.metric.value.path[1]`,
+    ],
+    [
       "unknown nested field",
       jsonV1(
         usage({
