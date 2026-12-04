@@ -59,6 +59,7 @@ const COLOR_LINES: ReadonlyArray<{
   { role: "warning", title: "Getting low" },
   { role: "low", title: "Almost out" },
   { role: "empty", title: "Used part of a bar" },
+  { role: "evenUseWorkdays", title: "Workdays mark" },
   { role: "title", title: "Panel title", group: "Names" },
   { role: "provider", title: "Provider names" },
   { role: "account", title: "Accounts (Pro, …)" },
@@ -272,7 +273,7 @@ export const FIELDS: readonly Field[] = [
   field("toast.seconds", "Stays on screen", unit("s"), { values: [5, 9, 15, 30] }),
   field("toast.sessionTokens", "Session tokens line", SHOW.tokensLine),
   runsOutField("toast", "after the row"),
-  ...COLOR_FIELDS.slice(0, 4),
+  ...COLOR_FIELDS.slice(0, 5),
   field("colors.levelBy", "Bar colors follow", SHOW.levelBy, {
     note: "pace: at or under even use, a little faster, or faster than it refills; the share left without a reset or in a window's first tenth",
   }),
@@ -284,7 +285,7 @@ export const FIELDS: readonly Field[] = [
     values: THRESHOLDS,
     choices: lowChoices,
   }),
-  ...COLOR_FIELDS.slice(4),
+  ...COLOR_FIELDS.slice(5),
   field("layout.bar", "Bar shape", SHOW.bar, { group: "Bars" }),
   field("layout.barWidth", "Bar width", SHOW.barWidth, {
     values: ["fill", 4, 6, 8, 10, 12],
@@ -292,6 +293,9 @@ export const FIELDS: readonly Field[] = [
   }),
   field("layout.evenUse", "Even-use mark", SHOW.onOff, {
     note: "┃ in each bar where even use would be, the Limits tab's too",
+  }),
+  field("layout.evenUseWorkdays", "Workdays mark", SHOW.onOff, {
+    note: "a second ┃ in weekly bars where even use over Monday to Friday would be",
   }),
   field("layout.indent", "Row indent", SHOW.indent, {
     group: "Spacing",

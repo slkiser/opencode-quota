@@ -96,6 +96,7 @@ export const SETTINGS_SCHEMA = {
   "colors.statusName": { kind: "color", default: undefined },
   "colors.separator": { kind: "color", default: undefined },
   "colors.arrows": { kind: "color", default: undefined },
+  "colors.evenUseWorkdays": { kind: "color", default: undefined },
   /**
    * What the bar colors follow: "left", the share left against the two levels below; "pace", how
    * fast the limit is used against even use until its reset (the share left without a reset).
@@ -108,6 +109,8 @@ export const SETTINGS_SCHEMA = {
   "layout.barWidth": { ...whole(1, 30), word: "fill", default: "fill" },
   /** The ┃ mark where even use would be, in every place's bars, the Limits tab's too. */
   "layout.evenUse": bool(true),
+  /** A second mark in weekly bars where even use over the workdays (Monday to Friday) would be. */
+  "layout.evenUseWorkdays": bool(true),
   "layout.indent": { ...whole(0, 4), default: 1 },
   /** The most columns a row name takes; the name column fits the names next to a bar. */
   "layout.labelWidth": { ...whole(3, 20), default: 8 },
@@ -231,6 +234,7 @@ export const ROLE_THEME = {
   statusName: "muted",
   separator: "muted",
   arrows: "accent",
+  evenUseWorkdays: "accent",
 } as const;
 
 export type ColorRole = keyof typeof ROLE_THEME;

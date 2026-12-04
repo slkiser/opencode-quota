@@ -69,17 +69,21 @@ export type SurfaceGroup = {
 export type RowSettings = Pick<SurfaceSettings, "colors" | "layout" | "words">;
 
 /**
- * Where a row's bar fills to and where its even-use mark sits, in percent of the bar's width:
- * the share the words show, as `barSegments` draws the TUI's bars. With `words.percent` "used"
- * both read from the left by the share used; the mark is undefined when the row has none.
+ * Where a row's bar fills to and where its even-use and workdays marks sit, in percent of the
+ * bar's width: the share the words show, as `barSegments` draws the TUI's bars. With
+ * `words.percent` "used" all read from the left by the share used; a mark is undefined when the
+ * row has none.
  */
 export function barPositions(
   words: Words,
-  row: Pick<RowFacts, "percent" | "evenLeft">,
-): { fill: number; even?: number } {
+  row: Pick<RowFacts, "percent" | "evenLeft" | "workdaysLeft">,
+): { fill: number; even?: number; workdays?: number } {
   const fill = shownPercent(words, row.percent ?? 0);
-  if (row.evenLeft === undefined) return { fill };
-  return { fill, even: shownEvenLeft(words, row.evenLeft) };
+  return {
+    fill,
+    ...(row.evenLeft === undefined ? {} : { even: shownEvenLeft(words, row.evenLeft) }),
+    ...(row.workdaysLeft === undefined ? {} : { workdays: shownEvenLeft(words, row.workdaysLeft) }),
+  };
 }
 
 /** A group with the one row a provider shows on the one-row surfaces. */
@@ -110,6 +114,7 @@ function alwaysOnPlace(
     percent,
     codexCredits: "compact",
     evenUse: settings.layout.evenUse,
+    evenUseWorkdays: settings.layout.evenUseWorkdays,
     pace,
   };
 }

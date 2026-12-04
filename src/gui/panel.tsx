@@ -51,6 +51,15 @@ export function Bar(props: { settings: RowSettings; row: SurfaceRow }) {
         }}
       />
       {/* Not `when={positions().even}`: a mark at 0 is still a mark. */}
+      <Show when={positions().workdays !== undefined}>
+        <span
+          class="oq-peven"
+          style={{
+            left: `${positions().workdays ?? 0}%`,
+            background: roleCss(props.settings, "evenUseWorkdays"),
+          }}
+        />
+      </Show>
       <Show when={positions().even !== undefined}>
         <span
           class="oq-peven"

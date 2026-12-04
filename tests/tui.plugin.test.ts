@@ -209,6 +209,7 @@ describe("quota toasts", () => {
     const message = async (evenUse: boolean) => {
       const { toasts, show } = startToasts(answer, (display) => {
         display.layout.evenUse = evenUse;
+        display.layout.evenUseWorkdays = false;
       });
       await toasts.afterTurn("compaction", "ses_1");
       return show.mock.calls[0]?.[0].message;
@@ -217,6 +218,25 @@ describe("quota toasts", () => {
       off: "Claude\n  7d ████████████████░░░░  80% left  3.5d",
       // The ┃ takes the place of the bar's middle cell; the bar keeps its 20 cells.
       on: "Claude\n  7d ██████████┃█████░░░░  80% left  3.5d",
+    });
+  });
+
+  it("draws the workdays mark in the toast's bar only with Workdays mark on", async () => {
+    // The week started on Wednesday and it is Saturday noon: three of its five workdays have
+    // passed, so even use over the workdays would leave 40%, the bar's 9th cell of 20.
+    const answer = snapshot([provider("Claude", 80)]);
+    answer.providers[0]!.rows[0]!.resetsAt = new Date(NOW + 84 * 60 * 60_000).toISOString();
+    const message = async (evenUseWorkdays: boolean) => {
+      const { toasts, show } = startToasts(answer, (display) => {
+        display.layout.evenUse = false;
+        display.layout.evenUseWorkdays = evenUseWorkdays;
+      });
+      await toasts.afterTurn("compaction", "ses_1");
+      return show.mock.calls[0]?.[0].message;
+    };
+    expect({ off: await message(false), on: await message(true) }).toEqual({
+      off: "Claude\n  7d ████████████████░░░░  80% left  3.5d",
+      on: "Claude\n  7d ████████┃███████░░░░  80% left  3.5d",
     });
   });
 

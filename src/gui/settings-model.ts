@@ -87,7 +87,7 @@ export const SECTIONS: readonly Section[] = [
     id: "colors",
     preset: "colors",
     keys: [
-      ...colorKeys(["good", "warning", "low", "empty"]),
+      ...colorKeys(["good", "warning", "low", "empty", "evenUseWorkdays"]),
       "colors.levelBy",
       "colors.warningBelow",
       "colors.lowBelow",
@@ -102,6 +102,7 @@ export const SECTIONS: readonly Section[] = [
       "layout.bar",
       "layout.barWidth",
       "layout.evenUse",
+      "layout.evenUseWorkdays",
       "layout.indent",
       "layout.labelWidth",
       "layout.providerGap",

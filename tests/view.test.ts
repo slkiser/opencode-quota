@@ -371,9 +371,13 @@ describe("view select", () => {
 });
 
 describe("view text", () => {
-  // Pinned, so these drawings show bars without the even-use mark; its own tests turn it on.
+  // Pinned, so these drawings show bars without the even-use and workdays marks; their own tests
+  // turn them on.
   const defaults = defaultSettings();
-  const display = { ...defaults, layout: { ...defaults.layout, evenUse: false } };
+  const display = {
+    ...defaults,
+    layout: { ...defaults.layout, evenUse: false, evenUseWorkdays: false },
+  };
   const groups = (
     surface: "sidebar" | "collapsed" | "statusLine" | "toast",
     providers = [CLAUDE, ZEN, ROUTER],
@@ -732,7 +736,7 @@ describe("view text", () => {
       (shape) => {
         const [full] = barParts(shape, 100, 1);
         const [, empty] = barParts(shape, 0, 1);
-        expect(barSegments(shape, 70, 20, 50, DEFAULT_WORDS)).toEqual([
+        expect(barSegments(shape, 70, 20, { evenLeft: 50 }, DEFAULT_WORDS)).toEqual([
           { text: full.repeat(10), role: "bar", percent: 70 },
           { text: "┃", role: "label" },
           { text: full.repeat(3), role: "bar", percent: 70 },
@@ -743,25 +747,47 @@ describe("view text", () => {
 
     it("fills the bar with the share the words show, and keeps the percent left for its colors", () => {
       const used = words({ percent: "used" });
-      expect(barSegments("blocks", 70, 10, undefined, used)).toEqual([
+      expect(barSegments("blocks", 70, 10, {}, used)).toEqual([
         { text: "███", role: "bar", percent: 70 },
         { text: "░░░░░░░", role: "empty", percent: 70 },
       ]);
-      expect(
-        lineText({ id: "bar", segments: barSegments("blocks", 70, 10, undefined, used) }),
-      ).toBe("███░░░░░░░");
+      expect(lineText({ id: "bar", segments: barSegments("blocks", 70, 10, {}, used) })).toBe(
+        "███░░░░░░░",
+      );
       // The same row in "left" words keeps the old bar.
       expect(
-        lineText({ id: "bar", segments: barSegments("blocks", 70, 10, undefined, DEFAULT_WORDS) }),
+        lineText({ id: "bar", segments: barSegments("blocks", 70, 10, {}, DEFAULT_WORDS) }),
       ).toBe("███████░░░");
+    });
+
+    it("draws the workdays mark in its own color, and the even-use mark over it on one cell", () => {
+      expect(
+        barSegments("blocks", 70, 10, { evenLeft: 50, workdaysLeft: 20 }, DEFAULT_WORDS),
+      ).toEqual([
+        { text: "██", role: "bar", percent: 70 },
+        { text: "┃", role: "evenUseWorkdays" },
+        { text: "██", role: "bar", percent: 70 },
+        { text: "┃", role: "label" },
+        { text: "█", role: "bar", percent: 70 },
+        { text: "░░░", role: "empty", percent: 70 },
+      ]);
+      expect(
+        barSegments("blocks", 70, 10, { evenLeft: 50, workdaysLeft: 52 }, DEFAULT_WORDS),
+      ).toEqual(barSegments("blocks", 70, 10, { evenLeft: 50 }, DEFAULT_WORDS));
+      expect(
+        lineText({
+          id: "bar",
+          segments: barSegments("blocks", 70, 10, { workdaysLeft: 20 }, DEFAULT_WORDS),
+        }),
+      ).toBe("██┃████░░░");
     });
 
     it("puts the even-use mark where the words put the bar", () => {
       const used = words({ percent: "used" });
       // 60% would be left at even use, so 40% used: the fifth cell of ten.
-      expect(lineText({ id: "bar", segments: barSegments("blocks", 70, 10, 60, used) })).toBe(
-        "███░┃░░░░░",
-      );
+      expect(
+        lineText({ id: "bar", segments: barSegments("blocks", 70, 10, { evenLeft: 60 }, used) }),
+      ).toBe("███░┃░░░░░");
     });
 
     it.each([
@@ -778,7 +804,10 @@ describe("view text", () => {
     ] as const)("draws $name", ({ shape, width, text, ...rest }) => {
       const evenLeft = "evenLeft" in rest ? rest.evenLeft : 50;
       expect(
-        lineText({ id: "bar", segments: barSegments(shape, 70, width, evenLeft, DEFAULT_WORDS) }),
+        lineText({
+          id: "bar",
+          segments: barSegments(shape, 70, width, { evenLeft }, DEFAULT_WORDS),
+        }),
       ).toBe(text);
     });
   });

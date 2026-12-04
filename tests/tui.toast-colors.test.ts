@@ -91,7 +91,10 @@ describe("colored quota toasts", () => {
       ["  2h 14m", "muted", false],
       ["  7d ", "text", false],
       ["██", "red", false],
-      ["░░░░░░░", "muted", false],
+      ["░░░░░", "muted", false],
+      // The weekly row's workdays mark, in the theme's accent, left of its even-use mark.
+      ["┃", "accent", false],
+      ["░", "muted", false],
       ["┃", "text", false],
       ["░░░░░░░░░░", "muted", false],
       ["  12% left", "red", false],

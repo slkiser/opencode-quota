@@ -732,6 +732,7 @@ describe("quota window: the Settings tabs on the keyboard", () => {
       "layout.bar",
       "layout.barWidth",
       "layout.evenUse",
+      "layout.evenUseWorkdays",
       "layout.indent",
       "layout.labelWidth",
       "layout.providerGap",

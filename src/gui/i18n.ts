@@ -41,6 +41,7 @@ export const en = {
   "limits.resetsIn": "resets in {{time}}",
   "limits.noReset": "no reset time",
   "limits.evenUse": "Even use: {{percent}}",
+  "limits.evenUseWorkdays": "Even use over workdays: {{percent}}",
   "limits.session": "This session",
   "limits.sessionTree": "This session + subagents",
   "limits.input": "Input",
@@ -54,6 +55,7 @@ export const en = {
   "legend.warningPace": "getting low ({{limit}}, or up to 5 points faster than even use)",
   "legend.lowPace": "almost out ({{limit}}, or faster than that)",
   "legend.evenUse": "where even use would be now",
+  "legend.evenUseWorkdays": "where even use over workdays (Mon–Fri) would be now",
 
   "usage.loading": "Reading OpenCode's history…",
   "usage.error": "Could not load usage: {{message}}",
@@ -250,6 +252,7 @@ export const en = {
   "setting.colors.warning": "Getting low",
   "setting.colors.low": "Almost out",
   "setting.colors.empty": "Used part of a bar",
+  "setting.colors.evenUseWorkdays": "Workdays mark",
   "setting.colors.title": "Panel title",
   "setting.colors.provider": "Provider names",
   "setting.colors.account": "Accounts (Pro, …)",
@@ -277,6 +280,9 @@ export const en = {
     "Fill the space the other columns leave, or a fixed number of columns.",
   "setting.layout.evenUse": "Even-use mark",
   "setting.layout.evenUse.description": "A thin mark in each bar where even use would be now.",
+  "setting.layout.evenUseWorkdays": "Workdays mark",
+  "setting.layout.evenUseWorkdays.description":
+    "A second mark in weekly bars where even use over the workdays (Monday to Friday) would be now.",
   "setting.layout.indent": "Row indent",
   "setting.layout.indent.description": "Spaces before each row.",
   "setting.layout.labelWidth": "Label width",

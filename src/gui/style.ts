@@ -20,6 +20,7 @@ export const STYLE = `
   --oq-warning: var(--icon-warning-base, #d99a0b);
   --oq-low: var(--icon-critical-base, #d03b3b);
   --oq-low-bg: color-mix(in srgb, var(--oq-low) 10%, transparent);
+  --oq-accent: var(--text-interactive-base, #2a78d6);
   --oq-s0: #2a78d6;
   --oq-s1: #eb6834;
   --oq-s2: #1baf7a;
@@ -45,6 +46,7 @@ export const STYLE = `
   --oq-raised: var(--surface-raised-base, #1d1d1c);
   --oq-hover: var(--surface-base-hover, #262625);
   --oq-empty: #353533;
+  --oq-accent: var(--text-interactive-base, #4a90e2);
   --oq-s0: #4a90e2;
   --oq-s1: #f07b4b;
   --oq-s2: #2cc28c;
@@ -123,6 +125,7 @@ export const STYLE = `
 .oq-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--oq-text-2); }
 .oq-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; background: var(--oq-c); }
 .oq-legend .oq-even-key { width: 2px; background: var(--oq-text); }
+.oq-bar .oq-even.oq-even-workdays, .oq-legend .oq-even-key.oq-even-workdays { background: var(--oq-accent); }
 .oq-legend b { font-weight: 500; color: var(--oq-text); }
 
 .oq-top { display: grid; grid-template-columns: minmax(220px, 280px) 1fr; gap: 32px; }

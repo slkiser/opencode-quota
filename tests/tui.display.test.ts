@@ -126,6 +126,7 @@ describe("the Settings tabs' field table", () => {
       statusName: "muted",
       separator: "muted",
       arrows: "muted",
+      evenUseWorkdays: "accent",
     });
     const back = withPreset(grey, "colors", 1);
     expect(choiceOf(back, "colors")).toBe("theme colors");

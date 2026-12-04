@@ -61,7 +61,10 @@ type Grid = {
 export type LimitsInput = {
   snapshot: QuotaSnapshot;
   /** The display settings: row names, the sidebar's order, the bar shape and the words. */
-  display: RowSettings & { layout: Pick<Layout, "bar" | "evenUse">; words: Words };
+  display: RowSettings & {
+    layout: Pick<Layout, "bar" | "evenUse" | "evenUseWorkdays">;
+    words: Words;
+  };
   nowMs: number;
   /** Columns inside the window. */
   width: number;
@@ -131,7 +134,7 @@ function rowLines(row: RowFacts, grid: Grid, width: number, shape: BarShape, wor
     return [{ id, segments: [label, { text: value, role: "value" }] }];
   }
   const tag = (segments: Segment[]) => withPaceLevel(segments, row.paceLevel);
-  const bar = barSegments(shape, percent, grid.bar, row.evenLeft, words);
+  const bar = barSegments(shape, percent, grid.bar, row, words);
   const percentSegment: Segment = {
     text: `${GAP}${padStartColumns(row.value, grid.percent)}`,
     role: "percent",
@@ -206,7 +209,7 @@ export function limitsLines(input: LimitsInput): Line[] {
     ];
   }
   // Full names, exact times and every pace, whatever the settings; the even-use marker with
-  // `layout.evenUse`, like every other place.
+  // `layout.evenUse` and the workdays one with `layout.evenUseWorkdays`, like every other place.
   const place: Place = {
     words,
     nowMs,
@@ -214,6 +217,7 @@ export function limitsLines(input: LimitsInput): Line[] {
     percent: "words",
     times: "exact",
     evenUse: display.layout.evenUse,
+    evenUseWorkdays: display.layout.evenUseWorkdays,
     pace: "all",
   };
   const facts = new Map(
