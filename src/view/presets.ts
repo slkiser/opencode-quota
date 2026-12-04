@@ -19,6 +19,7 @@ export const COLOR_ROLES: readonly ColorRole[] = [
   "warning",
   "low",
   "empty",
+  "evenUseWorkdays",
   "title",
   "provider",
   "account",

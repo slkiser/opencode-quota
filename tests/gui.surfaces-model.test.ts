@@ -146,6 +146,7 @@ describe("shared display settings", () => {
       statusName: "muted",
       separator: "muted",
       arrows: "accent",
+      evenUseWorkdays: "accent",
     });
   });
 });
@@ -206,6 +207,15 @@ describe("GUI bars", () => {
     expect(barPositions(used, { percent: 70, evenLeft: 40 })).toEqual({ fill: 30, even: 60 });
     expect(barPositions(used, { percent: 70 })).toEqual({ fill: 30 });
     expect(barPositions(left, { percent: 130, evenLeft: 0 })).toEqual({ fill: 100, even: 0 });
+  });
+
+  it("place the workdays mark like the even-use mark, turned around by the words too", () => {
+    const left = defaultSettings().words;
+    const used = { ...left, percent: "used" as const };
+    const row = { percent: 70, evenLeft: 40, workdaysLeft: 20 };
+    expect(barPositions(left, row)).toEqual({ fill: 70, even: 40, workdays: 20 });
+    expect(barPositions(used, row)).toEqual({ fill: 30, even: 60, workdays: 80 });
+    expect(barPositions(left, { percent: 70, workdaysLeft: 0 })).toEqual({ fill: 70, workdays: 0 });
   });
 });
 

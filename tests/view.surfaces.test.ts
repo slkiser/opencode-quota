@@ -85,6 +85,8 @@ const SNAPSHOT: QuotaSnapshot = {
 /** Each surface's own choices, so each shows something only its own section asks for. */
 function settings(): DisplaySettings {
   const display = defaultSettings();
+  // Only the even-use mark, so the drawings stay the same whatever weekday the week starts on.
+  display.layout.evenUseWorkdays = false;
   display.sidebar.names = { "anthropic.five_hour": "Burst" };
   display.sidebar.hidden = ["opencode"];
   display.collapsed.runsOut = true;

@@ -5,7 +5,7 @@
  * option of `Place`, never a rule of their own. Pure.
  */
 import { describeError } from "../core/errors.js";
-import { type Pace, paceOf } from "../core/pace.js";
+import { type Pace, paceOf, workdaysEvenLeft } from "../core/pace.js";
 import type { Words } from "../core/types.js";
 import { WINDOWS } from "../core/windows.js";
 import {
@@ -41,6 +41,8 @@ export type Place = {
   times?: Words["reset"];
   /** The place draws the even-use mark, so its facts have `evenLeft`. */
   evenUse?: boolean;
+  /** The place draws the workdays mark, so the facts of weekly rows have `workdaysLeft`. */
+  evenUseWorkdays?: boolean;
   /**
    * The pace words it shows, none without: "runsOut" only "runs out in 2h" (before the reset),
    * "fast" also "faster than it refills", "all" also "plenty to spare" and "on track".
@@ -67,6 +69,8 @@ export type RowFacts = {
   shortReset: string;
   /** Where even use would be (the percent it would leave now), when the place draws the mark. */
   evenLeft?: number;
+  /** Where even use over the workdays would be, for a weekly row when the place draws that mark. */
+  workdaysLeft?: number;
   /** The pace words the place shows; `fast` when the row is used faster than it refills. */
   pace?: { words: string; fast: boolean };
 };
@@ -163,6 +167,7 @@ export function rowFacts(item: VisibleRow, group: Pick<Group, "rows">, place: Pl
         ? `${timeShare(pace, words)} ${percentStyleTime}`
         : percentStyleTime;
   const level = pace && paceLevel(pace, percent);
+  const workdaysLeft = place.evenUseWorkdays ? workdaysEvenLeft(row, nowMs) : undefined;
   return {
     id: row.id,
     name,
@@ -172,6 +177,7 @@ export function rowFacts(item: VisibleRow, group: Pick<Group, "rows">, place: Pl
     reset,
     shortReset: resetIn("short"),
     ...(place.evenUse && pace ? { evenLeft: pace.evenLeft } : {}),
+    ...(workdaysLeft === undefined ? {} : { workdaysLeft }),
     ...(pace && showsPace(pace, place.pace)
       ? {
           pace: { words: paceWords(pace, durationStyle(times), words), fast: pace.kind === "fast" },
