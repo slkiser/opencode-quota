@@ -104,6 +104,8 @@ export const SETTINGS_SCHEMA = {
   "colors.warningBelow": { ...whole(0, 100), default: 50 },
   "colors.lowBelow": { ...whole(0, 100), default: 20 },
   "layout.bar": choice(["blocks", "shades", "line", "squares", "dots", "none"], "blocks"),
+  /** "rounded" caps a blocks or shades bar with a Nerd Font's half circles, U+E0B6 and U+E0B4. */
+  "layout.barEnds": choice(["square", "rounded"], "square"),
   /** "fill": the room the other columns leave, up to each place's most. */
   "layout.barWidth": { ...whole(1, 30), word: "fill", default: "fill" },
   /** The ┃ mark where even use would be, in every place's bars, the Limits tab's too. */

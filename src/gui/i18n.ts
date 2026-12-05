@@ -272,6 +272,9 @@ export const en = {
     "Percent left under which a bar turns to the 'almost out' color.",
   "setting.layout.bar": "Bar shape",
   "setting.layout.bar.description": "How bars are drawn in the terminal.",
+  "setting.layout.barEnds": "Bar ends",
+  "setting.layout.barEnds.description":
+    "Square or rounded ends on blocks and shades bars in the terminal. Rounded needs a Nerd Font.",
   "setting.layout.barWidth": "Bar width",
   "setting.layout.barWidth.description":
     "Fill the space the other columns leave, or a fixed number of columns.",
@@ -373,6 +376,8 @@ export const en = {
   "option.layout.bar.squares": "■■□ squares",
   "option.layout.bar.dots": "●●○ dots",
   "option.layout.bar.none": "no bars",
+  "option.layout.barEnds.square": "square",
+  "option.layout.barEnds.rounded": "rounded",
   "option.words.percent.left": "58% left",
   "option.words.percent.remaining": "58% remaining",
   "option.words.percent.bare": "58%",

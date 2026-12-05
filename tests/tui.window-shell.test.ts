@@ -730,6 +730,7 @@ describe("quota window: the Settings tabs on the keyboard", () => {
     expect(lineIds).toEqual([
       "preset.layout",
       "layout.bar",
+      "layout.barEnds",
       "layout.barWidth",
       "layout.evenUse",
       "layout.indent",

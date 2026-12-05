@@ -2,6 +2,7 @@
  * Colored quota toasts (`src/tui/toast-colors.tsx`): the spans of a toast's lines, and when
  * they are sent instead of the plain message. JSX builds plain `{ type, props }` nodes here.
  */
+import { RGBA } from "@opentui/core";
 import type { Owner } from "solid-js";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { ProviderSnapshot, QuotaRow } from "../src/core/types.js";
@@ -11,7 +12,7 @@ import { coloredMessage, createToastShow } from "../src/tui/toast-colors.js";
 import type { ToastOptions } from "../src/tui/toasts.js";
 import { DEFAULT_WORDS } from "../src/view/format.js";
 import { visibleGroups } from "../src/view/select.js";
-import { type Line, lineText, toastLines } from "../src/view/text.js";
+import { barSegments, type Line, lineText, toastLines } from "../src/view/text.js";
 import { providerSnapshot, quotaRow } from "./helpers/fake-answers.js";
 import { stubJsx } from "./helpers/fake-tui-host.js";
 import { type Node, THEME } from "./helpers/jsx-tree.js";
@@ -151,6 +152,35 @@ describe("colored quota toasts", () => {
       ["60% left", "red"],
       ["15% left", "red"],
       ["5% left", "red"],
+    ]);
+  });
+
+  it("draws a rounded bar's cap at a ░ end as faintly as the ░ it replaces", () => {
+    const color = (hex: string) => RGBA.fromHex(hex);
+    const theme = {
+      ...THEME,
+      text: {
+        ...THEME.text,
+        base: color("#ffffff"),
+        muted: color("#817c79"),
+        feedback: {
+          success: { base: color("#00ff00") },
+          warning: { base: color("#ffff00") },
+          error: { base: color("#ff0000") },
+          info: { base: color("#00bfff") },
+        },
+      },
+    } as unknown as Theme;
+    const display = defaultSettings();
+    display.layout.barEnds = "rounded";
+    const bar = barSegments("blocks", 58, 10, undefined, DEFAULT_WORDS, "rounded");
+    const spans = (coloredMessage([{ id: "bar", segments: bar }], theme, display) as Node[]).map(
+      ({ props }) => [props.children, props.style.fg.toInts()],
+    );
+    expect(spans).toEqual([
+      ["\uE0B6█████", [0, 255, 0, 255]],
+      ["░░░", [129, 124, 121, 255]],
+      ["\uE0B4", [129, 124, 121, 64]],
     ]);
   });
 

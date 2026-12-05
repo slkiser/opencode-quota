@@ -154,6 +154,17 @@ const BAR_CHARACTERS: Record<Exclude<BarShape, "none">, [string, string]> = {
   dots: ["●", "○"],
 };
 
+export type BarEnds = Settings["layout"]["barEnds"];
+
+/**
+ * The shapes a rounded bar draws with caps, and how strongly each part (filled, empty) shows its
+ * color: terminals draw ░ faintly, so the cap at a ░ end is as faint.
+ */
+export const ROUNDED_BAR_STRENGTH: Partial<Record<BarShape, readonly [number, number]>> = {
+  blocks: [1, 0.25],
+  shades: [0.75, 0.25],
+};
+
 /** A bar in two parts (filled, empty), so each can have its own color; `percentRemaining` is the share the bar shows. */
 export function barParts(
   shape: BarShape,

@@ -16,7 +16,7 @@
  */
 import type { QuotaSnapshot, Words } from "../../core/types.js";
 import { columnsOf, padEndColumns, padStartColumns, sliceColumns } from "../../view/columns.js";
-import { type BarShape, checkedAgoText, fit } from "../../view/format.js";
+import { type BarEnds, type BarShape, checkedAgoText, fit } from "../../view/format.js";
 import { errorWords, type Place, type RowFacts, rowFacts } from "../../view/row-facts.js";
 import { type Group, type RowSettings, visibleGroups } from "../../view/select.js";
 import {
@@ -61,7 +61,7 @@ type Grid = {
 export type LimitsInput = {
   snapshot: QuotaSnapshot;
   /** The display settings: row names, the sidebar's order, the bar shape and the words. */
-  display: RowSettings & { layout: Pick<Layout, "bar" | "evenUse">; words: Words };
+  display: RowSettings & { layout: Pick<Layout, "bar" | "barEnds" | "evenUse">; words: Words };
   nowMs: number;
   /** Columns inside the window. */
   width: number;
@@ -116,7 +116,14 @@ function gridFor(rows: RowFacts[], width: number): Grid {
   return build(true, Math.min(labelWidest, LABEL_NARROW, Math.max(4, room)), true);
 }
 
-function rowLines(row: RowFacts, grid: Grid, width: number, shape: BarShape, words: Words): Line[] {
+function rowLines(
+  row: RowFacts,
+  grid: Grid,
+  width: number,
+  shape: BarShape,
+  ends: BarEnds,
+  words: Words,
+): Line[] {
   const { id, percent } = row;
   const label: Segment = {
     text: `${INDENT}${fit(row.name, grid.label)}${GAP}`,
@@ -131,7 +138,7 @@ function rowLines(row: RowFacts, grid: Grid, width: number, shape: BarShape, wor
     return [{ id, segments: [label, { text: value, role: "value" }] }];
   }
   const tag = (segments: Segment[]) => withPaceLevel(segments, row.paceLevel);
-  const bar = barSegments(shape, percent, grid.bar, row.evenLeft, words);
+  const bar = barSegments(shape, percent, grid.bar, row.evenLeft, words, ends);
   const percentSegment: Segment = {
     text: `${GAP}${padStartColumns(row.value, grid.percent)}`,
     role: "percent",
@@ -236,7 +243,7 @@ export function limitsLines(input: LimitsInput): Line[] {
       });
     }
     for (const row of facts.get(group.id) ?? [])
-      lines.push(...rowLines(row, grid, width, shape, words));
+      lines.push(...rowLines(row, grid, width, shape, display.layout.barEnds, words));
     return lines.map((line) => clipped(line, width));
   });
 }
