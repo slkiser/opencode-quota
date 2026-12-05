@@ -455,6 +455,7 @@ opencode auth login google-agy
 - It shows the companion's grouped weekly and five-hour windows for each account. AGY logins copied from OpenCode 1 keep working.
 - Sign-ins made with [`opencode-antigravity-auth`](https://github.com/NoeFabris/opencode-antigravity-auth) (stored under `google`) show here too, and Gemini CLI skips them. A sign-in copied from OpenCode 1 counts once its account has been in that plugin's `antigravity-accounts.json` while OpenCode runs. The companion above is still needed for its OAuth client.
 - If the login has no project id, set `OPENCODE_AGY_PROJECT_ID`, or `providers.google-agy.settings.projectId` in [OpenCode config](troubleshooting.md#opencode-config-files) (the OpenCode 1 form `provider.google-agy.options.projectId` also works).
+- **Antigravity CLI quota (`providers.google-agy.agyCliSource`):** off by default. On, and only when OpenCode's own logins have no number to show, the plugin asks the Antigravity CLI on this computer (`agy usage --json`) for the quota of the account the CLI is signed in to, and reports it as a second account named **Antigravity CLI**, so its numbers are never read as an OpenCode login's. The CLI's sign-in stays its own: the plugin runs the CLI's own command, never reads its credentials and never sends it a prompt. No shell is used, so only a native `agy` program is run, not a `.cmd` or `.ps1` shim, and the command's own error text is not shown.
 
 <a id="gemini-cli"></a>
 

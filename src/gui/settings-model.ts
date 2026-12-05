@@ -44,6 +44,7 @@ export const PROVIDER_KEYS: Readonly<Record<string, readonly string[]>> = {
     "providers.cursor.includedApiUsd",
     "providers.cursor.billingCycleStartDay",
   ],
+  "google-agy": ["providers.google-agy.agyCliSource"],
   opencode: ["providers.opencode.monthlyLimitUsd"],
 };
 

@@ -86,7 +86,7 @@ export function compareAgyBuckets(left: GoogleAgyQuotaBucket, right: GoogleAgyQu
 function toAgyBucket(
   bucket: GoogleAgyQuotaSummaryBucket,
   family: string,
-  account: AgyAccount,
+  account: Pick<AgyAccount, "sourceKey" | "email">,
 ): GoogleAgyQuotaBucket | undefined {
   if (!bucket || typeof bucket !== "object" || bucket.disabled) return undefined;
 
@@ -117,11 +117,12 @@ function toAgyBucket(
 
 /**
  * Rows of the grouped summary, or of the top-level buckets when no group has a
- * usable row. Duplicate rows keep the most constrained one.
+ * usable row. Duplicate rows keep the most constrained one. Only the account's source key and
+ * email are read, so a source without a login of its own (the Antigravity CLI) can use it too.
  */
-function toAgyBuckets(
+export function toAgyBuckets(
   response: GoogleAgyQuotaSummaryResponse,
-  account: AgyAccount,
+  account: Pick<AgyAccount, "sourceKey" | "email">,
 ): GoogleAgyQuotaBucket[] {
   const rows: GoogleAgyQuotaBucket[] = [];
   const addRows = (buckets: unknown, family: string | undefined): void => {

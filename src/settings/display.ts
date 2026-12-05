@@ -153,6 +153,8 @@ export const SETTINGS_SCHEMA = {
   "providers.cursor.plan": choice(["none", "pro", "pro-plus", "ultra"], "none"),
   "providers.cursor.includedApiUsd": USD,
   "providers.cursor.billingCycleStartDay": { ...whole(1, 28), nullable: true, default: null },
+  /** Ask the Antigravity CLI for the quota of the account it is signed in to. */
+  "providers.google-agy.agyCliSource": bool(false),
   "providers.opencode.monthlyLimitUsd": USD,
   "providers.checking.minIntervalMs": above0(300_000),
   "providers.checking.requestTimeoutMs": above0(5_000),

@@ -43,6 +43,8 @@ export interface QuotaProviderContext {
     cursorIncludedApiUsd?: number;
     cursorBillingCycleStartDay?: number;
     opencodeMonthlyLimit?: number;
+    /** Ask the Antigravity CLI for the quota of the account it is signed in to, when the settings ask for it. */
+    googleAgyCliSource?: boolean;
     requestTimeoutMs?: number;
     /** True when the settings file sets providers.checking.requestTimeoutMs (not its default). */
     requestTimeoutMsConfigured?: boolean;
