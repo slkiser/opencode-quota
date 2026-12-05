@@ -15,6 +15,7 @@ import { defaultSettings } from "../src/settings/schema.js";
 import { columnsOf } from "../src/view/columns.js";
 import {
   amountText,
+  type BarShape,
   barParts,
   checkedAgoText,
   DEFAULT_WORDS,
@@ -780,6 +781,54 @@ describe("view text", () => {
       expect(
         lineText({ id: "bar", segments: barSegments(shape, 70, width, evenLeft, DEFAULT_WORDS) }),
       ).toBe(text);
+    });
+
+    describe("with rounded ends", () => {
+      const rounded = (shape: BarShape, percent: number, width: number, evenLeft?: number) =>
+        barSegments(shape, percent, width, evenLeft, DEFAULT_WORDS, "rounded");
+
+      it("caps a blocks bar in its cells' colors, a ░ end as faint as the ░ it replaces", () => {
+        expect(rounded("blocks", 70, 10)).toEqual([
+          { text: "\uE0B6██████", role: "bar", percent: 70 },
+          { text: "░░", role: "empty", percent: 70 },
+          { text: "\uE0B4", role: "empty", percent: 70, strength: 0.25 },
+        ]);
+        expect(rounded("blocks", 100, 4)).toEqual([
+          { text: "\uE0B6██\uE0B4", role: "bar", percent: 100 },
+        ]);
+        expect(rounded("blocks", 0, 3)).toEqual([
+          { text: "\uE0B6", role: "empty", percent: 0, strength: 0.25 },
+          { text: "░", role: "empty", percent: 0 },
+          { text: "\uE0B4", role: "empty", percent: 0, strength: 0.25 },
+        ]);
+      });
+
+      it("caps a shades bar as faintly as its ▓ and ░", () => {
+        expect(rounded("shades", 50, 4)).toEqual([
+          { text: "\uE0B6", role: "bar", percent: 50, strength: 0.75 },
+          { text: "▓", role: "bar", percent: 50 },
+          { text: "░", role: "empty", percent: 50 },
+          { text: "\uE0B4", role: "empty", percent: 50, strength: 0.25 },
+        ]);
+      });
+
+      it.each([
+        { name: "at the start", evenLeft: 0, text: "\uE0B6┃█████░░\uE0B4" },
+        { name: "inside", evenLeft: 50, text: "\uE0B6████┃█░░\uE0B4" },
+        { name: "at the end", evenLeft: 100, text: "\uE0B6██████░┃\uE0B4" },
+      ])("keeps both caps with the even-use mark $name", ({ evenLeft, text }) => {
+        expect(lineText({ id: "bar", segments: rounded("blocks", 70, 10, evenLeft) })).toBe(text);
+      });
+
+      it.each(["line", "squares", "dots", "none"] as const)("leaves a %s bar square", (shape) => {
+        expect(rounded(shape, 70, 10, 50)).toEqual(barSegments(shape, 70, 10, 50, DEFAULT_WORDS));
+      });
+
+      it("leaves a one-cell bar square", () => {
+        expect(rounded("blocks", 70, 1)).toEqual(
+          barSegments("blocks", 70, 1, undefined, DEFAULT_WORDS),
+        );
+      });
     });
   });
 
