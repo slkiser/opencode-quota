@@ -210,6 +210,7 @@ const SHOW = {
   resetNotice: (value) => RESET_NOTICES[String(value)] ?? "off",
   bar: (value) =>
     value === "none" ? "no bars" : `${barParts(value as BarShape, 60, 5).join("")} ${value}`,
+  barEnds: named({ square: "███░░ square", rounded: "\uE0B6██░\uE0B4 rounded" }),
   barWidth: (value) => (value === "fill" ? "fill the free space" : `${value} columns`),
   indent: (value) => (value === 1 ? "1 space" : `${value} spaces`),
   gap: (value) => (value === 1 ? "1 empty line" : value ? `${value} empty lines` : "nothing"),
@@ -286,6 +287,9 @@ export const FIELDS: readonly Field[] = [
   }),
   ...COLOR_FIELDS.slice(4),
   field("layout.bar", "Bar shape", SHOW.bar, { group: "Bars" }),
+  field("layout.barEnds", "Bar ends", SHOW.barEnds, {
+    note: "rounded needs a Nerd Font; blocks and shades only",
+  }),
   field("layout.barWidth", "Bar width", SHOW.barWidth, {
     values: ["fill", 4, 6, 8, 10, 12],
     ...LAYOUT,

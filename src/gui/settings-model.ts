@@ -100,6 +100,7 @@ export const SECTIONS: readonly Section[] = [
     preset: "layout",
     keys: [
       "layout.bar",
+      "layout.barEnds",
       "layout.barWidth",
       "layout.evenUse",
       "layout.indent",
@@ -145,6 +146,7 @@ export const SECTIONS: readonly Section[] = [
 export const TUI_ONLY: ReadonlySet<string> = new Set([
   "statusLine.width",
   "layout.bar",
+  "layout.barEnds",
   "layout.barWidth",
   "layout.indent",
   "layout.labelWidth",

@@ -95,6 +95,7 @@ const EXPECTED = {
   },
   layout: {
     bar: "blocks",
+    barEnds: "square",
     barWidth: "fill",
     evenUse: true,
     indent: 1,
