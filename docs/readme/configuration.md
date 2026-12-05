@@ -87,6 +87,7 @@ Roles are `good`, `warning`, `low`, `empty`, `title`, `provider`, `account`, `la
 | Setting | Default | Values |
 | --- | --- | --- |
 | `layout.bar` | `"blocks"` | `blocks`, `shades`, `line`, `squares`, `dots`, `none`. |
+| `layout.barEnds` | `"square"` | `square` or `rounded`. `rounded` caps `blocks` and `shades` bars with a Nerd Font's half circles (U+E0B6 and U+E0B4), each as bright as the part of the bar it ends; the `┃` mark stays between them. Needs a Nerd Font. **Bar ends** on Layout's All places page. |
 | `layout.barWidth` | `"fill"` | `fill` takes the space the other columns leave, at most 20 cells on the sidebar and 10 on the collapsed panel; or a whole number 1–30. |
 | `layout.evenUse` | `true` | The `┃` mark where even use until the reset would be, in the bars of every place, the Limits tab included. It is not the bar's value. **Even-use mark** on Layout's All places page. |
 | `layout.indent` | `1` | Whole number 0–4. |

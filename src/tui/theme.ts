@@ -80,7 +80,11 @@ export function roleColor(
 }
 
 export function segmentColor(theme: Theme, display: DisplaySettings, segment: Segment): RGBA {
-  return segment.role === "bar"
-    ? levelColor(theme, display, segment.percent ?? 100, segment.paceLevel)
-    : roleColor(theme, display, segment.role, segment.percent, segment.paceLevel);
+  const color =
+    segment.role === "bar"
+      ? levelColor(theme, display, segment.percent ?? 100, segment.paceLevel)
+      : roleColor(theme, display, segment.role, segment.percent, segment.paceLevel);
+  return segment.strength === undefined
+    ? color
+    : RGBA.fromValues(color.r, color.g, color.b, color.a * segment.strength);
 }
