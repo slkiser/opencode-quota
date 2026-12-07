@@ -9,6 +9,7 @@ const EXPECTED_PROVIDER_ORDER = [
   "openai",
   "anthropic-api",
   "openrouter",
+  "gproxy",
   "cursor",
   "commandcode",
   "alibaba-coding-plan",

@@ -69,6 +69,18 @@ export const QUOTA_PROVIDER_REGISTRATION_SOURCE = [
     rowKeys: ["key"],
   },
   {
+    id: "gproxy",
+    label: "GPROXY",
+    runtimeIds: ["gproxy"],
+    synonyms: [],
+    rowKeys: ["window.*"],
+    apiKey: {
+      envVars: ["GPROXY_API_KEY"],
+      providerKeys: ["gproxy"],
+      keyLoginsOnly: true,
+    },
+  },
+  {
     id: "cursor",
     label: "Cursor",
     runtimeIds: ["cursor", "cursor-acp"],

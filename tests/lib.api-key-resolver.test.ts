@@ -71,6 +71,13 @@ const EXPECTED_API_KEY_VENDORS: Record<string, ApiKeyLoginSpec> = {
     authKeys: ["ollama-cloud"],
     skipBrokenLogins: true,
   },
+  gproxy: {
+    displayName: "GPROXY",
+    envVars: ["GPROXY_API_KEY"],
+    providerKeys: ["gproxy"],
+    authKeys: ["gproxy"],
+    keyLoginsOnly: true,
+  },
   zai: {
     displayName: "Z.ai",
     envVars: ["ZAI_API_KEY", "ZAI_CODING_PLAN_API_KEY"],

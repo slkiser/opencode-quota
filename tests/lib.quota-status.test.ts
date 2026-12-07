@@ -2473,6 +2473,7 @@ describe("statusReport", () => {
     "minimax-coding-plan",
     "minimax-china-coding-plan",
     "openrouter",
+    "gproxy",
     "cursor",
   ];
 

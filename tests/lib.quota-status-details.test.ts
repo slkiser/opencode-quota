@@ -25,6 +25,7 @@ const PROVIDER_FILES: Readonly<Record<string, readonly string[]>> = {
   "deepseek.ts": ["deepseek"],
   "glm-coding-plan.ts": ["zai", "zhipu"],
   "google-agy.ts": ["google-agy"],
+  "gproxy.ts": ["gproxy"],
   "google-gemini-cli.ts": ["google-gemini-cli"],
   "kimi-code.ts": ["kimi-code-plan-global", "kimi-code-plan-cn"],
   "mimo.ts": ["xiaomi"],
