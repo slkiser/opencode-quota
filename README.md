@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/slkiser/opencode-quota">
+  <a href="https://github.com/AKOrojo/opencode-quota">
     <picture>
       <source srcset="https://shawnkiser.com/opencode-quota/opencode-quota-logo-dark.svg" media="(prefers-color-scheme: dark)">
       <source srcset="https://shawnkiser.com/opencode-quota/opencode-quota-logo-light.svg" media="(prefers-color-scheme: light)">
@@ -8,10 +8,11 @@
   </a>
 </p>
 <p align="center">Quota, usage and cost in OpenCode TUI and Desktop.</p>
+<p align="center">This is <a href="https://github.com/AKOrojo/opencode-quota">AKOrojo's fork</a> of <a href="https://github.com/slkiser/opencode-quota">slkiser/opencode-quota</a>.</p>
 <p align="center">
-  <a href="https://www.npmjs.com/package/@slkiser/opencode-quota"><img alt="npm" src="https://img.shields.io/npm/v/%40slkiser%2Fopencode-quota?style=flat-square" /></a>
-  <a href="https://www.npmjs.com/package/@slkiser/opencode-quota"><img alt="npm downloads" src="https://img.shields.io/npm/dm/%40slkiser%2Fopencode-quota?style=flat-square" /></a>
-  <a href="https://github.com/slkiser/opencode-quota/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/slkiser/opencode-quota/ci.yml?style=flat-square&branch=main&label=CI" /></a>
+  <a href="https://www.npmjs.com/package/@akorojo/opencode-quota"><img alt="npm" src="https://img.shields.io/npm/v/%40akorojo%2Fopencode-quota?style=flat-square" /></a>
+  <a href="https://www.npmjs.com/package/@akorojo/opencode-quota"><img alt="npm downloads" src="https://img.shields.io/npm/dm/%40akorojo%2Fopencode-quota?style=flat-square" /></a>
+  <a href="https://github.com/AKOrojo/opencode-quota/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/AKOrojo/opencode-quota/ci.yml?style=flat-square&branch=main&label=CI" /></a>
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square" /></a>
 </p>
 <p align="center">
@@ -25,7 +26,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/slkiser/opencode-quota"><img src="https://shawnkiser.com/opencode-quota/opencode-quota-hero.webp" alt="OpenCode Quota in OpenCode: the sidebar, the quota window's Usage and Limits tabs, and its settings" /></a>
+  <a href="https://github.com/AKOrojo/opencode-quota"><img src="https://shawnkiser.com/opencode-quota/opencode-quota-hero.webp" alt="OpenCode Quota in OpenCode: the sidebar, the quota window's Usage and Limits tabs, and its settings" /></a>
 </p>
 
 ---
@@ -33,7 +34,7 @@
 ## Install
 
 ```bash
-opencode plugin add @slkiser/opencode-quota
+opencode plugin add @akorojo/opencode-quota
 ```
 
 Restart OpenCode and type `/quota`. A window opens with your limits. Click a tab (Usage, Limits, Plugin, or a Settings tab) or press `tab` to move between them; click or press `esc` to close it.
@@ -42,7 +43,7 @@ Restart OpenCode and type `/quota`. A window opens with your limits. Click a tab
 > You need OpenCode `2.0.26+`; the terminal commands also need Node.js `22.13+` or `23.4+`.
 
 > [!NOTE]
-> Still on OpenCode 1? Run `npx @slkiser/opencode-quota@4 init` instead, and see the [OpenCode 1 README](https://github.com/slkiser/opencode-quota/blob/release/4.x/README.md).
+> Still on OpenCode 1? Run `npx @akorojo/opencode-quota@4 init` instead, and see the [OpenCode 1 README](https://github.com/AKOrojo/opencode-quota/blob/release/4.x/README.md).
 
 <details>
 <summary>Edit <code>opencode.json</code> yourself</summary>
@@ -52,7 +53,7 @@ Add the plugin to `opencode.jsonc` or `opencode.json`, and keep your other plugi
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["@slkiser/opencode-quota"],
+  "plugin": ["@akorojo/opencode-quota"],
 }
 ```
 
@@ -74,7 +75,7 @@ Add the plugin to `opencode.jsonc` or `opencode.json`, and keep your other plugi
   <p><b>Note:</b> in the TUI the status line hides while the sidebar shows quota, unless <b>Next to the sidebar</b> (<code>statusLine.withSidebar</code>) is on. In Desktop the strip also shows next to the Quota side tab by default; <b>Next to the side panel</b> (<code>statusLine.withSidePanel</code>) turns that off. <code>statusLine.composerPill: false</code> (<b>Pill above the message box</b>) hides only the pill in Desktop.</p>
   </details>
 - **Web:** `/quota`, `/quota_usage` and `/quota_status` post a report in the chat. The AI never sees it.
-- **Terminal:** `npx @slkiser/opencode-quota@latest show`, even with OpenCode closed.
+- **Terminal:** `npx @akorojo/opencode-quota@latest show`, even with OpenCode closed.
 - **Scripts and status bars:** JSON, an export file and metrics ([how](docs/readme/external-integration.md)).
 - **Live settings** in every open OpenCode.
 
@@ -87,7 +88,7 @@ Add the plugin to `opencode.jsonc` or `opencode.json`, and keep your other plugi
 | `/quota_status`        | Setup check: logins, providers, pricing, and notices                                                                          |
 | `/quota_settings`      | Settings tabs (TUI only)                                                                                                      |
 
-For example `/quota_usage 30d` or `/quota_usage between 2026-09-01 2026-09-25`. In a terminal, with OpenCode open or closed, `npx @slkiser/opencode-quota@latest show` shows your quota and `npx @slkiser/opencode-quota@latest status` checks your setup ([how they differ](docs/readme/troubleshooting.md#terminal-commands)). Add `--help` to see all options.
+For example `/quota_usage 30d` or `/quota_usage between 2026-09-01 2026-09-25`. In a terminal, with OpenCode open or closed, `npx @akorojo/opencode-quota@latest show` shows your quota and `npx @akorojo/opencode-quota@latest status` checks your setup ([how they differ](docs/readme/troubleshooting.md#terminal-commands)). Add `--help` to see all options.
 
 ## Settings
 
@@ -116,6 +117,7 @@ Log in with `/connect` and the provider shows up. Switch providers on or off in 
 | Ollama Cloud | Personal |
 | OpenAI | Personal · Business |
 | OpenCode Go | Personal |
+| OpenCode Free | Personal |
 | OpenCode Zen | Personal · Business |
 | OpenRouter | Personal · Business |
 | xAI | Personal · Business |
@@ -161,9 +163,9 @@ Restart OpenCode. Coming from 4.x or 5.x? Your settings convert on the first sta
 
 ## Troubleshooting
 
-1. Run `/quota_status` in an OpenCode session, or `npx @slkiser/opencode-quota@latest status` in a terminal.
+1. Run `/quota_status` in an OpenCode session, or `npx @akorojo/opencode-quota@latest status` in a terminal.
 2. Provider missing? Log in to it again in OpenCode 2.
-3. Using a companion plugin (Cursor, Google)? List it **before** `@slkiser/opencode-quota` in `opencode.json`.
+3. Using a companion plugin (Cursor, Google)? List it **before** `@akorojo/opencode-quota` in `opencode.json`.
 4. `claude` or `bl` not found? See [Service environment](docs/readme/troubleshooting.md#service-environment).
 5. `/quota_usage` empty? Start OpenCode once, then use a model.
 6. No Quota GUI in Desktop? It needs OpenCode `2.2.0+` and its switch on in **Settings → Extensions → Plugins**. Web shows no plugin GUI.
@@ -180,10 +182,10 @@ Outside links: [OpenCode docs](https://opencode.ai/docs/) · [OpenCode config](h
 
 Thanks to everyone who has contributed to OpenCode Quota.
 
-<a href="https://github.com/slkiser/opencode-quota/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=slkiser/opencode-quota" />
+<a href="https://github.com/AKOrojo/opencode-quota/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=AKOrojo/opencode-quota" />
 </a>
 
 ## License
 
-MIT. OpenCode Quota is not built by the OpenCode team and is not affiliated with OpenCode or any provider listed above.
+MIT. OpenCode Quota is not built by the OpenCode team and is not affiliated with OpenCode or any provider listed above. This fork is based on [OpenCode Quota](https://github.com/slkiser/opencode-quota) by Shawn Kiser.

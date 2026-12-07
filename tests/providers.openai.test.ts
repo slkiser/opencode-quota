@@ -240,7 +240,7 @@ describe("openai provider", () => {
         active: true,
         value: { type: "oauth", methodID: "chatgpt-token-sharing", access: "a.b.c" },
       }),
-      rows: [{ ...STATUS_ROW, text: "ChatGPT quota unavailable for Sign in with ChatGPT" }],
+      rows: [{ ...STATUS_ROW, text: "Free mode — no ChatGPT quota limits (Sign in with ChatGPT)" }],
       debug: [
         { key: "auth_method", value: "chatgpt-token-sharing" },
         { key: "token_status", value: "valid" },

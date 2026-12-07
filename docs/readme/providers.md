@@ -27,6 +27,7 @@ Most providers work automatically. `Automatic` means OpenCode Quota reuses the l
 | Ollama Cloud       | Automatic                              | Remote API         | Quota and balance  |
 | OpenAI             | Automatic                              | Remote API         | Quota and credits  |
 | OpenCode Go        | Automatic                              | Remote API         | Quota              |
+| OpenCode Free      | Automatic                              | Observed turns     | Availability       |
 | OpenCode Zen       | Automatic                              | Remote API         | Budget and balance |
 | OpenRouter         | Automatic                              | Remote API         | Budget and spend   |
 | xAI                | Automatic                              | Remote API         | Quota              |
@@ -379,6 +380,8 @@ OpenCode Quota runs `claude` from OpenCode's `PATH`, or else the first working o
 
 A plan without a weekly limit, such as Enterprise, shows the 5h row and no Weekly row.
 
+An account without a Claude subscription is reported as **No active plan**, even when Anthropic answers with HTTP 429 and entitlement wording. Such a reply does not start a rate-limit cooldown; the usage probe for that token is paused for six hours, so an account with no plan is not checked again every interval.
+
 <a id="cursor"></a>
 
 ### Cursor
@@ -532,7 +535,7 @@ Create an Ollama API key, then set `OLLAMA_API_KEY` (or see [API keys](#api-keys
 
 ### OpenAI and xAI
 
-- **OpenAI:** ChatGPT quota needs a Codex login: `/connect` → OpenAI → **Codex browser (legacy)** or **Codex device code (legacy)**. OpenAI rejects **Sign in with ChatGPT** logins on ChatGPT's usage endpoint, so they show "ChatGPT quota unavailable for Sign in with ChatGPT", and stored API keys show "ChatGPT quota unavailable for API key", both without a ChatGPT request.
+- **OpenAI:** ChatGPT quota needs a Codex login: `/connect` → OpenAI → **Codex browser (legacy)** or **Codex device code (legacy)**. OpenAI rejects **Sign in with ChatGPT** logins on ChatGPT's usage endpoint, so they show "Free mode — no ChatGPT quota limits (Sign in with ChatGPT)", and stored API keys show "ChatGPT quota unavailable for API key", both without a ChatGPT request.
 - **Codex credits:** the existing OpenAI usage request also supplies `openai.codex_credits`; no extra login or request is needed. Decimal balances stay exact, including fractions in the sidebar, toasts and status line (`1,250.5`). The row shows only when OpenAI reports credits for the account: unlimited shows **Unlimited credits**, a malformed balance shows **No data**, and only an explicit zero shows zero. Credits accompany the selected OpenAI window in the status line; **one** detail shows the first item. Normal row hiding, renaming, ordering and paging settings apply. Failed refreshes keep the last balance with a warning.
 - **xAI:** reads OpenCode's xAI login and shows its Weekly window. A lookup of at most 2 seconds labels the plan xAI Lite, xAI SuperGrok or xAI Heavy; when it fails or the plan is unknown, the label is xAI SuperGrok.
 
@@ -590,6 +593,21 @@ API key order:
 - Go shows when OpenCode lists `opencode-go` (an account with Go access) or one of the API keys above is set; a Console sign-in without Go adds no Go line.
 - Go shows **Five-hour**, **Weekly** and **Monthly**; a window the API reports as `rate-limited` shows as 0% left. When the Console reports no Go subscription, no Go rows appear.
 - `OPENCODE_GO_WORKSPACE_ID`, `OPENCODE_GO_AUTH_COOKIE` and the `opencode-quota/opencode-go.json` file are not read and cannot be converted to an API key.
+
+<a id="opencode-free"></a>
+
+### OpenCode Free
+
+OpenCode's `-free` models have no published remaining quota: Zen only answers with a `429 FreeUsageLimitError` (and a `Retry-After`) when the shared free lane is exhausted. This provider therefore shows **status, never a percentage** — there is no honest "100% left" figure to report.
+
+It sends no requests of its own. The verdict is learned from turns you already ran:
+
+- a successful turn on a `-free` model → **Available**;
+- a `429 FreeUsageLimitError` → **Rate limited** with the retry window Zen returned (six hours when the response has no usable window);
+- a `403 FreeTierError` → **Blocked for this client or region**;
+- no `-free` turn observed yet → **Not tested yet**.
+
+The free lane is shared by all free models on one IP, so a live cooldown outranks a later success on a different free model. A per-model line appears under the main status for up to five models you have used.
 
 <a id="opencode-zen"></a>
 

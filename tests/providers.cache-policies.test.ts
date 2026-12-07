@@ -35,9 +35,12 @@ describe("provider cache policies", () => {
   });
 
   it("classifies every provider without an account-neutral fallback", () => {
-    expect(Object.values(PROVIDER_CACHE_POLICIES)).not.toContainEqual({
-      kind: "account-neutral",
-    });
+    // Only the status-only free-lane provider has no account to separate.
+    expect(
+      Object.entries(PROVIDER_CACHE_POLICIES)
+        .filter(([, policy]) => policy.kind === "account-neutral")
+        .map(([id]) => id),
+    ).toEqual(["opencode-free"]);
 
     expect(PROVIDER_CACHE_POLICIES["alibaba-token-plan"]?.kind).toBe("resolved-auth");
     expect(PROVIDER_CACHE_POLICIES["alibaba-coding-plan"]?.kind).toBe("resolved-auth");

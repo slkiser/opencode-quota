@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/slkiser/opencode-quota">
+  <a href="https://github.com/AKOrojo/opencode-quota">
     <picture>
       <source srcset="https://shawnkiser.com/opencode-quota/opencode-quota-logo-dark.svg" media="(prefers-color-scheme: dark)">
       <source srcset="https://shawnkiser.com/opencode-quota/opencode-quota-logo-light.svg" media="(prefers-color-scheme: light)">
@@ -9,9 +9,9 @@
 </p>
 <p align="center">在 OpenCode 的 TUI 和 Desktop 中查看配額、用量和費用。</p>
 <p align="center">
-  <a href="https://www.npmjs.com/package/@slkiser/opencode-quota"><img alt="npm" src="https://img.shields.io/npm/v/%40slkiser%2Fopencode-quota?style=flat-square" /></a>
-  <a href="https://www.npmjs.com/package/@slkiser/opencode-quota"><img alt="npm downloads" src="https://img.shields.io/npm/dm/%40slkiser%2Fopencode-quota?style=flat-square" /></a>
-  <a href="https://github.com/slkiser/opencode-quota/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/slkiser/opencode-quota/ci.yml?style=flat-square&branch=main&label=CI" /></a>
+  <a href="https://www.npmjs.com/package/@akorojo/opencode-quota"><img alt="npm" src="https://img.shields.io/npm/v/%40akorojo%2Fopencode-quota?style=flat-square" /></a>
+  <a href="https://www.npmjs.com/package/@akorojo/opencode-quota"><img alt="npm downloads" src="https://img.shields.io/npm/dm/%40akorojo%2Fopencode-quota?style=flat-square" /></a>
+  <a href="https://github.com/AKOrojo/opencode-quota/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/AKOrojo/opencode-quota/ci.yml?style=flat-square&branch=main&label=CI" /></a>
   <a href="../../../LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square" /></a>
 </p>
 <p align="center">
@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/slkiser/opencode-quota"><img src="https://shawnkiser.com/opencode-quota/opencode-quota-hero.webp" alt="OpenCode 中的 OpenCode Quota：側邊欄、配額視窗的 Usage 和 Limits 分頁，以及它的設定" /></a>
+  <a href="https://github.com/AKOrojo/opencode-quota"><img src="https://shawnkiser.com/opencode-quota/opencode-quota-hero.webp" alt="OpenCode 中的 OpenCode Quota：側邊欄、配額視窗的 Usage 和 Limits 分頁，以及它的設定" /></a>
 </p>
 
 ---
@@ -33,7 +33,7 @@
 ## 安裝
 
 ```bash
-opencode plugin add @slkiser/opencode-quota
+opencode plugin add @akorojo/opencode-quota
 ```
 
 重新啟動 OpenCode，然後輸入 `/quota`。會開啟一個顯示你各項限額的視窗。點選分頁 Usage（用量）、Limits（限額）、Plugin（外掛）或某個 Settings（設定）分頁，或按 `tab` 在分頁之間切換；點一下或按 `esc` 關閉視窗。
@@ -42,7 +42,7 @@ opencode plugin add @slkiser/opencode-quota
 > 需要 OpenCode `2.0.26+`；終端機指令還需要 Node.js `22.13+` 或 `23.4+`。
 
 > [!NOTE]
-> 還在用 OpenCode 1？請改為執行 `npx @slkiser/opencode-quota@4 init`，並參見 [OpenCode 1 的 README](https://github.com/slkiser/opencode-quota/blob/release/4.x/README.md)。
+> 還在用 OpenCode 1？請改為執行 `npx @akorojo/opencode-quota@4 init`，並參見 [OpenCode 1 的 README](https://github.com/AKOrojo/opencode-quota/blob/release/4.x/README.md)。
 
 <details>
 <summary>自行編輯 <code>opencode.json</code></summary>
@@ -52,7 +52,7 @@ opencode plugin add @slkiser/opencode-quota
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["@slkiser/opencode-quota"],
+  "plugin": ["@akorojo/opencode-quota"],
 }
 ```
 
@@ -74,7 +74,7 @@ opencode plugin add @slkiser/opencode-quota
   <p><b>注意：</b>在 TUI 中，側邊欄顯示配額時狀態列會隱藏，除非開啟 <b>Next to the sidebar</b>（<code>statusLine.withSidebar</code>）。在 Desktop 中，狀態條預設也會顯示在 Quota 側邊分頁旁；<b>Next to the side panel</b>（<code>statusLine.withSidePanel</code>）可將其關閉。<code>statusLine.composerPill: false</code>（<b>Pill above the message box</b>）在 Desktop 中只隱藏膠囊。</p>
   </details>
 - **Web：** `/quota`、`/quota_usage` 和 `/quota_status` 會在聊天中貼出報告。AI 永遠看不到它。
-- **終端機：** `npx @slkiser/opencode-quota@latest show`，即使 OpenCode 已關閉也能使用。
+- **終端機：** `npx @akorojo/opencode-quota@latest show`，即使 OpenCode 已關閉也能使用。
 - **腳本和狀態列：** JSON、匯出檔案和指標（[作法](../external-integration.md)）。
 - **設定即時生效**，套用到每個開啟中的 OpenCode。
 
@@ -87,7 +87,7 @@ opencode plugin add @slkiser/opencode-quota
 | `/quota_status` | 設定檢查：登入、供應商、價格和通知 |
 | `/quota_settings` | 設定分頁（僅限 TUI） |
 
-例如 `/quota_usage 30d` 或 `/quota_usage between 2026-09-01 2026-09-25`。在終端機中，無論 OpenCode 是否開啟，`npx @slkiser/opencode-quota@latest show` 都會顯示你的配額，`npx @slkiser/opencode-quota@latest status` 會檢查你的設定（[兩者的差異](../troubleshooting.md#terminal-commands)）。加上 `--help` 可查看所有選項。
+例如 `/quota_usage 30d` 或 `/quota_usage between 2026-09-01 2026-09-25`。在終端機中，無論 OpenCode 是否開啟，`npx @akorojo/opencode-quota@latest show` 都會顯示你的配額，`npx @akorojo/opencode-quota@latest status` 會檢查你的設定（[兩者的差異](../troubleshooting.md#terminal-commands)）。加上 `--help` 可查看所有選項。
 
 ## 設定
 
@@ -161,9 +161,9 @@ opencode plugin update
 
 ## 疑難排解
 
-1. 在 OpenCode 工作階段中執行 `/quota_status`，或在終端機中執行 `npx @slkiser/opencode-quota@latest status`。
+1. 在 OpenCode 工作階段中執行 `/quota_status`，或在終端機中執行 `npx @akorojo/opencode-quota@latest status`。
 2. 少了某個供應商？在 OpenCode 2 中重新登入它。
-3. 有使用搭配的外掛（Cursor、Google）？在 `opencode.json` 中把它列在 `@slkiser/opencode-quota` **之前**。
+3. 有使用搭配的外掛（Cursor、Google）？在 `opencode.json` 中把它列在 `@akorojo/opencode-quota` **之前**。
 4. 找不到 `claude` 或 `bl`？請參閱[服務環境](../troubleshooting.md#service-environment)。
 5. `/quota_usage` 是空的？先啟動一次 OpenCode，然後使用一個模型。
 6. Desktop 中沒有 Quota 介面？它需要 OpenCode `2.2.0+`，並在 **Settings → Extensions → Plugins** 中開啟它的開關。Web 不顯示外掛介面。
@@ -180,8 +180,8 @@ opencode plugin update
 
 感謝每一位為 OpenCode Quota 做出貢獻的人。
 
-<a href="https://github.com/slkiser/opencode-quota/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=slkiser/opencode-quota" />
+<a href="https://github.com/AKOrojo/opencode-quota/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=AKOrojo/opencode-quota" />
 </a>
 
 ## 授權條款

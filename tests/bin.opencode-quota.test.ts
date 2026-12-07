@@ -152,7 +152,7 @@ describe("opencode-quota bin", () => {
     }
   });
 
-  // Run after `pnpm build`: loads node:sqlite in a real Node process.
+  // Run after `pnpm compile`: loads node:sqlite in a real Node process.
   it("keeps the SQLite warning off stderr when the built CLI loads node:sqlite", () => {
     const bin = fileURLToPath(new URL("../dist/bin/opencode-quota.js", import.meta.url));
     expect(existsSync(bin)).toBe(true);

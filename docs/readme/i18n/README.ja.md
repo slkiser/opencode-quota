@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/slkiser/opencode-quota">
+  <a href="https://github.com/AKOrojo/opencode-quota">
     <picture>
       <source srcset="https://shawnkiser.com/opencode-quota/opencode-quota-logo-dark.svg" media="(prefers-color-scheme: dark)">
       <source srcset="https://shawnkiser.com/opencode-quota/opencode-quota-logo-light.svg" media="(prefers-color-scheme: light)">
@@ -9,9 +9,9 @@
 </p>
 <p align="center">OpenCode の TUI と Desktop で、クォータ、使用量、コストを確認できます。</p>
 <p align="center">
-  <a href="https://www.npmjs.com/package/@slkiser/opencode-quota"><img alt="npm" src="https://img.shields.io/npm/v/%40slkiser%2Fopencode-quota?style=flat-square" /></a>
-  <a href="https://www.npmjs.com/package/@slkiser/opencode-quota"><img alt="npm downloads" src="https://img.shields.io/npm/dm/%40slkiser%2Fopencode-quota?style=flat-square" /></a>
-  <a href="https://github.com/slkiser/opencode-quota/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/slkiser/opencode-quota/ci.yml?style=flat-square&branch=main&label=CI" /></a>
+  <a href="https://www.npmjs.com/package/@akorojo/opencode-quota"><img alt="npm" src="https://img.shields.io/npm/v/%40akorojo%2Fopencode-quota?style=flat-square" /></a>
+  <a href="https://www.npmjs.com/package/@akorojo/opencode-quota"><img alt="npm downloads" src="https://img.shields.io/npm/dm/%40akorojo%2Fopencode-quota?style=flat-square" /></a>
+  <a href="https://github.com/AKOrojo/opencode-quota/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/AKOrojo/opencode-quota/ci.yml?style=flat-square&branch=main&label=CI" /></a>
   <a href="../../../LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square" /></a>
 </p>
 <p align="center">
@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/slkiser/opencode-quota"><img src="https://shawnkiser.com/opencode-quota/opencode-quota-hero.webp" alt="OpenCode で動く OpenCode Quota：サイドバー、クォータウィンドウの Usage タブと Limits タブ、そして設定" /></a>
+  <a href="https://github.com/AKOrojo/opencode-quota"><img src="https://shawnkiser.com/opencode-quota/opencode-quota-hero.webp" alt="OpenCode で動く OpenCode Quota：サイドバー、クォータウィンドウの Usage タブと Limits タブ、そして設定" /></a>
 </p>
 
 ---
@@ -33,7 +33,7 @@
 ## インストール
 
 ```bash
-opencode plugin add @slkiser/opencode-quota
+opencode plugin add @akorojo/opencode-quota
 ```
 
 OpenCode を再起動して `/quota` と入力します。上限を表示するウィンドウが開きます。Usage（使用量）、Limits（上限）、Plugin（プラグイン）、または Settings（設定）内のタブをクリックするか、`tab` を押してタブを切り替えます。閉じるには、クリックするか `esc` を押します。
@@ -42,7 +42,7 @@ OpenCode を再起動して `/quota` と入力します。上限を表示する�
 > OpenCode `2.0.26+` が必要です。ターミナルのコマンドには Node.js `22.13+` または `23.4+` も必要です。
 
 > [!NOTE]
-> まだ OpenCode 1 を使っている場合は、代わりに `npx @slkiser/opencode-quota@4 init` を実行し、[OpenCode 1 の README](https://github.com/slkiser/opencode-quota/blob/release/4.x/README.md) も参照してください。
+> まだ OpenCode 1 を使っている場合は、代わりに `npx @akorojo/opencode-quota@4 init` を実行し、[OpenCode 1 の README](https://github.com/AKOrojo/opencode-quota/blob/release/4.x/README.md) も参照してください。
 
 <details>
 <summary><code>opencode.json</code> を自分で編集する</summary>
@@ -52,7 +52,7 @@ OpenCode を再起動して `/quota` と入力します。上限を表示する�
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["@slkiser/opencode-quota"],
+  "plugin": ["@akorojo/opencode-quota"],
 }
 ```
 
@@ -74,7 +74,7 @@ OpenCode を再起動して `/quota` と入力します。上限を表示する�
   <p><b>補足：</b>TUI では、サイドバーにクォータが表示されている間、ステータスラインは非表示になります。<b>Next to the sidebar</b>（<code>statusLine.withSidebar</code>）をオンにすると表示されます。Desktop では、ストリップはデフォルトで Quota サイドタブの横にも表示されます。<b>Next to the side panel</b>（<code>statusLine.withSidePanel</code>）でこれをオフにできます。<code>statusLine.composerPill: false</code>（<b>Pill above the message box</b>）にすると、Desktop ではピルだけが非表示になります。</p>
   </details>
 - **Web：** `/quota`、`/quota_usage`、`/quota_status` はチャットにレポートを投稿します。AI がそれを見ることはありません。
-- **ターミナル：** `npx @slkiser/opencode-quota@latest show`。OpenCode を閉じていても使えます。
+- **ターミナル：** `npx @akorojo/opencode-quota@latest show`。OpenCode を閉じていても使えます。
 - **スクリプトとステータスバー：** JSON、エクスポートファイル、メトリクス（[方法](../external-integration.md)）。
 - **設定は即座に反映**され、開いているすべての OpenCode に適用されます。
 
@@ -87,7 +87,7 @@ OpenCode を再起動して `/quota` と入力します。上限を表示する�
 | `/quota_status` | セットアップの確認：ログイン、プロバイダー、料金、お知らせ |
 | `/quota_settings` | 設定タブ（TUI のみ） |
 
-例：`/quota_usage 30d` や `/quota_usage between 2026-09-01 2026-09-25`。ターミナルでは、OpenCode が開いていてもいなくても、`npx @slkiser/opencode-quota@latest show` でクォータを表示し、`npx @slkiser/opencode-quota@latest status` でセットアップを確認できます（[2 つの違い](../troubleshooting.md#terminal-commands)）。`--help` を付けると、すべてのオプションを確認できます。
+例：`/quota_usage 30d` や `/quota_usage between 2026-09-01 2026-09-25`。ターミナルでは、OpenCode が開いていてもいなくても、`npx @akorojo/opencode-quota@latest show` でクォータを表示し、`npx @akorojo/opencode-quota@latest status` でセットアップを確認できます（[2 つの違い](../troubleshooting.md#terminal-commands)）。`--help` を付けると、すべてのオプションを確認できます。
 
 ## 設定
 
@@ -161,9 +161,9 @@ OpenCode を再起動します。4.x または 5.x からのアップデート�
 
 ## トラブルシューティング
 
-1. OpenCode のセッションで `/quota_status` を実行するか、ターミナルで `npx @slkiser/opencode-quota@latest status` を実行します。
+1. OpenCode のセッションで `/quota_status` を実行するか、ターミナルで `npx @akorojo/opencode-quota@latest status` を実行します。
 2. プロバイダーが表示されない場合は、OpenCode 2 でもう一度ログインしてください。
-3. コンパニオンプラグイン（Cursor、Google）を使っている場合は、`opencode.json` でそれを `@slkiser/opencode-quota` より**前**に書いてください。
+3. コンパニオンプラグイン（Cursor、Google）を使っている場合は、`opencode.json` でそれを `@akorojo/opencode-quota` より**前**に書いてください。
 4. `claude` や `bl` が見つからない場合は、[サービス環境](../troubleshooting.md#service-environment)を参照してください。
 5. `/quota_usage` が空の場合は、一度 OpenCode を起動してから、モデルを使ってください。
 6. Desktop に Quota の GUI が出ない場合は、OpenCode `2.2.0+` が必要で、**Settings → Extensions → Plugins** のスイッチがオンである必要があります。Web はプラグインの GUI を表示しません。
@@ -180,8 +180,8 @@ OpenCode を再起動します。4.x または 5.x からのアップデート�
 
 OpenCode Quota に貢献してくださったすべての方に感謝します。
 
-<a href="https://github.com/slkiser/opencode-quota/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=slkiser/opencode-quota" />
+<a href="https://github.com/AKOrojo/opencode-quota/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=AKOrojo/opencode-quota" />
 </a>
 
 ## ライセンス

@@ -34,6 +34,8 @@ const ANTHROPIC_DIAGNOSTICS_TTL_MS = 5_000;
 const ANTHROPIC_OAUTH_BACKOFF_BASE_MS = 30_000;
 const ANTHROPIC_OAUTH_COOLDOWN_MAX_MS = 15 * 60_000;
 const ANTHROPIC_OAUTH_COOLDOWN_MAX_ENTRIES = 16;
+/** Without a Claude subscription there is no quota to refresh; stop probing this token for 6h. */
+const ANTHROPIC_OAUTH_NO_PLAN_PAUSE_MS = 6 * 60 * 60_000;
 /** A successful usage reply answers every probe with its token for this long. */
 const ANTHROPIC_OAUTH_REUSE_MS = 60_000;
 const ANTHROPIC_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
@@ -186,6 +188,8 @@ const diagnosticsCache = new Map<string, ProbeCacheEntry<AnthropicDiagnostics>>(
 const localDiagnosticsCache = new Map<string, ProbeCacheEntry<AnthropicLocalDiagnostics>>();
 interface AnthropicOAuthProbeState {
   cooldowns: Map<string, { failureCount: number; blockedUntilMs: number }>;
+  /** Accounts without a Claude subscription, so a 429 is not a rate limit to back off from. */
+  noPlanUntil: Map<string, number>;
   inFlight: Map<string, Promise<AnthropicFallbackQuota>>;
   recent: Map<string, { quota: AnthropicQuotaResult; checkedAtMs: number }>;
 }
@@ -197,10 +201,14 @@ const anthropicOAuthProbeState = ((globalThis as Record<symbol, unknown>)[
   ANTHROPIC_OAUTH_PROBE_STATE
 ] ??= {
   cooldowns: new Map(),
+  noPlanUntil: new Map(),
   inFlight: new Map(),
   recent: new Map(),
 }) as AnthropicOAuthProbeState;
+// A copy loaded before this field existed shares the same symbol but has no such map yet.
+anthropicOAuthProbeState.noPlanUntil ??= new Map();
 const anthropicOAuthCooldowns = anthropicOAuthProbeState.cooldowns;
+const anthropicOAuthNoPlanUntil = anthropicOAuthProbeState.noPlanUntil;
 const anthropicOAuthInFlight = anthropicOAuthProbeState.inFlight;
 const anthropicOAuthRecent = anthropicOAuthProbeState.recent;
 
@@ -631,6 +639,14 @@ function getAnthropicOAuthCooldownMessage(remainingMs: number): string {
   return `Anthropic OAuth usage probe paused after HTTP 429; retry in ${seconds}s.`;
 }
 
+/** Anthropic's entitlement replies mean "no plan", not "too many requests". */
+const ANTHROPIC_NO_PLAN_WORDS =
+  /\b(?:no|not an? active|no active)\s+(?:claude\s+)?subscription\b|\bnot subscribed\b|\bsubscription\s+(?:not found|is not active|required|needed)\b|\bno active plan\b|\bno\s+(?:claude\s+)?account\b|\b(?:account|claude account)\s+(?:not found|does not exist|has no (?:active )?(?:claude )?subscription|is not subscribed)\b|\bentitlement\b|\bnot entitled\b/i;
+
+function isAnthropicNoPlanReply(detail: string): boolean {
+  return ANTHROPIC_NO_PLAN_WORDS.test(detail);
+}
+
 /** Keeps a successful reply for reuse, dropping replies too old to reuse. */
 function rememberAnthropicOAuthReply(
   tokenFingerprint: string,
@@ -669,15 +685,20 @@ async function performAnthropicOAuthUsageRequest(
     timeoutMs: requestTimeoutMs,
   });
   const status = reply.ok ? reply.status : reply.failure.status;
+  const noPlan = !reply.ok && isAnthropicNoPlanReply(reply.failure.detail);
   // Any reply but a 429 ends the backoff; a 429 starts or extends it, even when its body stalls.
+  // An entitlement reply is not a rate limit, so it must not start a rate-limit cooldown.
   const cooldownMs =
-    status === 429 && !reply.ok
+    status === 429 && !reply.ok && !noPlan
       ? startAnthropicOAuthCooldown(
           tokenFingerprint,
           reply.failure.headers?.get("Retry-After") ?? null,
         )
       : undefined;
-  if (status !== undefined && cooldownMs === undefined) {
+  if (noPlan) {
+    anthropicOAuthNoPlanUntil.set(tokenFingerprint, Date.now() + ANTHROPIC_OAUTH_NO_PLAN_PAUSE_MS);
+    anthropicOAuthCooldowns.delete(tokenFingerprint);
+  } else if (status !== undefined && cooldownMs === undefined) {
     anthropicOAuthCooldowns.delete(tokenFingerprint);
   }
 
@@ -687,13 +708,15 @@ async function performAnthropicOAuthUsageRequest(
       return { state: "unavailable", detail: "Unexpected Anthropic quota response shape" };
     }
     const fetchedAtMs = Date.now();
+    anthropicOAuthNoPlanUntil.delete(tokenFingerprint);
     rememberAnthropicOAuthReply(tokenFingerprint, quota, fetchedAtMs);
     return { state: "success", quota, fetchedAtMs };
   }
   const { failure } = reply;
-  // A 429 waits out the cooldown, which is at least its Retry-After.
-  const facts =
-    cooldownMs === undefined
+  // A 429 waits out the cooldown, which is at least its Retry-After; a missing plan does not.
+  const facts = noPlan
+    ? failureFacts(failure, "no_plan")
+    : cooldownMs === undefined
       ? failureFacts(failure)
       : { ...failureFacts(failure), retryAtMs: Date.now() + cooldownMs };
   if (failure.kind === "invalid_json") {
@@ -704,9 +727,11 @@ async function performAnthropicOAuthUsageRequest(
   }
 
   const detail = failure.detail.slice(0, 120);
-  const errorDetail = detail
-    ? `Anthropic API error ${failure.status}: ${detail}`
-    : `Anthropic API returned ${failure.status}`;
+  const errorDetail = noPlan
+    ? `No active Claude subscription (Anthropic API ${failure.status})${detail ? `: ${detail}` : ""}`
+    : detail
+      ? `Anthropic API error ${failure.status}: ${detail}`
+      : `Anthropic API returned ${failure.status}`;
   return {
     state: "unavailable",
     detail:
@@ -726,6 +751,23 @@ async function queryAnthropicQuotaFromOAuthAccessToken(
   retainAnthropicOAuthCooldownForToken(tokenFingerprint);
 
   const nowMs = Date.now();
+  const noPlanUntil = anthropicOAuthNoPlanUntil.get(tokenFingerprint);
+  if (noPlanUntil !== undefined) {
+    if (noPlanUntil > nowMs) {
+      const seconds = Math.ceil((noPlanUntil - nowMs) / 1_000);
+      return {
+        state: "unavailable",
+        detail: `No active Claude subscription; Anthropic usage probe paused for another ${seconds}s.`,
+        facts: { code: "no_plan" },
+      };
+    }
+    anthropicOAuthNoPlanUntil.delete(tokenFingerprint);
+  }
+  if (anthropicOAuthNoPlanUntil.size > ANTHROPIC_OAUTH_COOLDOWN_MAX_ENTRIES * 2) {
+    for (const [fingerprint, until] of anthropicOAuthNoPlanUntil) {
+      if (until <= nowMs) anthropicOAuthNoPlanUntil.delete(fingerprint);
+    }
+  }
   const cooldown = anthropicOAuthCooldowns.get(tokenFingerprint);
   if (cooldown && cooldown.blockedUntilMs > nowMs) {
     return {

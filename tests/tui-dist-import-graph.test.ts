@@ -73,7 +73,7 @@ const TUI_MAY_REACH = [
 ];
 
 describe("tui dist import graph", () => {
-  // Run after `pnpm build`. The TUI asks the server plugin for quota over the RPC, so it
+  // Run after `pnpm compile`. The TUI asks the server plugin for quota over the RPC, so it
   // must load no login reader and no provider code.
   it("reaches only its own files and the allowed ones from dist/tui.js", () => {
     const entry = resolve(distDir, "tui.js");

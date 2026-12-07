@@ -114,7 +114,7 @@ export const QUOTA_PROVIDER_REGISTRATION_SOURCE = [
   {
     id: "google-agy",
     label: "Google AGY",
-    runtimeIds: ["google-agy", "opencode-agy-auth", "google-agy-auth"],
+    runtimeIds: ["google-agy", "opencode-agy-auth", "google-agy-auth", "agy"],
     synonyms: ["opencode-agy-auth", "google-agy-auth"],
     groupBrands: ["Google AGY", "AGY"],
     rowKeys: [
@@ -268,6 +268,14 @@ export const QUOTA_PROVIDER_REGISTRATION_SOURCE = [
     runtimeIds: ["opencode", "opencode-zen"],
     synonyms: ["opencode-zen"],
     rowKeys: ["monthly", "balance", "auto_reload"],
+  },
+  {
+    id: "opencode-free",
+    label: "OpenCode Free",
+    runtimeIds: [],
+    synonyms: [],
+    // Status only: the free tier publishes no remaining quota, so no percentage row exists.
+    rowKeys: ["availability", "model"],
   },
   {
     id: "ollama-cloud",
