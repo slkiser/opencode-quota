@@ -13,7 +13,7 @@ type Definition = {
 const requireModule = createRequire(import.meta.url);
 
 /**
- * Loads the built `dist/gui-experimental.cjs` (run after `pnpm build`) as the OpenCode app does:
+ * Loads the built `dist/gui-experimental.cjs` (run after `pnpm compile`) as the OpenCode app does:
  * one CommonJS file whose `require` finds only the modules the app provides.
  */
 async function loadGui(

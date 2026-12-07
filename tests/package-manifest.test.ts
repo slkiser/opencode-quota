@@ -44,12 +44,12 @@ const packedSmoke = await text("../.github/scripts/smoke-packed-package.mjs");
 // Pinned to a commit; Vite+ installs the pnpm named in package.json `packageManager`.
 const SETUP_VP = "voidzero-dev/setup-vp@68f39c78aaf39be468cabd2afb09c162574c84af";
 
-// The build's `tsc` is the type check, and `pnpm test` runs the cross-surface test.
+// The compile's `tsc` is the type check, and `pnpm test` runs the cross-surface test.
 const VERIFY_COMMAND =
   "pnpm run check && pnpm run verify:typescript-version && pnpm run verify:v4-history && pnpm run verify:platform";
 
 // The part of `pnpm verify` that can behave differently per operating system; Windows CI runs only this.
-const PLATFORM_COMMAND = "pnpm run build && pnpm test && pnpm run verify:package-contents";
+const PLATFORM_COMMAND = "pnpm run compile && pnpm test && pnpm run verify:package-contents";
 
 function namedStep(job: WorkflowJob, name: string): WorkflowStep {
   const step = job.steps?.find((candidate) => candidate.name === name);
@@ -99,9 +99,9 @@ describe("package manifest compatibility", () => {
   it("pins the runtime, toolchain, entrypoints and published files in package.json", () => {
     const pnpmMajor = String(pkg.packageManager).match(/^pnpm@(\d+)\.\d+\.\d+(?:[+-].*)?$/)?.[1];
     expect(Number(pnpmMajor)).toBeGreaterThanOrEqual(11);
-    expect(pkg.scripts?.build).toContain("node .github/scripts/clean-dist.mjs && tsc");
-    expect(pkg.scripts?.build).toContain("tsc -p src/gui");
-    expect(pkg.scripts?.build).toMatch(/&& node \.github\/scripts\/build-gui\.mjs$/);
+    expect(pkg.scripts?.compile).toContain("node .github/scripts/clean-dist.mjs && tsc");
+    expect(pkg.scripts?.compile).toContain("tsc -p src/gui");
+    expect(pkg.scripts?.compile).toMatch(/&& node \.github\/scripts\/build-gui\.mjs$/);
     expect(pkg.pnpm?.strictPeerDependencies).not.toBe(false);
 
     const entry = (main: string) => ({
@@ -570,7 +570,12 @@ describe("package manifest compatibility", () => {
     expect(publishRun).toContain(
       'npm publish "./${TARBALLS[0]}" --tag "$DIST_TAG" --access public --provenance --ignore-scripts',
     );
-    for (const forbidden of ['npm publish "${TARBALLS[0]}"', "pnpm pack", "pnpm run build"]) {
+    for (const forbidden of [
+      'npm publish "${TARBALLS[0]}"',
+      "pnpm pack",
+      "pnpm run build",
+      "pnpm run compile",
+    ]) {
       expect(publishRun).not.toContain(forbidden);
     }
 
