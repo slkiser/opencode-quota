@@ -51,7 +51,7 @@ const RULES: ReadonlyArray<readonly [QuotaErrorCode, RegExp]> = [
   // An entitlement reply often carries a 429 and the word "rate", but it is not a limit to wait out.
   [
     "no_plan",
-    /not subscribed|no (?:active )?(?:claude )?subscription|subscription (?:not found|is not active|required|needed)|not an active subscription|no active plan|entitlement|not entitled/i,
+    /not subscribed|no (?:active )?(?:claude )?(?:subscription|account)|subscription (?:not found|is not active|required|needed)|not an active subscription|no active plan|account (?:not found|does not exist|has no (?:active )?(?:claude )?subscription|is not subscribed)|entitlement|not entitled/i,
   ],
   ["rate_limited", /\b429\b|rate.?limit|too many requests/i],
   ["timeout", /timed? ?out\b|timeout/i],

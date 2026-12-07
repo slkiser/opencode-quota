@@ -1151,6 +1151,21 @@ describe("OAuth usage request", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("reports a no-account 429 as no plan, not rate limited", async () => {
+    useFakeNow();
+    setUpCredentialsFileFallback(2, "oauth-no-account-token");
+    fetchResponseMock.mockResolvedValueOnce(
+      mockResponse(429, "no account found for this token", "45"),
+    );
+
+    const first = await getAnthropicDiagnostics();
+    expect(first.quotaSupported).toBe(false);
+    expect(first.message).toContain("No active Claude subscription");
+    expect(first.message).not.toContain("Rate limited");
+    expect(first.facts?.code).toBe("no_plan");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("shares the OAuth usage probe with another loaded copy of the plugin", async () => {
     useFakeNow();
     setUpCredentialsFileFallback(2);

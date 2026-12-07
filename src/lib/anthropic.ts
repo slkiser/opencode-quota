@@ -641,7 +641,7 @@ function getAnthropicOAuthCooldownMessage(remainingMs: number): string {
 
 /** Anthropic's entitlement replies mean "no plan", not "too many requests". */
 const ANTHROPIC_NO_PLAN_WORDS =
-  /\b(?:no|not an? active|no active)\s+(?:claude\s+)?subscription\b|\bnot subscribed\b|\bsubscription\s+(?:not found|is not active|required|needed)\b|\bno active plan\b|\bentitlement\b|\bnot entitled\b/i;
+  /\b(?:no|not an? active|no active)\s+(?:claude\s+)?subscription\b|\bnot subscribed\b|\bsubscription\s+(?:not found|is not active|required|needed)\b|\bno active plan\b|\bno\s+(?:claude\s+)?account\b|\b(?:account|claude account)\s+(?:not found|does not exist|has no (?:active )?(?:claude )?subscription|is not subscribed)\b|\bentitlement\b|\bnot entitled\b/i;
 
 function isAnthropicNoPlanReply(detail: string): boolean {
   return ANTHROPIC_NO_PLAN_WORDS.test(detail);

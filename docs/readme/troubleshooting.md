@@ -92,7 +92,7 @@ Run `/quota_status` first. Every known provider has a section named after its id
 
 | Symptom                                  | Fix |
 | ---------------------------------------- | --- |
-| `ChatGPT quota unavailable for Sign in with ChatGPT` | Run `/connect` → OpenAI → **Codex browser (legacy)** or **Codex device code (legacy)**. |
+| `Free mode — no ChatGPT quota limits (Sign in with ChatGPT)` | Expected: this login has no ChatGPT quota number. To see numbers, sign in with `/connect` → OpenAI → **Codex browser (legacy)** or **Codex device code (legacy)**, or turn on `providers.openai.codexCliSource`. |
 | OpenAI or xAI shows `Sign in again`      | OpenCode could not refresh that login. Find it with `opencode auth list`, remove it with `opencode auth logout`, then run `opencode auth login openai` (or `xai`); signing in again alone can leave a broken login with another label in place. |
 
 </details>

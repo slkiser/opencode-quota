@@ -409,6 +409,15 @@ describe("classifyError", () => {
   it("does not mistake words that only look like network codes", () => {
     expect(classifyError("economy plan has no usable data", NOW_MS).code).toBe("no_data");
   });
+
+  it("treats a no-account reply as no plan, not a rate limit", () => {
+    expect(classifyError("Anthropic API error 429: no account for this token", NOW_MS).code).toBe(
+      "no_plan",
+    );
+    expect(classifyError("Rate limited. Please try again later.", NOW_MS).code).toBe(
+      "rate_limited",
+    );
+  });
 });
 
 describe("providerError", () => {

@@ -236,7 +236,7 @@ export const openaiProvider = {
             async fetchLogin({ row, oauth: login }) {
                 if (isTokenSharingLogin(row)) {
                     return {
-                        rows: [statusRow("ChatGPT quota unavailable for Sign in with ChatGPT")],
+                        rows: [statusRow("Free mode — no ChatGPT quota limits (Sign in with ChatGPT)")],
                         errors: [],
                     };
                 }
