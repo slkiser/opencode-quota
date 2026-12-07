@@ -116,6 +116,7 @@ Log in with `/connect` and the provider shows up. Switch providers on or off in 
 | Ollama Cloud | Personal |
 | OpenAI | Personal · Business |
 | OpenCode Go | Personal |
+| OpenCode Free | Personal |
 | OpenCode Zen | Personal · Business |
 | OpenRouter | Personal · Business |
 | xAI | Personal · Business |

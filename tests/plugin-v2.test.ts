@@ -357,6 +357,9 @@ describe("V2 server plugin", () => {
       "credential.updated",
       "credential.switched",
       "session.model.selected",
+      "session.step.failed",
+      "session.execution.failed",
+      "session.step.ended",
     ]);
 
     await cleanup?.();

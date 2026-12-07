@@ -131,6 +131,12 @@ const PRODUCED: ReadonlyArray<{
     text: "OpenCode Go subscription is not active",
   },
   {
+    code: "no_plan",
+    from: "src/lib/anthropic.ts",
+    text: "No active Claude subscription",
+    message: "No active Claude subscription (Anthropic API 429): rate limited",
+  },
+  {
     code: "rate_limited",
     from: "src/lib/anthropic.ts",
     text: "Anthropic OAuth usage probe paused after HTTP 429; retry in ",

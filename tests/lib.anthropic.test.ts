@@ -1130,6 +1130,27 @@ describe("OAuth usage request", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("reports a no-subscription 429 as no plan and stops probing that token", async () => {
+    useFakeNow();
+    setUpCredentialsFileFallback(2, "oauth-secret-token");
+    fetchResponseMock
+      .mockResolvedValueOnce(mockResponse(429, "no subscription for this account", "45"))
+      .mockResolvedValueOnce(mockResponse(200, USAGE_10_20));
+
+    const first = await getAnthropicDiagnostics();
+    expect(first.quotaSupported).toBe(false);
+    expect(first.message).toContain("No active Claude subscription");
+    expect(first.message).not.toContain("Rate limited");
+    expect(first.facts?.code).toBe("no_plan");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    const suppressed = await getAnthropicDiagnostics();
+    expect(suppressed.message).toContain("No active Claude subscription");
+    expect(suppressed.facts?.code).toBe("no_plan");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("shares the OAuth usage probe with another loaded copy of the plugin", async () => {
     useFakeNow();
     setUpCredentialsFileFallback(2);
