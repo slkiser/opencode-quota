@@ -4,7 +4,7 @@
  */
 import type { ErrorFacts } from "../core/errors.js";
 export type GeminiCliAuthSourceKey = "google-gemini-cli" | "gemini-cli" | "opencode-gemini-auth" | "gemini" | "google";
-export type GoogleAgyAuthSourceKey = "google" | "google-agy" | "opencode-agy-auth" | "google-agy-auth";
+export type GoogleAgyAuthSourceKey = "google" | "google-agy" | "opencode-agy-auth" | "google-agy-auth" | "agy";
 /**
  * Copilot subscription tier.
  * See: https://docs.github.com/en/copilot/get-started/plans

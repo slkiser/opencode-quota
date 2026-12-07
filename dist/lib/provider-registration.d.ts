@@ -95,7 +95,7 @@ export declare const QUOTA_PROVIDER_REGISTRATION_SOURCE: readonly [{
 }, {
     readonly id: "google-agy";
     readonly label: "Google AGY";
-    readonly runtimeIds: readonly ["google-agy", "opencode-agy-auth", "google-agy-auth"];
+    readonly runtimeIds: readonly ["google-agy", "opencode-agy-auth", "google-agy-auth", "agy"];
     readonly synonyms: readonly ["opencode-agy-auth", "google-agy-auth"];
     readonly groupBrands: readonly ["Google AGY", "AGY"];
     readonly rowKeys: readonly ["gemini.weekly", "gemini.five_hour", "claude_gpt.weekly", "claude_gpt.five_hour", "*.weekly", "*.five_hour"];

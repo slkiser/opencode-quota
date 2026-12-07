@@ -7,6 +7,8 @@ export const AGY_AUTH_KEYS = [
     "google-agy",
     "opencode-agy-auth",
     "google-agy-auth",
+    // The provider id used by the Antigravity bridge that drives the `agy` CLI.
+    "agy",
 ];
 export const AGY_FLAVOR = {
     providerId: "google-agy",
