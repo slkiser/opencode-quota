@@ -33,6 +33,7 @@ const PROVIDER_FILES: Readonly<Record<string, readonly string[]>> = {
   "openai.ts": ["openai"],
   "opencode-go.ts": ["opencode-go"],
   "opencode-zen.ts": ["opencode"],
+  "opencode-free.ts": ["opencode-free"],
   "openrouter.ts": ["openrouter"],
   "quota-providers.ts": ["quota-providers"],
   "xai.ts": ["xai"],

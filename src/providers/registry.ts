@@ -26,6 +26,7 @@ import {
 } from "./minimax-coding-plan.js";
 import { ollamaCloudProvider } from "./ollama-cloud.js";
 import { openaiProvider } from "./openai.js";
+import { opencodeFreeProvider } from "./opencode-free.js";
 import { opencodeGoProvider } from "./opencode-go.js";
 import { opencodeZenProvider } from "./opencode-zen.js";
 import { openRouterProvider } from "./openrouter.js";
@@ -55,6 +56,7 @@ const PROVIDERS_BY_ID = {
   xiaomi: xiaomiProvider,
   "opencode-go": opencodeGoProvider,
   opencode: opencodeZenProvider,
+  "opencode-free": opencodeFreeProvider,
   "ollama-cloud": ollamaCloudProvider,
   "quota-providers": quotaProvidersProvider,
 } satisfies Record<CanonicalQuotaProviderId, QuotaProvider>;

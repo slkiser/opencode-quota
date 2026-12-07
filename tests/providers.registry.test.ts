@@ -26,6 +26,7 @@ const EXPECTED_PROVIDER_ORDER = [
   "xiaomi",
   "opencode-go",
   "opencode",
+  "opencode-free",
   "ollama-cloud",
   "quota-providers",
 ] as const;

@@ -213,6 +213,12 @@ export declare const QUOTA_PROVIDER_REGISTRATION_SOURCE: readonly [{
     readonly synonyms: readonly ["opencode-zen"];
     readonly rowKeys: readonly ["monthly", "balance", "auto_reload"];
 }, {
+    readonly id: "opencode-free";
+    readonly label: "OpenCode Free";
+    readonly runtimeIds: readonly [];
+    readonly synonyms: readonly [];
+    readonly rowKeys: readonly ["availability", "model"];
+}, {
     readonly id: "ollama-cloud";
     readonly label: "Ollama Cloud";
     readonly runtimeIds: readonly ["ollama-cloud"];

@@ -30,6 +30,12 @@ import {
 } from "./core/usage.js";
 import { findGitWorktreeRoot } from "./lib/config-file-utils.js";
 import { sanitizeDisplayText } from "./lib/display-sanitize.js";
+import {
+  modelReference,
+  observeFailure,
+  observeModelSelection,
+  observeSuccess,
+} from "./lib/free-lane.js";
 import { homeNoticeLine, listNotices } from "./lib/maintainer-home-notice.js";
 import { downloadPrices, refreshPricesIfDue } from "./lib/modelsdev-pricing.js";
 import {
@@ -513,7 +519,14 @@ export function createQuotaServerPlugin(
       const credentialEvents = new AbortController();
       void (async () => {
         for await (const event of ctx.event.subscribe({
-          types: ["credential.updated", "credential.switched", "session.model.selected"],
+          types: [
+            "credential.updated",
+            "credential.switched",
+            "session.model.selected",
+            "session.step.failed",
+            "session.execution.failed",
+            "session.step.ended",
+          ],
           signal: credentialEvents.signal,
         })) {
           if (event.type === "credential.updated" || event.type === "credential.switched") {
@@ -522,6 +535,17 @@ export function createQuotaServerPlugin(
           }
           if (event.type === "session.model.selected") {
             store.sessionModelChanged(event.data.sessionID);
+            observeModelSelection(
+              event.data.sessionID,
+              modelReference(event.data.model.providerID, event.data.model.id),
+            );
+          }
+          // Free-tier availability comes from turns that already happened, not from a probe.
+          if (event.type === "session.step.failed" || event.type === "session.execution.failed") {
+            observeFailure(event.data.sessionID, event.data.error);
+          }
+          if (event.type === "session.step.ended" && event.data.finish !== "error") {
+            observeSuccess(event.data.sessionID);
           }
         }
       })().catch((error) => {

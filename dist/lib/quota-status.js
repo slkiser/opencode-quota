@@ -963,6 +963,10 @@ const DEBUG_DETAILS = {
         member_budget_note: oneOf(MEMBER_BUDGET_NOTE),
         auto_reload: bool,
     },
+    "opencode-free": {
+        free_lane_verdict: oneOf("available", "throttled", "blocked", "unknown"),
+        free_lane_observations: count,
+    },
     "anthropic-api": {
         config_state: oneOf("none", "configured", "invalid"),
         config_source: keySource,

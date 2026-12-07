@@ -244,6 +244,14 @@ export const QUOTA_PROVIDER_REGISTRATION_SOURCE = [
         rowKeys: ["monthly", "balance", "auto_reload"],
     },
     {
+        id: "opencode-free",
+        label: "OpenCode Free",
+        runtimeIds: [],
+        synonyms: [],
+        // Status only: the free tier publishes no remaining quota, so no percentage row exists.
+        rowKeys: ["availability", "model"],
+    },
+    {
         id: "ollama-cloud",
         label: "Ollama Cloud",
         runtimeIds: ["ollama-cloud"],

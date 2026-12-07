@@ -27,6 +27,7 @@ Most providers work automatically. `Automatic` means OpenCode Quota reuses the l
 | Ollama Cloud       | Automatic                              | Remote API         | Quota and balance  |
 | OpenAI             | Automatic                              | Remote API         | Quota and credits  |
 | OpenCode Go        | Automatic                              | Remote API         | Quota              |
+| OpenCode Free      | Automatic                              | Observed turns     | Availability       |
 | OpenCode Zen       | Automatic                              | Remote API         | Budget and balance |
 | OpenRouter         | Automatic                              | Remote API         | Budget and spend   |
 | xAI                | Automatic                              | Remote API         | Quota              |
@@ -592,6 +593,21 @@ API key order:
 - Go shows when OpenCode lists `opencode-go` (an account with Go access) or one of the API keys above is set; a Console sign-in without Go adds no Go line.
 - Go shows **Five-hour**, **Weekly** and **Monthly**; a window the API reports as `rate-limited` shows as 0% left. When the Console reports no Go subscription, no Go rows appear.
 - `OPENCODE_GO_WORKSPACE_ID`, `OPENCODE_GO_AUTH_COOKIE` and the `opencode-quota/opencode-go.json` file are not read and cannot be converted to an API key.
+
+<a id="opencode-free"></a>
+
+### OpenCode Free
+
+OpenCode's `-free` models have no published remaining quota: Zen only answers with a `429 FreeUsageLimitError` (and a `Retry-After`) when the shared free lane is exhausted. This provider therefore shows **status, never a percentage** — there is no honest "100% left" figure to report.
+
+It sends no requests of its own. The verdict is learned from turns you already ran:
+
+- a successful turn on a `-free` model → **Available**;
+- a `429 FreeUsageLimitError` → **Rate limited** with the retry window Zen returned (six hours when the response has no usable window);
+- a `403 FreeTierError` → **Blocked for this client or region**;
+- no `-free` turn observed yet → **Not tested yet**.
+
+The free lane is shared by all free models on one IP, so a live cooldown outranks a later success on a different free model. A per-model line appears under the main status for up to five models you have used.
 
 <a id="opencode-zen"></a>
 
