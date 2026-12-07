@@ -48,15 +48,16 @@ export const LOCAL_TOOLS: readonly string[] = ["Alibaba Cloud CLI", "Claude CLI"
 /** Checked in order; the first match wins. Patterns run on the raw message, case-insensitive. */
 const RULES: ReadonlyArray<readonly [QuotaErrorCode, RegExp]> = [
   ["internal", /invalid normalized provider result|failed to read quota data/i],
+  // An entitlement reply often carries a 429 and the word "rate", but it is not a limit to wait out.
+  [
+    "no_plan",
+    /not subscribed|no (?:active )?(?:claude )?subscription|subscription (?:not found|is not active|required|needed)|not an active subscription|no active plan|entitlement|not entitled/i,
+  ],
   ["rate_limited", /\b429\b|rate.?limit|too many requests/i],
   ["timeout", /timed? ?out\b|timeout/i],
   [
     "local_tool",
     /not found on the trusted path|could not start|cli probe failed|not supported on this platform/i,
-  ],
-  [
-    "no_plan",
-    /not subscribed|subscription (?:not found|is not active)|not an active subscription/i,
   ],
   [
     "login_expired",

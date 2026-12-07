@@ -379,6 +379,8 @@ OpenCode Quota runs `claude` from OpenCode's `PATH`, or else the first working o
 
 A plan without a weekly limit, such as Enterprise, shows the 5h row and no Weekly row.
 
+An account without a Claude subscription is reported as **No active plan**, even when Anthropic answers with HTTP 429 and entitlement wording. Such a reply does not start a rate-limit cooldown; the usage probe for that token is paused for six hours, so an account with no plan is not checked again every interval.
+
 <a id="cursor"></a>
 
 ### Cursor
