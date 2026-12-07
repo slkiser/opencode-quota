@@ -303,6 +303,7 @@ These providers read an API key from, in order: an environment variable, then `p
 | ----------------------- | ----------------------------------------------------- | ----- |
 | Command Code            | `CMD_API_KEY`                                         | See [Command Code](#command-code). |
 | DeepSeek                | `DEEPSEEK_API_KEY`                                     | See [DeepSeek](#deepseek). |
+| GProxy                  | `GPROXY_API_KEY`                                       | Optional key in the standard order: OpenCode config, then a stored API-key login. See [GProxy](#gproxy). |
 | Kimi Code / Kimi Code (CN) | See [Kimi Code](#kimi-code)                         | Each region has its own keys. |
 | MiniMax Token Plan      | `MINIMAX_CODING_PLAN_API_KEY`, `MINIMAX_API_KEY`       | International endpoint. Runtime/config ids like `minimax` and `minimax-coding-plan` use this provider. |
 | MiniMax Token Plan (CN) | `MINIMAX_CHINA_CODING_PLAN_API_KEY`                    | Config under `minimax-china-coding-plan`, `minimax-cn-coding-plan`, `minimax-cn`, or `minimax-china`. Runtime id `minimax-cn-coding-plan` uses this provider. |
@@ -604,3 +605,30 @@ Zen uses your OpenCode Console sign-in from OpenCode 2; no cookie or workspace I
 - **Monthly budget** is your member budget in the Console when Zen can use it, else the Console credit limit plus this month's usage. `providers.opencode.monthlyLimitUsd` (Providers tab: **Monthly budget**) overrides both. `/quota_status` shows `member_budget_note` when a member budget can't be used.
 - **Auto-reload** is an extra row (Layout → All places → **Extra rows**), and so is **Balance** when there is a budget. If a route other than the balance fails, Zen still shows the rows that don't need it.
 - The `opencode-quota/opencode.json` file and the `OPENCODE_WORKSPACE_ID` / `OPENCODE_AUTH_COOKIE` variables are not read.
+
+<a id="gproxy"></a>
+
+### GProxy
+
+GProxy reports the quota of a GPROXY gateway server you configure yourself: usage comes from that server's own usage API — not from OpenCode's models or logins. It is configured like any other OpenCode provider, under the provider id `gproxy`, in the session's [OpenCode config files](troubleshooting.md#opencode-config-files):
+
+```jsonc
+{
+  "providers": {
+    "gproxy": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "https://gateway.example.org/v1",
+        "apiKey": "{env:GPROXY_API_KEY}",
+        "quotaMode": "provider"
+      }
+    }
+  }
+}
+```
+
+- **`baseURL`** is required. GProxy keeps its scheme, host, and port and replaces the path, query, and fragment with the fixed usage path `/admin/api/credentials/usage?enabled=true`, so the usage endpoint follows automatically from the address. Without a usable `baseURL`, GProxy stays unavailable and sends no request. One `gproxy` entry is one gateway; there is no connections list.
+- **The key is optional** and follows the standard [API keys](#api-keys) order: `GPROXY_API_KEY`, then `providers.gproxy.settings.apiKey` (a whole value `{env:GPROXY_API_KEY}` resolves when that variable is set), then an API-key login saved for `gproxy` in OpenCode 2 (`opencode.db`). When no key resolves, GProxy sends the request without an Authorization header, so a keyless gateway works too. The key must be allowed to read the server's usage; a denied key reports an error and no rows.
+- **`quotaMode`** selects the display layout and defaults to `provider`: `provider` shows one standard quota bar per quota window of the server; its percentage is the average remaining quota across the credentials with a valid sample for that window, rounded to the nearest whole percent. Missing or malformed samples do not lower the average; when no credential has a valid sample, the window is shown as text `N without a sample` instead. `accounts` shows one account per credential, named by its label, with one row per open quota window of each account; each percentage is rounded to the nearest whole percent. Only these two values select a layout: any other non-empty `quotaMode` makes GProxy unavailable and sends no request.
+
+The OpenCode 1 form `provider.gproxy.options` works too; when one file has both, the native `providers.gproxy` entry wins.
