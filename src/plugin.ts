@@ -523,6 +523,7 @@ export function createQuotaServerPlugin(
             "credential.updated",
             "credential.switched",
             "session.model.selected",
+            "session.step.started",
             "session.step.failed",
             "session.execution.failed",
             "session.step.ended",
@@ -535,6 +536,14 @@ export function createQuotaServerPlugin(
           }
           if (event.type === "session.model.selected") {
             store.sessionModelChanged(event.data.sessionID);
+            observeModelSelection(
+              event.data.sessionID,
+              modelReference(event.data.model.providerID, event.data.model.id),
+            );
+          }
+          // A step names the model it actually ran, so it also covers a model that was already
+          // selected before this plugin loaded. `session.model.selected` only fires on a change.
+          if (event.type === "session.step.started") {
             observeModelSelection(
               event.data.sessionID,
               modelReference(event.data.model.providerID, event.data.model.id),

@@ -12,6 +12,7 @@ vi.mock("../src/lib/quota-retry-wait.js", () => ({
   resolveQuotaResetRetryDelayMs: resolveRetryDelay,
 }));
 
+import { readFreeLane } from "../src/lib/free-lane.js";
 import {
   clearCredentialRowCacheForTests,
   getCredentialSourceDiagnostics,
@@ -357,6 +358,7 @@ describe("V2 server plugin", () => {
       "credential.updated",
       "credential.switched",
       "session.model.selected",
+      "session.step.started",
       "session.step.failed",
       "session.execution.failed",
       "session.step.ended",
@@ -454,5 +456,35 @@ describe("V2 server plugin", () => {
 
     expect(warn.mock.calls.flat().join("\n")).not.toContain("credential event subscription");
     warn.mockRestore();
+  });
+
+  it("learns the free lane from a step, even when the model was selected before setup", async () => {
+    const state = (
+      globalThis as Record<
+        symbol,
+        { sessions: Map<unknown, unknown>; models: Map<unknown, unknown> }
+      >
+    )[Symbol.for("@slkiser/opencode-quota/opencode-free-lane/v1")];
+    state.sessions.clear();
+    state.models.clear();
+
+    const { ctx } = createContext();
+    const subscribe = vi.fn(() => ({
+      async *[Symbol.asyncIterator]() {
+        // No `session.model.selected`: the model was already selected before this plugin loaded.
+        yield {
+          type: "session.step.started",
+          data: {
+            sessionID: "ses_free",
+            model: { id: "deepseek-v4.1-flash-free", providerID: "opencode" },
+          },
+        };
+        yield { type: "session.step.ended", data: { sessionID: "ses_free", finish: "stop" } };
+      },
+    }));
+
+    const cleanup = await plugin.setup({ ...ctx, event: { subscribe } } as never);
+    await vi.waitFor(() => expect(readFreeLane().verdict).toBe("available"));
+    await cleanup?.();
   });
 });

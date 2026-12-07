@@ -423,6 +423,7 @@ export function createQuotaServerPlugin(options = {}) {
                         "credential.updated",
                         "credential.switched",
                         "session.model.selected",
+                        "session.step.started",
                         "session.step.failed",
                         "session.execution.failed",
                         "session.step.ended",
@@ -435,6 +436,11 @@ export function createQuotaServerPlugin(options = {}) {
                     }
                     if (event.type === "session.model.selected") {
                         store.sessionModelChanged(event.data.sessionID);
+                        observeModelSelection(event.data.sessionID, modelReference(event.data.model.providerID, event.data.model.id));
+                    }
+                    // A step names the model it actually ran, so it also covers a model that was already
+                    // selected before this plugin loaded. `session.model.selected` only fires on a change.
+                    if (event.type === "session.step.started") {
                         observeModelSelection(event.data.sessionID, modelReference(event.data.model.providerID, event.data.model.id));
                     }
                     // Free-tier availability comes from turns that already happened, not from a probe.
