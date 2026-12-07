@@ -53,8 +53,7 @@
     "test:docs": "vp test run tests/contribution-guidance.test.ts tests/google-gemini-cli-org-only-docs.test.ts tests/quota-providers-docs-consistency.test.ts tests/readme-provider-ledger.test.ts",
     "test:watch": "vp test watch",
     "verify": "pnpm run check && pnpm run verify:typescript-version && pnpm run verify:v4-history && pnpm run verify:platform",
-    "prepublishOnly": "pnpm run build",
-    "prepare": "vp config --no-agent --hooks-dir .github/hooks"
+    "prepublishOnly": "pnpm run build"
   },
   "keywords": [
     "opencode",
