@@ -446,11 +446,6 @@ export declare const SETTINGS_SCHEMA: {
         readonly nullable: true;
         readonly default: null;
     };
-    /** Read the Codex CLI's own sign-in for ChatGPT quota. */
-    readonly "providers.openai.codexCliSource": {
-        readonly kind: "boolean";
-        readonly default: boolean;
-    };
     readonly "providers.opencode.monthlyLimitUsd": {
         readonly kind: "number";
         readonly integer: false;

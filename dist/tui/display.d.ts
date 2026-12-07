@@ -165,9 +165,6 @@ export declare function createFileDisplay(server: import("./server-settings.js")
             };
             custom: import("../index.js").QuotaProviderDefinition[];
             off: string[];
-            openai: {
-                codexCliSource: boolean;
-            };
             opencode: {
                 monthlyLimitUsd: number | null;
             };

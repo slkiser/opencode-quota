@@ -58,9 +58,6 @@ export declare const defaultSettings: () => {
         };
         custom: QuotaProviderDefinition[];
         off: string[];
-        openai: {
-            codexCliSource: boolean;
-        };
         opencode: {
             monthlyLimitUsd: number | null;
         };
