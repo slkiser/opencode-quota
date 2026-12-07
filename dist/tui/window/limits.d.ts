@@ -18,14 +18,14 @@ import type { QuotaSnapshot, Words } from "../../core/types.js";
 import { type RowSettings } from "../../view/select.js";
 import { type Layout, type Line } from "../../view/text.js";
 export type LimitsInput = {
-  snapshot: QuotaSnapshot;
-  /** The display settings: row names, the sidebar's order, the bar shape and the words. */
-  display: RowSettings & {
-    layout: Pick<Layout, "bar" | "evenUse">;
-    words: Words;
-  };
-  nowMs: number;
-  /** Columns inside the window. */
-  width: number;
+    snapshot: QuotaSnapshot;
+    /** The display settings: row names, the sidebar's order, the bar shape and the words. */
+    display: RowSettings & {
+        layout: Pick<Layout, "bar" | "evenUse">;
+        words: Words;
+    };
+    nowMs: number;
+    /** Columns inside the window. */
+    width: number;
 };
 export declare function limitsLines(input: LimitsInput): Line[];

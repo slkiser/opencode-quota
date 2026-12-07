@@ -22,41 +22,44 @@ import { dirname } from "node:path";
 const LOCK_STALE_MS = 10_000;
 const LOCK_FILE_MODE = 0o600;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const errorCode = (error) =>
-  error && typeof error === "object" && "code" in error ? String(error.code) : "";
+const errorCode = (error) => error && typeof error === "object" && "code" in error ? String(error.code) : "";
 function lockOwnerText(token) {
-  return JSON.stringify({ pid: process.pid, token });
+    return JSON.stringify({ pid: process.pid, token });
 }
 async function createExclusive(path, text) {
-  try {
-    await writeFile(path, text, { flag: "wx", mode: LOCK_FILE_MODE });
-    return true;
-  } catch (error) {
-    if (errorCode(error) === "EEXIST") return false;
-    throw error;
-  }
+    try {
+        await writeFile(path, text, { flag: "wx", mode: LOCK_FILE_MODE });
+        return true;
+    }
+    catch (error) {
+        if (errorCode(error) === "EEXIST")
+            return false;
+        throw error;
+    }
 }
 async function readLock(path) {
-  const stats = await lstat(path).catch(() => undefined);
-  return stats && { text: await readFile(path, "utf8").catch(() => ""), mtimeMs: stats.mtimeMs };
+    const stats = await lstat(path).catch(() => undefined);
+    return stats && { text: await readFile(path, "utf8").catch(() => ""), mtimeMs: stats.mtimeMs };
 }
 /** Its owner is gone: the process it names died, or it names none and is older than 10 s. */
 function isAbandoned(lock) {
-  let pid;
-  try {
-    pid = JSON.parse(lock.text).pid;
-  } catch {
-    // Empty or unreadable: only its age tells.
-  }
-  if (!(typeof pid === "number" && Number.isInteger(pid) && pid > 0)) {
-    return Date.now() - lock.mtimeMs > LOCK_STALE_MS;
-  }
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch (error) {
-    return errorCode(error) === "ESRCH";
-  }
+    let pid;
+    try {
+        pid = JSON.parse(lock.text).pid;
+    }
+    catch {
+        // Empty or unreadable: only its age tells.
+    }
+    if (!(typeof pid === "number" && Number.isInteger(pid) && pid > 0)) {
+        return Date.now() - lock.mtimeMs > LOCK_STALE_MS;
+    }
+    try {
+        process.kill(pid, 0);
+        return false;
+    }
+    catch (error) {
+        return errorCode(error) === "ESRCH";
+    }
 }
 /**
  * Removes the lock file `path` when its owner is gone. Only the waiter that creates
@@ -64,59 +67,70 @@ function isAbandoned(lock) {
  * meanwhile, and a lock another waiter created since has a live owner, so it stays.
  */
 async function removeAbandoned(path, token) {
-  const seen = await readLock(path);
-  if (!seen || !isAbandoned(seen)) return;
-  const claim = `${path}.claim`;
-  const mine = lockOwnerText(token);
-  if (!(await createExclusive(claim, mine))) {
-    // Another waiter is removing it; or that waiter died and its claim goes first.
-    await removeAbandoned(claim, token);
-    return;
-  }
-  try {
-    const now = await readLock(path);
-    if (now && isAbandoned(now)) await rm(path, { force: true });
-  } finally {
-    await releaseLock(claim, mine);
-  }
+    const seen = await readLock(path);
+    if (!seen || !isAbandoned(seen))
+        return;
+    const claim = `${path}.claim`;
+    const mine = lockOwnerText(token);
+    if (!(await createExclusive(claim, mine))) {
+        // Another waiter is removing it; or that waiter died and its claim goes first.
+        await removeAbandoned(claim, token);
+        return;
+    }
+    try {
+        const now = await readLock(path);
+        if (now && isAbandoned(now))
+            await rm(path, { force: true });
+    }
+    finally {
+        await releaseLock(claim, mine);
+    }
 }
 /** Removes the lock only while it is still ours. */
 async function releaseLock(lock, mine) {
-  if ((await readFile(lock, "utf8").catch(() => "")) === mine) await rm(lock, { force: true });
+    if ((await readFile(lock, "utf8").catch(() => "")) === mine)
+        await rm(lock, { force: true });
 }
 /**
  * The lock was taken over, or what the work read changed, while it ran: nothing was written, and
  * the work runs again.
  */
-export class LockLostError extends Error {}
+export class LockLostError extends Error {
+}
 /**
  * Runs `work` while holding the lock file `lock`, making its folder (mode 700) first. `work`
  * calls the fence it gets right before it commits; when the lock was lost, the work runs again
  * under a new lock. After `waitMs` without the lock it fails with `busyMessage`.
  */
 export async function withFileLock(lock, work, options) {
-  const token = randomUUID();
-  const mine = lockOwnerText(token);
-  const fence = async () => {
-    const now = await readFile(lock, "utf8").catch(() => "");
-    if (now !== mine) throw new LockLostError(`${lock} was taken over; trying again`);
-  };
-  const start = Date.now();
-  await mkdir(dirname(lock), { recursive: true, mode: 0o700 });
-  for (;;) {
-    if (await createExclusive(lock, mine)) {
-      try {
-        return await work(fence);
-      } catch (error) {
-        if (!(error instanceof LockLostError)) throw error;
-      } finally {
-        await releaseLock(lock, mine);
-      }
-    } else {
-      await removeAbandoned(lock, token);
+    const token = randomUUID();
+    const mine = lockOwnerText(token);
+    const fence = async () => {
+        const now = await readFile(lock, "utf8").catch(() => "");
+        if (now !== mine)
+            throw new LockLostError(`${lock} was taken over; trying again`);
+    };
+    const start = Date.now();
+    await mkdir(dirname(lock), { recursive: true, mode: 0o700 });
+    for (;;) {
+        if (await createExclusive(lock, mine)) {
+            try {
+                return await work(fence);
+            }
+            catch (error) {
+                if (!(error instanceof LockLostError))
+                    throw error;
+            }
+            finally {
+                await releaseLock(lock, mine);
+            }
+        }
+        else {
+            await removeAbandoned(lock, token);
+        }
+        if (Date.now() - start > options.waitMs)
+            throw new Error(options.busyMessage);
+        await sleep(20);
     }
-    if (Date.now() - start > options.waitMs) throw new Error(options.busyMessage);
-    await sleep(20);
-  }
 }
 //# sourceMappingURL=file-lock.js.map

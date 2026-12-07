@@ -4,12 +4,12 @@
  */
 import type { QuotaWindow } from "./types.js";
 type WindowInfo = {
-  label: string;
-  short: string;
-  /** Fixed length, when the window has one (months and years do not). */
-  lengthMs?: number;
-  /** True when the window refills at a reset time, so a reset notice makes sense. */
-  resets: boolean;
+    label: string;
+    short: string;
+    /** Fixed length, when the window has one (months and years do not). */
+    lengthMs?: number;
+    /** True when the window refills at a reset time, so a reset notice makes sense. */
+    resets: boolean;
 };
 export declare const WINDOWS: Readonly<Record<QuotaWindow, WindowInfo>>;
 /**

@@ -6,7 +6,4 @@ export declare function asRecord(value: unknown): Record<string, unknown> | null
 export declare function nonEmptyString(value: unknown): string | undefined;
 /** The number, or undefined when it is not a finite number (strings are not parsed). */
 export declare function finiteNumber(value: unknown): number | undefined;
-export declare function hasOnlyKeys(
-  value: Record<string, unknown>,
-  allowed: readonly string[],
-): boolean;
+export declare function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean;

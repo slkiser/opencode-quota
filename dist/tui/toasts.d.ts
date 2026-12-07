@@ -41,53 +41,53 @@ import type { DrawnToast } from "./toast-colors.js";
 /** The title of quota's one-line toasts (a hint, a wrong range); quota toasts have none. */
 export declare const TOAST_TITLE = "OpenCode Quota";
 export type ToastOptions = {
-  variant: "info" | "success" | "warning" | "error";
-  title?: string;
-  message: string;
-  duration: number;
+    variant: "info" | "success" | "warning" | "error";
+    title?: string;
+    message: string;
+    duration: number;
 };
 export type TurnEnd = "reply" | "compaction" | "question";
 export type ToastHost = {
-  /**
-   * Shows a toast. A quota toast brings its `lines` too, and a turn's the `input` they were laid
-   * out from; its message is their plain text. Returns the toast when it can tell whether it is
-   * still on screen.
-   */
-  show: (toast: ToastOptions, lines?: Line[], input?: ToastInput) => DrawnToast | undefined;
-  /** The settings a toast follows: those of `snapshot`, the one it shows, when given. */
-  display: (snapshot?: QuotaSnapshot) => SurfaceSettings;
-  /** The terminal's columns, which a toast's width follows. */
-  terminalWidth: () => number;
-  quota: Pick<QuotaClient, "refresh" | "snapshot">;
-  /** Subagent (child) sessions never show quota toasts. */
-  isChildSession: (sessionID: string) => boolean;
-  /**
-   * Which "every provider fails" toast a session's turn counts toward (each shows once until
-   * some provider of its key answers again); without it, one for all sessions.
-   */
-  allFailKey?: (sessionID: string) => string;
-  now?: () => number;
+    /**
+     * Shows a toast. A quota toast brings its `lines` too, and a turn's the `input` they were laid
+     * out from; its message is their plain text. Returns the toast when it can tell whether it is
+     * still on screen.
+     */
+    show: (toast: ToastOptions, lines?: Line[], input?: ToastInput) => DrawnToast | undefined;
+    /** The settings a toast follows: those of `snapshot`, the one it shows, when given. */
+    display: (snapshot?: QuotaSnapshot) => SurfaceSettings;
+    /** The terminal's columns, which a toast's width follows. */
+    terminalWidth: () => number;
+    quota: Pick<QuotaClient, "refresh" | "snapshot">;
+    /** Subagent (child) sessions never show quota toasts. */
+    isChildSession: (sessionID: string) => boolean;
+    /**
+     * Which "every provider fails" toast a session's turn counts toward (each shows once until
+     * some provider of its key answers again); without it, one for all sessions.
+     */
+    allFailKey?: (sessionID: string) => string;
+    now?: () => number;
 };
 export type Toasts = {
-  /**
-   * A turn ended in `sessionID`: refresh quota, then show the toast the settings ask for,
-   * then the reset notices that arrived meanwhile.
-   */
-  afterTurn(trigger: TurnEnd, sessionID: string): Promise<void>;
-  /** Shows the reset notices of a snapshot that this TUI has not shown yet, in one toast. */
-  showResetNotices(snapshot: QuotaSnapshot): void;
-  /**
-   * The Toast page's preview: the toast a turn would show in `sessionID` now. It replaces the
-   * page's earlier preview and stays open until `closePreview` or another toast (see above).
-   */
-  preview(sessionID: string): void;
-  /**
-   * The Toast page closed: closes its preview, when that is still the toast on screen. A copy
-   * that OpenCode holds back still shows (see above).
-   */
-  closePreview(): void;
-  /** The TUI left its server: drops the notices still waiting, as not shown. */
-  cancel(): void;
+    /**
+     * A turn ended in `sessionID`: refresh quota, then show the toast the settings ask for,
+     * then the reset notices that arrived meanwhile.
+     */
+    afterTurn(trigger: TurnEnd, sessionID: string): Promise<void>;
+    /** Shows the reset notices of a snapshot that this TUI has not shown yet, in one toast. */
+    showResetNotices(snapshot: QuotaSnapshot): void;
+    /**
+     * The Toast page's preview: the toast a turn would show in `sessionID` now. It replaces the
+     * page's earlier preview and stays open until `closePreview` or another toast (see above).
+     */
+    preview(sessionID: string): void;
+    /**
+     * The Toast page closed: closes its preview, when that is still the toast on screen. A copy
+     * that OpenCode holds back still shows (see above).
+     */
+    closePreview(): void;
+    /** The TUI left its server: drops the notices still waiting, as not shown. */
+    cancel(): void;
 };
 /**
  * The columns of a quota toast's text: OpenCode's toast is at most 60 columns and 6 fewer than
@@ -103,10 +103,5 @@ export declare function wantsResetNotice(display: SurfaceSettings, notice: Reset
  * The row is the notice's account's: several accounts can share a row id. Undefined when the
  * provider no longer has the row.
  */
-export declare function resetMessage(
-  notice: ResetNotice,
-  snapshot: QuotaSnapshot,
-  display: SurfaceSettings,
-  nowMs: number,
-): string | undefined;
+export declare function resetMessage(notice: ResetNotice, snapshot: QuotaSnapshot, display: SurfaceSettings, nowMs: number): string | undefined;
 export declare function createToasts(host: ToastHost): Toasts;

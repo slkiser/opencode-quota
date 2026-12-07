@@ -7,13 +7,6 @@ export declare const COLOR_ROLES: readonly ColorRole[];
 /** Each preset's choices by name, with the values each sets by path. */
 export declare const PRESET_CHOICES: Record<PresetName, Record<string, Record<string, FieldValue>>>;
 /** The preset choice whose values all match the lines' values; undefined is "your own". */
-export declare function presetChoice(
-  name: PresetName,
-  value: (path: string) => unknown,
-): string | undefined;
+export declare function presetChoice(name: PresetName, value: (path: string) => unknown): string | undefined;
 /** ‹ or ›: the values of the previous or next choice after `current`; from "your own", the first. */
-export declare function presetValues(
-  name: PresetName,
-  current: string | undefined,
-  delta: number,
-): Readonly<Record<string, FieldValue>>;
+export declare function presetValues(name: PresetName, current: string | undefined, delta: number): Readonly<Record<string, FieldValue>>;

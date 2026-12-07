@@ -14,14 +14,7 @@ import { createElement as _$createElement } from "@opentui/solid";
 
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { columnsOf } from "../view/columns.js";
-import {
-  bigStatusLine,
-  lineText,
-  statusLayout,
-  statusLineInput,
-  statusLineWidth,
-  statusMarkers,
-} from "../view/text.js";
+import { bigStatusLine, lineText, statusLayout, statusLineInput, statusLineWidth, statusMarkers } from "../view/text.js";
 import { LineText } from "./sidebar.js";
 import { roleColor } from "./theme.js";
 
@@ -74,10 +67,10 @@ export function StatusLine(props) {
     return statusLayout(current, room(), start(), detail === "one" ? "auto" : detail);
   };
   const count = () => input()?.groups.length ?? 0;
-  const step = (delta) => setStart(Math.max(0, Math.min(count() - 1, start() + delta)));
-  const color = (role) => roleColor(host.theme(), display(), role);
+  const step = delta => setStart(Math.max(0, Math.min(count() - 1, start() + delta)));
+  const color = role => roleColor(host.theme(), display(), role);
   // The narrowest whole line: every provider at "% only", or the big bar's one provider.
-  const narrowest = (current) => {
+  const narrowest = current => {
     if (!big()) return statusLineWidth(current, "numbers");
     const line = bigStatusLine(current);
     return line ? columnsOf(lineText(line)) : 0;
@@ -87,16 +80,12 @@ export function StatusLine(props) {
     if (!current || current.groups.length === 0) return 0;
     // One spare column, like `room` below.
     const wanted = narrowest(current) + 1;
-    return statusLineBasis(
-      wanted,
-      rowWidth() || (props.terminalWidth?.() ?? 0),
-      display().statusLine.width,
-    );
+    return statusLineBasis(wanted, rowWidth() || (props.terminalWidth?.() ?? 0), display().statusLine.width);
   };
   const marked = () => host.editing.marked("statusLine");
   // The provider selected on the Settings tab scrolls into view.
   createEffect(() => {
-    const index = input()?.groups.findIndex((group) => group.providerId === marked()) ?? -1;
+    const index = input()?.groups.findIndex(group => group.providerId === marked()) ?? -1;
     const current = layout();
     if (index < 0 || !current || room() === 0) return;
     if (index < current.start || index >= current.start + current.shown.length) setStart(index);
@@ -131,116 +120,92 @@ export function StatusLine(props) {
         setRowWidth(row);
       });
     });
-    _$setProp(_el$, "onMouseScroll", (event) => {
+    _$setProp(_el$, "onMouseScroll", event => {
       const direction = event.scroll?.direction;
       if (direction === "down" || direction === "right") step(1);
       if (direction === "up" || direction === "left") step(-1);
     });
-    _$insert(
-      _el$,
+    _$insert(_el$, _$createComponent(Show, {
+      get when() {
+        return _$memo(() => !!big())() ? input() : undefined;
+      },
+      children: current => // The room is 0 until OpenCode measures the box; until then the line is drawn whole.
       _$createComponent(Show, {
         get when() {
-          return _$memo(() => !!big())() ? input() : undefined;
+          return bigStatusLine(current(), room() || undefined);
         },
-        children: (current) =>
-          // The room is 0 until OpenCode measures the box; until then the line is drawn whole.
-          _$createComponent(Show, {
-            get when() {
-              return bigStatusLine(current(), room() || undefined);
-            },
-            children: (line) =>
-              _$createComponent(LineText, {
-                get line() {
-                  return line();
-                },
-                host: host,
-                get marked() {
-                  return line().id === marked();
-                },
-              }),
-          }),
-      }),
-      null,
-    );
-    _$insert(
-      _el$,
-      _$createComponent(Show, {
+        children: line => _$createComponent(LineText, {
+          get line() {
+            return line();
+          },
+          host: host,
+          get marked() {
+            return line().id === marked();
+          }
+        })
+      })
+    }), null);
+    _$insert(_el$, _$createComponent(Show, {
+      get when() {
+        return layout();
+      },
+      children: current => [_$createComponent(Show, {
         get when() {
-          return layout();
+          return statusMarkers(current()).before;
         },
-        children: (current) => [
-          _$createComponent(Show, {
-            get when() {
-              return statusMarkers(current()).before;
-            },
-            children: (marker) =>
-              (() => {
-                var _el$2 = _$createElement("text");
-                _$setProp(_el$2, "wrapMode", "none");
-                _$setProp(_el$2, "flexShrink", 0);
-                _$setProp(_el$2, "selectable", false);
-                _$setProp(_el$2, "onMouseUp", () => step(-1));
-                _$insert(_el$2, marker);
-                _$effect((_$p) => _$setProp(_el$2, "fg", color("arrows"), _$p));
-                return _el$2;
-              })(),
-          }),
-          _$memo(() =>
-            current().shown.map((line, index) => [
-              _$createComponent(Show, {
-                when: index > 0,
-                get children() {
-                  var _el$3 = _$createElement("text");
-                  _$setProp(_el$3, "wrapMode", "none");
-                  _$setProp(_el$3, "flexShrink", 0);
-                  _$setProp(_el$3, "selectable", false);
-                  _$insert(_el$3, () => display().layout.separator);
-                  _$effect((_$p) => _$setProp(_el$3, "fg", color("separator"), _$p));
-                  return _el$3;
-                },
-              }),
-              _$createComponent(LineText, {
-                line: line,
-                host: host,
-                get marked() {
-                  return line.id === marked();
-                },
-              }),
-            ]),
-          ),
-          _$createComponent(Show, {
-            get when() {
-              return statusMarkers(current()).after;
-            },
-            children: (marker) =>
-              (() => {
-                var _el$4 = _$createElement("text");
-                _$setProp(_el$4, "wrapMode", "none");
-                _$setProp(_el$4, "flexShrink", 0);
-                _$setProp(_el$4, "selectable", false);
-                _$setProp(_el$4, "onMouseUp", () => step(1));
-                _$insert(_el$4, marker);
-                _$effect((_$p) => _$setProp(_el$4, "fg", color("arrows"), _$p));
-                return _el$4;
-              })(),
-          }),
-        ],
-      }),
-      null,
-    );
-    _$effect(
-      (_p$) => {
-        var _v$ = basis(),
-          _v$2 = display().statusLine.width || undefined;
-        _v$ !== _p$.e && (_p$.e = _$setProp(_el$, "flexBasis", _v$, _p$.e));
-        _v$2 !== _p$.t && (_p$.t = _$setProp(_el$, "maxWidth", _v$2, _p$.t));
-        return _p$;
-      },
-      {
-        e: undefined,
-        t: undefined,
-      },
-    );
+        children: marker => (() => {
+          var _el$2 = _$createElement("text");
+          _$setProp(_el$2, "wrapMode", "none");
+          _$setProp(_el$2, "flexShrink", 0);
+          _$setProp(_el$2, "selectable", false);
+          _$setProp(_el$2, "onMouseUp", () => step(-1));
+          _$insert(_el$2, marker);
+          _$effect(_$p => _$setProp(_el$2, "fg", color("arrows"), _$p));
+          return _el$2;
+        })()
+      }), _$memo(() => current().shown.map((line, index) => [_$createComponent(Show, {
+        when: index > 0,
+        get children() {
+          var _el$3 = _$createElement("text");
+          _$setProp(_el$3, "wrapMode", "none");
+          _$setProp(_el$3, "flexShrink", 0);
+          _$setProp(_el$3, "selectable", false);
+          _$insert(_el$3, () => display().layout.separator);
+          _$effect(_$p => _$setProp(_el$3, "fg", color("separator"), _$p));
+          return _el$3;
+        }
+      }), _$createComponent(LineText, {
+        line: line,
+        host: host,
+        get marked() {
+          return line.id === marked();
+        }
+      })])), _$createComponent(Show, {
+        get when() {
+          return statusMarkers(current()).after;
+        },
+        children: marker => (() => {
+          var _el$4 = _$createElement("text");
+          _$setProp(_el$4, "wrapMode", "none");
+          _$setProp(_el$4, "flexShrink", 0);
+          _$setProp(_el$4, "selectable", false);
+          _$setProp(_el$4, "onMouseUp", () => step(1));
+          _$insert(_el$4, marker);
+          _$effect(_$p => _$setProp(_el$4, "fg", color("arrows"), _$p));
+          return _el$4;
+        })()
+      })]
+    }), null);
+    _$effect(_p$ => {
+      var _v$ = basis(),
+        _v$2 = display().statusLine.width || undefined;
+      _v$ !== _p$.e && (_p$.e = _$setProp(_el$, "flexBasis", _v$, _p$.e));
+      _v$2 !== _p$.t && (_p$.t = _$setProp(_el$, "maxWidth", _v$2, _p$.t));
+      return _p$;
+    }, {
+      e: undefined,
+      t: undefined
+    });
     return _el$;
   })();
 }
@@ -263,51 +228,40 @@ export function HomeFooter(props) {
       _$setProp(_el$5, "gap", 2);
       _$setProp(_el$5, "flexShrink", 1);
       _$setProp(_el$5, "minWidth", 0);
-      _$insert(
-        _el$5,
-        _$createComponent(Show, {
-          get when() {
-            return host.quota.homeLine();
-          },
-          get children() {
-            var _el$6 = _$createElement("text");
-            _$setProp(_el$6, "wrapMode", "none");
-            _$setProp(_el$6, "flexShrink", 0);
-            _$insert(_el$6, () => host.quota.homeLine());
-            _$effect((_$p) => _$setProp(_el$6, "fg", host.theme().text.muted, _$p));
-            return _el$6;
-          },
-        }),
-        null,
-      );
-      _$insert(
-        _el$5,
-        _$createComponent(Show, {
-          get when() {
-            return showStatus();
-          },
-          get children() {
-            return _$createComponent(StatusLine, {
-              host: host,
-            });
-          },
-        }),
-        null,
-      );
-      _$effect(
-        (_p$) => {
-          var _v$3 = showStatus() ? 1000 : 0,
-            _v$4 = showStatus() ? 0 : "auto";
-          _v$3 !== _p$.e && (_p$.e = _$setProp(_el$5, "flexGrow", _v$3, _p$.e));
-          _v$4 !== _p$.t && (_p$.t = _$setProp(_el$5, "flexBasis", _v$4, _p$.t));
-          return _p$;
+      _$insert(_el$5, _$createComponent(Show, {
+        get when() {
+          return host.quota.homeLine();
         },
-        {
-          e: undefined,
-          t: undefined,
+        get children() {
+          var _el$6 = _$createElement("text");
+          _$setProp(_el$6, "wrapMode", "none");
+          _$setProp(_el$6, "flexShrink", 0);
+          _$insert(_el$6, () => host.quota.homeLine());
+          _$effect(_$p => _$setProp(_el$6, "fg", host.theme().text.muted, _$p));
+          return _el$6;
+        }
+      }), null);
+      _$insert(_el$5, _$createComponent(Show, {
+        get when() {
+          return showStatus();
         },
-      );
+        get children() {
+          return _$createComponent(StatusLine, {
+            host: host
+          });
+        }
+      }), null);
+      _$effect(_p$ => {
+        var _v$3 = showStatus() ? 1000 : 0,
+          _v$4 = showStatus() ? 0 : "auto";
+        _v$3 !== _p$.e && (_p$.e = _$setProp(_el$5, "flexGrow", _v$3, _p$.e));
+        _v$4 !== _p$.t && (_p$.t = _$setProp(_el$5, "flexBasis", _v$4, _p$.t));
+        return _p$;
+      }, {
+        e: undefined,
+        t: undefined
+      });
       return _el$5;
-    },
+    }
   });
 }

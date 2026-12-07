@@ -10,23 +10,23 @@
  */
 import type { Plugin } from "@opencode/plugin";
 export type CredentialRow = {
-  id: string;
-  integrationId: string;
-  label: string;
-  /**
-   * Whether OpenCode uses this login. The integration source marks, per
-   * integration id, the connection `connection.active(integrationId)` reports;
-   * the database reader marks the database's active row.
-   */
-  active: boolean;
-  value: Record<string, unknown>;
-  /**
-   * Why OpenCode could not return this login (for example a failed token
-   * refresh), as `<category>: <scrubbed detail>`. A failed row keeps its id,
-   * label and position, but its `value` is only `{ type: "api" | "oauth" | "external" }`;
-   * consumers show `resolveError` as a per-account error.
-   */
-  resolveError?: string;
+    id: string;
+    integrationId: string;
+    label: string;
+    /**
+     * Whether OpenCode uses this login. The integration source marks, per
+     * integration id, the connection `connection.active(integrationId)` reports;
+     * the database reader marks the database's active row.
+     */
+    active: boolean;
+    value: Record<string, unknown>;
+    /**
+     * Why OpenCode could not return this login (for example a failed token
+     * refresh), as `<category>: <scrubbed detail>`. A failed row keeps its id,
+     * label and position, but its `value` is only `{ type: "api" | "oauth" | "external" }`;
+     * consumers show `resolveError` as a per-account error.
+     */
+    resolveError?: string;
 };
 /**
  * The OpenCode 2 connection methods a read can ask for: a stored API key or an OAuth
@@ -35,13 +35,13 @@ export type CredentialRow = {
  */
 export type CredentialMethod = "key" | "oauth";
 type ReadCredentialRowsOptions = {
-  /** Keep only connections using one of these methods; checked before OpenCode resolves them. */
-  methods?: readonly CredentialMethod[];
-  /** Read only the active connection of each integration id. */
-  firstOnly?: boolean;
+    /** Keep only connections using one of these methods; checked before OpenCode resolves them. */
+    methods?: readonly CredentialMethod[];
+    /** Read only the active connection of each integration id. */
+    firstOnly?: boolean;
 };
 type CredentialReadRequest = ReadCredentialRowsOptions & {
-  integrationIds: readonly string[];
+    integrationIds: readonly string[];
 };
 export type CredentialSourceKind = "opencode-integration-api" | "sqlite";
 /**
@@ -49,46 +49,38 @@ export type CredentialSourceKind = "opencode-integration-api" | "sqlite";
  * server plugin, and the terminal command's read-only reader of OpenCode's database.
  */
 export type CredentialSource = {
-  kind: CredentialSourceKind;
-  readRows(request: CredentialReadRequest): Promise<CredentialRow[]>;
+    kind: CredentialSourceKind;
+    readRows(request: CredentialReadRequest): Promise<CredentialRow[]>;
 };
 /** The parts of the server plugin's `ctx.integration` the reader uses. */
 type CredentialIntegration = Pick<Plugin.Context["integration"], "list" | "connection">;
 type CredentialFailureCategory = "refresh_failed" | "resolve_empty" | "active_failed";
 type CredentialFailure = {
-  at: number;
-  category: CredentialFailureCategory;
-  detail: string;
-  integrationId: string;
-  label: string;
-};
-export type CredentialSourceDiagnostics = (
-  | {
-      state: "bound";
-      kind: CredentialSourceKind;
-    }
-  | {
-      state: "unbound";
-    }
-) & {
-  lastListError?: {
     at: number;
+    category: CredentialFailureCategory;
     detail: string;
-  };
-  failures: Array<
-    CredentialFailure & {
-      connectionId: string;
-    }
-  >;
+    integrationId: string;
+    label: string;
 };
-export declare function formatCredentialDisplayNames(
-  providerName: string,
-  credentials: ReadonlyArray<{
+export type CredentialSourceDiagnostics = ({
+    state: "bound";
+    kind: CredentialSourceKind;
+} | {
+    state: "unbound";
+}) & {
+    lastListError?: {
+        at: number;
+        detail: string;
+    };
+    failures: Array<CredentialFailure & {
+        connectionId: string;
+    }>;
+};
+export declare function formatCredentialDisplayNames(providerName: string, credentials: ReadonlyArray<{
     row: CredentialRow;
     fallbackName: string;
     numberUnnamed?: boolean;
-  }>,
-): string[];
+}>): string[];
 /**
  * The database OpenCode keeps its logins in: the one resolved path, or none
  * when `OPENCODE_DB` is `:memory:`. Inside OpenCode it is for diagnostics only
@@ -105,9 +97,7 @@ export declare function bindCredentialSource(source: CredentialSource): () => vo
 export declare function notifyCredentialsChanged(): void;
 export declare function getCredentialSourceDiagnostics(): CredentialSourceDiagnostics;
 /** The credential source backed by the server plugin's `ctx.integration`. */
-export declare function createIntegrationCredentialSource(
-  integration: CredentialIntegration,
-): CredentialSource;
+export declare function createIntegrationCredentialSource(integration: CredentialIntegration): CredentialSource;
 /**
  * The first row of each integration id, in order. Rows come active first, so these are the
  * logins OpenCode uses.
@@ -118,18 +108,16 @@ export declare function activeCredentialRows(rows: readonly CredentialRow[]): Cr
  * `CredentialRow.resolveError`). Otherwise its tokens (trimmed; none when blank or not text),
  * its expiry (a finite number), and every field as stored, for the fields one vendor knows.
  */
-export type OAuthLogin =
-  | {
-      state: "failed";
-      error: string;
-    }
-  | {
-      state: "signed-in";
-      accessToken?: string;
-      refreshToken?: string;
-      expiresAt?: number;
-      fields: Readonly<Record<string, unknown>>;
-    };
+export type OAuthLogin = {
+    state: "failed";
+    error: string;
+} | {
+    state: "signed-in";
+    accessToken?: string;
+    refreshToken?: string;
+    expiresAt?: number;
+    fields: Readonly<Record<string, unknown>>;
+};
 /** The OAuth sign-in a row holds; null for a row of another method. */
 export declare function readOAuthLogin(row: CredentialRow): OAuthLogin | null;
 /**
@@ -139,10 +127,7 @@ export declare function readOAuthLogin(row: CredentialRow): OAuthLogin | null;
  * database reader returns database order. With no bound source (the TUI) there
  * are none.
  */
-export declare function readCredentialRows(
-  integrationIds: readonly string[],
-  options?: ReadCredentialRowsOptions,
-): Promise<CredentialRow[]>;
+export declare function readCredentialRows(integrationIds: readonly string[], options?: ReadCredentialRowsOptions): Promise<CredentialRow[]>;
 /**
  * Collapse credential rows that represent the same upstream connection.
  *
@@ -154,18 +139,15 @@ export declare function readCredentialRows(
  * `{ type }`, so its connection id keeps each failed login a row of its own.
  * Input order is preserved otherwise.
  */
-export declare function selectConnectionCredentialRows(
-  rows: readonly CredentialRow[],
-  primaryIntegrationId: string,
-): CredentialRow[];
+export declare function selectConnectionCredentialRows(rows: readonly CredentialRow[], primaryIntegrationId: string): CredentialRow[];
 /**
  * The active login of each requested integration id (a `firstOnly` read), cached for
  * `maxAgeMs`: per-question hooks read often, and login changes still show quickly.
  */
 export declare function readActiveCredentialRowsCached(params: {
-  maxAgeMs: number;
-  integrationIds: readonly string[];
-  methods?: readonly CredentialMethod[];
+    maxAgeMs: number;
+    integrationIds: readonly string[];
+    methods?: readonly CredentialMethod[];
 }): Promise<CredentialRow[]>;
 export declare function clearCredentialRowCacheForTests(): void;
 export {};

@@ -12,19 +12,19 @@ export declare const QUOTA_RESET_RETRY_BUFFER_MS = 60000;
 export declare const QUOTA_RESET_RETRY_MAX_DELAY_MS: number;
 /** The parts of OpenCode's retry event this feature reads. */
 export type QuotaRetryEvent = {
-  readonly model: {
-    readonly id: string;
-    readonly providerID: string;
-  };
-  readonly error: {
-    readonly type: string;
-    readonly status?: number;
-  };
+    readonly model: {
+        readonly id: string;
+        readonly providerID: string;
+    };
+    readonly error: {
+        readonly type: string;
+        readonly status?: number;
+    };
 };
 /** Where the retry decision reads quota and settings from. */
 type QuotaRetryHost = {
-  store: Pick<QuotaStore, "refresh">;
-  loadSettings: () => Promise<Pick<ServerSettings, "waitForQuotaReset">>;
+    store: Pick<QuotaStore, "refresh">;
+    loadSettings: () => Promise<Pick<ServerSettings, "waitForQuotaReset">>;
 };
 /** OpenCode's error types for a provider rate limit or used-up quota, or any HTTP 429. */
 export declare function isQuotaLimitError(error: QuotaRetryEvent["error"]): boolean;
@@ -32,10 +32,7 @@ export declare function isQuotaLimitError(error: QuotaRetryEvent["error"]): bool
  * Milliseconds until the earliest reset among used-up (0% left) windows, plus the buffer, at
  * most the cap. Undefined when no used-up window has a reset time still ahead.
  */
-export declare function getQuotaResetRetryDelayMs(
-  rows: readonly QuotaRow[],
-  nowMs: number,
-): number | undefined;
+export declare function getQuotaResetRetryDelayMs(rows: readonly QuotaRow[], nowMs: number): number | undefined;
 /**
  * The retry delay for a limit error on `event.model`, or undefined to keep OpenCode's decision.
  * The store asks the providers serving the model again at once (a retry refresh skips the minimum
@@ -44,8 +41,5 @@ export declare function getQuotaResetRetryDelayMs(
  * the limit error itself shows the quota changed, so only rows read for this retry count. A
  * provider with an error counts not at all: the rows it kept for a failed login are old.
  */
-export declare function resolveQuotaResetRetryDelayMs(
-  host: QuotaRetryHost,
-  event: QuotaRetryEvent,
-): Promise<number | undefined>;
+export declare function resolveQuotaResetRetryDelayMs(host: QuotaRetryHost, event: QuotaRetryEvent): Promise<number | undefined>;
 export {};

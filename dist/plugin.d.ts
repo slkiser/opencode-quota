@@ -10,7 +10,7 @@ import { Plugin } from "@opencode/plugin";
 import { type ProviderSourceHost } from "./core/provider-source.js";
 /** The server plugin; `providers` replaces the registered providers (tests pass their own). */
 export declare function createQuotaServerPlugin(options?: {
-  providers?: ProviderSourceHost["providers"];
+    providers?: ProviderSourceHost["providers"];
 }): Plugin.Plugin;
 export declare const QuotaToastPlugin: Plugin.Plugin;
 export default QuotaToastPlugin;

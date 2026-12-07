@@ -32,85 +32,77 @@ export declare function windowHint(tab: WindowTab | undefined, evenUse: boolean)
 export declare function hintLines(hint: string, width: number): string;
 /** A key and what it does, for a tab's bottom line; without a key, a note such as "updating…". */
 export type KeyHint = {
-  key?: string;
-  label: string;
+    key?: string;
+    label: string;
 };
 /** The key hints in `width` columns, two spaces apart, lines broken between hints, never inside one. */
 export declare function keyHintLines(hints: readonly KeyHint[], width: number): KeyHint[][];
 export type TabStrip = {
-  first: number;
-  last: number;
-  settingsLabel: boolean;
+    first: number;
+    last: number;
+    settingsLabel: boolean;
 };
 /**
  * What fits in `room` columns after the window's title: every tab under both labels; every tab
  * with a │ before the Settings tabs; or the tabs around `active` between ‹ and ›.
  */
-export declare function tabStrip(
-  titles: readonly string[],
-  settingsFrom: number,
-  active: number,
-  room: number,
-): TabStrip;
+export declare function tabStrip(titles: readonly string[], settingsFrom: number, active: number, room: number): TabStrip;
 /** The theme tokens the window reads, besides the surfaces' ones (OpenCode's `ResolvedTheme`). */
 export type WindowTheme = Theme & {
-  text: Theme["text"] & {
-    action: {
-      primary: {
-        focused: RGBA;
-        selected: RGBA;
-      };
+    text: Theme["text"] & {
+        action: {
+            primary: {
+                focused: RGBA;
+                selected: RGBA;
+            };
+        };
     };
-  };
-  background: {
-    action: {
-      primary: {
-        focused: RGBA;
-      };
+    background: {
+        action: {
+            primary: {
+                focused: RGBA;
+            };
+        };
+        raised: {
+            high: RGBA;
+        };
     };
-    raised: {
-      high: RGBA;
+    border: {
+        base: RGBA;
     };
-  };
-  border: {
-    base: RGBA;
-  };
 };
 /** Returning false lets the key continue to the next layer. */
 export type WindowKey = {
-  bind: string;
-  title: string;
-  group: string;
-  run: () => void | false;
+    bind: string;
+    title: string;
+    group: string;
+    run: () => void | false;
 };
 /** What the window needs from OpenCode's TUI context (its theme and client types aren't installed). */
-export type WindowHost = Pick<Plugin.Context, "keymap" | "renderer" | "themeMode" | "ui"> &
-  ClientHost & {
+export type WindowHost = Pick<Plugin.Context, "keymap" | "renderer" | "themeMode" | "ui"> & ClientHost & {
     theme: WindowTheme;
-  };
+};
 /** The session on screen; undefined on Home. */
 export declare function routeSessionID(api: {
-  ui: {
-    router: {
-      current(): {
-        type: string;
-        sessionID?: string;
-      };
+    ui: {
+        router: {
+            current(): {
+                type: string;
+                sessionID?: string;
+            };
+        };
     };
-  };
 }): string | undefined;
 export type QuotaWindow = {
-  /**
-   * Opens the window on a tab, or switches to it; "settings" is the first Settings tab, and Usage
-   * shows the default range. On Home it only says to open a session.
-   */
-  open(tab: WindowTab | "settings"): void;
-  openUsage(choice: UsageChoice): void;
-  /** The `session.composer.top` slot. */
-  Slot(props: { sessionID: string }): JSX.Element;
+    /**
+     * Opens the window on a tab, or switches to it; "settings" is the first Settings tab, and Usage
+     * shows the default range. On Home it only says to open a session.
+     */
+    open(tab: WindowTab | "settings"): void;
+    openUsage(choice: UsageChoice): void;
+    /** The `session.composer.top` slot. */
+    Slot(props: {
+        sessionID: string;
+    }): JSX.Element;
 };
-export declare function createQuotaWindow(
-  api: WindowHost,
-  host: SurfaceHost,
-  settings: SettingsEditor,
-): QuotaWindow;
+export declare function createQuotaWindow(api: WindowHost, host: SurfaceHost, settings: SettingsEditor): QuotaWindow;

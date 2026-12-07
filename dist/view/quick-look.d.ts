@@ -11,12 +11,12 @@ import { type RowSettings } from "./select.js";
 /** The range of the usage `/quota` shows. */
 export declare const DEFAULT_QUICK_LOOK_RANGE: Exclude<UsageRange, "between">;
 type QuickLookTextInput = {
-  snapshot: QuotaSnapshot | undefined;
-  usage: UsageReport | undefined;
-  settings: RowSettings;
-  nowMs: number;
-  /** The columns a line may take; without it lines are as long as they get. */
-  width?: number;
+    snapshot: QuotaSnapshot | undefined;
+    usage: UsageReport | undefined;
+    settings: RowSettings;
+    nowMs: number;
+    /** The columns a line may take; without it lines are as long as they get. */
+    width?: number;
 };
 /**
  * The matching table: the quota providers an OpenCode provider id (a model's `providerID`,

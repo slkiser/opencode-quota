@@ -22,146 +22,154 @@ import { getOpencodeRuntimeDirs } from "./opencode-runtime-paths.js";
 const configReadScope = new AsyncLocalStorage();
 /** Shares lazy config reads within one pass; `fresh` starts an independent read scope. */
 export function withOpenCodeConfigReadScope(read, { fresh = false } = {}) {
-  if (!fresh && configReadScope.getStore()) return read();
-  return configReadScope.run(new Map(), read);
+    if (!fresh && configReadScope.getStore())
+        return read();
+    return configReadScope.run(new Map(), read);
 }
 /** OpenCode reads both names in this order, so in one folder opencode.jsonc wins. */
 const CONFIG_FILE_NAMES = ["opencode.json", "opencode.jsonc"];
 /** OpenCode's `truthy` for its environment switches. */
 function isSwitchOn(value) {
-  return value === "1" || value?.toLowerCase() === "true";
+    return value === "1" || value?.toLowerCase() === "true";
 }
 /** The real path, or the plain absolute path when it cannot be resolved (OpenCode's `resolve`). */
 function realPathOrSelf(path) {
-  const absolute = resolve(path);
-  try {
-    return realpathSync(absolute);
-  } catch {
-    return absolute;
-  }
+    const absolute = resolve(path);
+    try {
+        return realpathSync(absolute);
+    }
+    catch {
+        return absolute;
+    }
 }
 function isDirectory(path) {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
+    try {
+        return statSync(path).isDirectory();
+    }
+    catch {
+        return false;
+    }
 }
 function isFile(path) {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
+    try {
+        return statSync(path).isFile();
+    }
+    catch {
+        return false;
+    }
 }
 /** `directory` and each folder above it, closest first. */
 function foldersUpward(directory) {
-  const folders = [];
-  for (let folder = directory; ; folder = dirname(folder)) {
-    folders.push(folder);
-    if (dirname(folder) === folder) return folders;
-  }
+    const folders = [];
+    for (let folder = directory;; folder = dirname(folder)) {
+        folders.push(folder);
+        if (dirname(folder) === folder)
+            return folders;
+    }
 }
 /** Project files (3) and `.opencode` folders (4) for `directory`, each from the root down. */
 function projectSources(directory, globalDir) {
-  const home = homedir();
-  // OpenCode keeps its global folders out of the project walk: a project path that resolves to
-  // one of them, or to a global config file, does not count.
-  const globalPaths = [
-    globalDir,
-    join(home, ".claude"),
-    join(home, ".agents"),
-    ...CONFIG_FILE_NAMES.map((name) => join(globalDir, name)),
-  ].map(realPathOrSelf);
-  const files = [];
-  const dotFolders = [];
-  for (const folder of foldersUpward(directory).reverse()) {
-    const realFolder = realPathOrSelf(folder);
-    const counts = (name) => !globalPaths.includes(realPathOrSelf(join(realFolder, name)));
-    for (const name of CONFIG_FILE_NAMES) {
-      if (counts(name)) files.push(join(folder, name));
+    const home = homedir();
+    // OpenCode keeps its global folders out of the project walk: a project path that resolves to
+    // one of them, or to a global config file, does not count.
+    const globalPaths = [
+        globalDir,
+        join(home, ".claude"),
+        join(home, ".agents"),
+        ...CONFIG_FILE_NAMES.map((name) => join(globalDir, name)),
+    ].map(realPathOrSelf);
+    const files = [];
+    const dotFolders = [];
+    for (const folder of foldersUpward(directory).reverse()) {
+        const realFolder = realPathOrSelf(folder);
+        const counts = (name) => !globalPaths.includes(realPathOrSelf(join(realFolder, name)));
+        for (const name of CONFIG_FILE_NAMES) {
+            if (counts(name))
+                files.push(join(folder, name));
+        }
+        const dotFolder = join(folder, ".opencode");
+        if (counts(".opencode") && isDirectory(dotFolder))
+            dotFolders.push(dotFolder);
     }
-    const dotFolder = join(folder, ".opencode");
-    if (counts(".opencode") && isDirectory(dotFolder)) dotFolders.push(dotFolder);
-  }
-  return { files, dotFolders };
+    return { files, dotFolders };
 }
 /**
  * The OpenCode config files that count for a session in `directory`, lowest priority first.
  * They may not exist.
  */
 export function openCodeConfigFiles(directory) {
-  const globalDir = getOpencodeRuntimeDirs().configDir;
-  const globalFiles = CONFIG_FILE_NAMES.map((name) => join(globalDir, name));
-  const explicitFile = process.env.OPENCODE_CONFIG ? [resolve(process.env.OPENCODE_CONFIG)] : [];
-  const folder = resolve(directory);
-  const projectDisabled = isSwitchOn(
-    process.env.OPENCODE_CONFIG_PROJECT_DISABLE ?? process.env.OPENCODE_DISABLE_PROJECT_CONFIG,
-  );
-  if (projectDisabled || realPathOrSelf(folder) === realPathOrSelf(globalDir)) {
-    return [...globalFiles, ...explicitFile];
-  }
-  const project = projectSources(folder, globalDir);
-  return [
-    ...globalFiles,
-    ...explicitFile,
-    ...project.files,
-    ...project.dotFolders.flatMap((dotFolder) =>
-      CONFIG_FILE_NAMES.map((name) => join(dotFolder, name)),
-    ),
-  ];
+    const globalDir = getOpencodeRuntimeDirs().configDir;
+    const globalFiles = CONFIG_FILE_NAMES.map((name) => join(globalDir, name));
+    const explicitFile = process.env.OPENCODE_CONFIG ? [resolve(process.env.OPENCODE_CONFIG)] : [];
+    const folder = resolve(directory);
+    const projectDisabled = isSwitchOn(process.env.OPENCODE_CONFIG_PROJECT_DISABLE ?? process.env.OPENCODE_DISABLE_PROJECT_CONFIG);
+    if (projectDisabled || realPathOrSelf(folder) === realPathOrSelf(globalDir)) {
+        return [...globalFiles, ...explicitFile];
+    }
+    const project = projectSources(folder, globalDir);
+    return [
+        ...globalFiles,
+        ...explicitFile,
+        ...project.files,
+        ...project.dotFolders.flatMap((dotFolder) => CONFIG_FILE_NAMES.map((name) => join(dotFolder, name))),
+    ];
 }
 /** The config files that count for `directory` and exist, lowest priority first. */
 export function existingOpenCodeConfigFiles(directory) {
-  return openCodeConfigFiles(directory).filter((path) => existsSync(path));
+    return openCodeConfigFiles(directory).filter((path) => existsSync(path));
 }
 /**
  * OpenCode config text as OpenCode parses it: comments and trailing commas are allowed in both
  * kinds. Null when it does not parse or is not an object; OpenCode then ignores the file.
  */
 export function parseOpenCodeConfig(text) {
-  const errors = [];
-  const value = parse(text, errors, { allowTrailingComma: true });
-  return errors.length === 0 && isRecord(value) ? value : null;
+    const errors = [];
+    const value = parse(text, errors, { allowTrailingComma: true });
+    return errors.length === 0 && isRecord(value) ? value : null;
 }
 /**
  * The config files that count for `directory`, read and parsed, lowest priority first. A file
  * that is missing, unreadable or does not parse is left out.
  */
 export async function readOpenCodeConfigs(directory) {
-  const scope = configReadScope.getStore();
-  if (!scope) return readConfigDocuments(directory);
-  let documents = scope.get(directory);
-  if (!documents) {
-    documents = readConfigDocuments(directory);
-    scope.set(directory, documents);
-  }
-  return documents;
+    const scope = configReadScope.getStore();
+    if (!scope)
+        return readConfigDocuments(directory);
+    let documents = scope.get(directory);
+    if (!documents) {
+        documents = readConfigDocuments(directory);
+        scope.set(directory, documents);
+    }
+    return documents;
 }
 async function readConfigDocuments(directory) {
-  const documents = [];
-  for (const path of openCodeConfigFiles(directory)) {
-    let text;
-    try {
-      text = await readFile(path, "utf8");
-    } catch {
-      continue;
+    const documents = [];
+    for (const path of openCodeConfigFiles(directory)) {
+        let text;
+        try {
+            text = await readFile(path, "utf8");
+        }
+        catch {
+            continue;
+        }
+        const config = parseOpenCodeConfig(text);
+        if (config)
+            documents.push({ path, config });
     }
-    const config = parseOpenCodeConfig(text);
-    if (config) documents.push({ path, config });
-  }
-  return documents;
+    return documents;
 }
 /**
  * The global file OpenCode writes its own settings to: opencode.jsonc when it is a file, else
  * opencode.json when it is one, else a new opencode.jsonc.
  */
 export function globalConfigWriteTarget() {
-  const globalDir = getOpencodeRuntimeDirs().configDir;
-  const jsoncPath = join(globalDir, "opencode.jsonc");
-  if (isFile(jsoncPath)) return { path: jsoncPath, format: "jsonc", existed: true };
-  const jsonPath = join(globalDir, "opencode.json");
-  if (isFile(jsonPath)) return { path: jsonPath, format: "json", existed: true };
-  return { path: jsoncPath, format: "jsonc", existed: false };
+    const globalDir = getOpencodeRuntimeDirs().configDir;
+    const jsoncPath = join(globalDir, "opencode.jsonc");
+    if (isFile(jsoncPath))
+        return { path: jsoncPath, format: "jsonc", existed: true };
+    const jsonPath = join(globalDir, "opencode.json");
+    if (isFile(jsonPath))
+        return { path: jsonPath, format: "json", existed: true };
+    return { path: jsoncPath, format: "jsonc", existed: false };
 }
 //# sourceMappingURL=opencode-config-files.js.map

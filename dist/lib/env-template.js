@@ -23,13 +23,14 @@
  * resolveEnvTemplate("literal-value")        // => "literal-value"
  */
 export function resolveEnvTemplate(value, allowedEnvVars) {
-  const match = value.match(/^\{env:([^}]+)\}$/);
-  if (!match) return value;
-  const envVar = match[1];
-  if (allowedEnvVars && !allowedEnvVars.includes(envVar)) {
-    return null;
-  }
-  const envValue = process.env[envVar];
-  return envValue && envValue.trim().length > 0 ? envValue.trim() : null;
+    const match = value.match(/^\{env:([^}]+)\}$/);
+    if (!match)
+        return value;
+    const envVar = match[1];
+    if (allowedEnvVars && !allowedEnvVars.includes(envVar)) {
+        return null;
+    }
+    const envValue = process.env[envVar];
+    return envValue && envValue.trim().length > 0 ? envValue.trim() : null;
 }
 //# sourceMappingURL=env-template.js.map

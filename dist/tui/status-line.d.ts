@@ -16,13 +16,15 @@ export declare function statusLineShows(host: SurfaceHost): boolean;
  */
 export declare function statusLineBasis(wanted: number, rowWidth: number, maxWidth: number): number;
 export declare function StatusLine(props: {
-  host: SurfaceHost;
-  sessionID?: string;
-  /** The terminal's width: the footer row's width until the box is first measured. */
-  terminalWidth?: () => number;
+    host: SurfaceHost;
+    sessionID?: string;
+    /** The terminal's width: the footer row's width until the box is first measured. */
+    terminalWidth?: () => number;
 }): JSX.Element;
 /**
  * The bottom of Home: the maintainer notice line, then the status line when it is on for Home.
  * Home has its own switch (`statusLine.home`); the one for sessions does not hide it.
  */
-export declare function HomeFooter(props: { host: SurfaceHost }): JSX.Element;
+export declare function HomeFooter(props: {
+    host: SurfaceHost;
+}): JSX.Element;

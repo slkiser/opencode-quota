@@ -15,14 +15,6 @@ export declare const RETRY_WAIT_MAX_MS: number;
  * When the facts only say `provider_error`, words that name a rate limit, a missing plan, an
  * expired login or a timeout win; the status and retry time stay.
  */
-export declare function providerError(
-  message: string,
-  facts: ErrorFacts | undefined,
-  nowMs?: number,
-): QuotaError;
+export declare function providerError(message: string, facts: ErrorFacts | undefined, nowMs?: number): QuotaError;
 /** The short words every surface shows for an error, for example "Sign in again". */
-export declare function describeError(
-  error: QuotaError,
-  providerLabel: string,
-  nowMs: number,
-): string;
+export declare function describeError(error: QuotaError, providerLabel: string, nowMs: number): string;

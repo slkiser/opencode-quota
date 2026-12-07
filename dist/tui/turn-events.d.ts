@@ -6,14 +6,14 @@
  */
 import type { TurnEnd } from "./toasts.js";
 export type SessionEvent = {
-  location?: {
-    directory?: string;
-  };
-  data?: Record<string, unknown>;
+    location?: {
+        directory?: string;
+    };
+    data?: Record<string, unknown>;
 };
 export type TurnListeners = {
-  afterTurn(trigger: TurnEnd, sessionID: string, event: SessionEvent): void;
-  stepEnded(sessionID: string, event: SessionEvent): void;
+    afterTurn(trigger: TurnEnd, sessionID: string, event: SessionEvent): void;
+    stepEnded(sessionID: string, event: SessionEvent): void;
 };
 type On = (type: string, handler: (event: SessionEvent) => void) => () => void;
 /** Listens to the turn events until the returned stop. */

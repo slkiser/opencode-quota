@@ -31,42 +31,23 @@ const MARKED_ROLES = new Set(["provider", "label", "statusName"]);
 /** One line of a surface, each segment in its color. A marked line has a soft background. */
 export function LineText(props) {
   const theme = () => props.host.theme();
-  const color = (segment) =>
-    props.marked && MARKED_ROLES.has(segment.role)
-      ? theme().text.action.primary.selected
-      : segmentColor(theme(), props.host.display(), segment);
+  const color = segment => props.marked && MARKED_ROLES.has(segment.role) ? theme().text.action.primary.selected : segmentColor(theme(), props.host.display(), segment);
   return (() => {
     var _el$ = _$createElement("text");
     _$setProp(_el$, "wrapMode", "none");
     _$setProp(_el$, "selectable", false);
     _$setProp(_el$, "flexShrink", 0);
-    _$insert(_el$, () => (props.line.segments.length === 0 ? " " : null), null);
-    _$insert(
-      _el$,
-      () =>
-        props.line.segments.map((segment) =>
-          (() => {
-            var _el$2 = _$createElement("span");
-            _$insert(_el$2, () => segment.text);
-            _$effect((_$p) =>
-              _$setProp(
-                _el$2,
-                "style",
-                {
-                  fg: color(segment),
-                  bold: segment.bold === true,
-                },
-                _$p,
-              ),
-            );
-            return _el$2;
-          })(),
-        ),
-      null,
-    );
-    _$effect((_$p) =>
-      _$setProp(_el$, "bg", props.marked ? theme().background.raised.high : undefined, _$p),
-    );
+    _$insert(_el$, () => props.line.segments.length === 0 ? " " : null, null);
+    _$insert(_el$, () => props.line.segments.map(segment => (() => {
+      var _el$2 = _$createElement("span");
+      _$insert(_el$2, () => segment.text);
+      _$effect(_$p => _$setProp(_el$2, "style", {
+        fg: color(segment),
+        bold: segment.bold === true
+      }, _$p));
+      return _el$2;
+    })()), null);
+    _$effect(_$p => _$setProp(_el$, "bg", props.marked ? theme().background.raised.high : undefined, _$p));
     return _el$;
   })();
 }
@@ -83,13 +64,11 @@ export function SidebarPanel(props) {
   onCleanup(() => clearInterval(clock));
   const display = () => host.display();
   const snapshot = () => host.quota.snapshot(props.sessionID);
-  const panel = createMemo(() =>
-    sidebarPanel(snapshot(), display(), {
-      nowMs: nowMs(),
-      width: width(),
-      open: open(),
-    }),
-  );
+  const panel = createMemo(() => sidebarPanel(snapshot(), display(), {
+    nowMs: nowMs(),
+    width: width(),
+    open: open()
+  }));
   const marked = () => host.editing.marked(open() ? "sidebar" : "collapsed");
   return _$createComponent(Show, {
     get when() {
@@ -110,36 +89,30 @@ export function SidebarPanel(props) {
       _$setProp(_el$4, "selectable", false);
       _$setProp(_el$4, "onMouseDown", () => props.setOpen(!open()));
       _$insert(_el$5, () => panel().title);
-      _$insert(
-        _el$3,
-        _$createComponent(Show, {
-          get when() {
-            return snapshot();
-          },
-          get fallback() {
-            return (() => {
-              var _el$6 = _$createElement("text");
-              _$insertNode(_el$6, _$createTextNode(`Loading quota…`));
-              _$effect((_$p) => _$setProp(_el$6, "fg", host.theme().text.muted, _$p));
-              return _el$6;
-            })();
-          },
-          get children() {
-            return panel().lines.map((line) =>
-              _$createComponent(LineText, {
-                line: line,
-                host: host,
-                get marked() {
-                  return _$memo(() => line.id !== "")() && line.id === marked();
-                },
-              }),
-            );
-          },
-        }),
-        null,
-      );
-      _$effect((_$p) => _$setProp(_el$4, "fg", roleColor(host.theme(), display(), "title"), _$p));
+      _$insert(_el$3, _$createComponent(Show, {
+        get when() {
+          return snapshot();
+        },
+        get fallback() {
+          return (() => {
+            var _el$6 = _$createElement("text");
+            _$insertNode(_el$6, _$createTextNode(`Loading quota…`));
+            _$effect(_$p => _$setProp(_el$6, "fg", host.theme().text.muted, _$p));
+            return _el$6;
+          })();
+        },
+        get children() {
+          return panel().lines.map(line => _$createComponent(LineText, {
+            line: line,
+            host: host,
+            get marked() {
+              return _$memo(() => line.id !== "")() && line.id === marked();
+            }
+          }));
+        }
+      }), null);
+      _$effect(_$p => _$setProp(_el$4, "fg", roleColor(host.theme(), display(), "title"), _$p));
       return _el$3;
-    },
+    }
   });
 }

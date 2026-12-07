@@ -18,24 +18,19 @@ export declare function quotaReportLines(snapshot: QuotaSnapshot, nowMs: number)
  * store of its own that keeps nothing: the same providers, rows, errors and debug details the
  * plugin's store would hold.
  */
-export declare function checkProviders(
-  host: ProviderSourceHost,
-  providerId?: string,
-): Promise<QuotaSnapshot>;
+export declare function checkProviders(host: ProviderSourceHost, providerId?: string): Promise<QuotaSnapshot>;
 /**
  * The Quota Status report of /quota_status, the `quota_status` tool, the TUI Plugin tab and
  * `opencode-quota status`: the settings read once, every known provider (or only
  * `onlyProviderId`) checked fresh, then the text and the `status --json` payload made from
  * the same facts.
  */
-export declare function statusReport(
-  host: ProviderSourceHost,
-  options: {
+export declare function statusReport(host: ProviderSourceHost, options: {
     origin: StatusOrigin;
     /** OpenCode's version and release channel; the CLI runs without OpenCode. */
     opencode?: {
-      version: string;
-      channel: string;
+        version: string;
+        channel: string;
     };
     /** The session's model; undefined without a session. */
     sessionModel?: SessionModel;
@@ -44,5 +39,4 @@ export declare function statusReport(
     /** Only this provider is listed and checked. */
     onlyProviderId?: string;
     nowMs: number;
-  },
-): Promise<QuotaStatusReport>;
+}): Promise<QuotaStatusReport>;

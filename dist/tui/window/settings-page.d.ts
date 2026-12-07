@@ -30,51 +30,38 @@ export declare function windowTitle(choice: WindowChoice): string;
  * again after OpenCode's light/dark switch took it.
  */
 export declare function settingsPage(input: {
-  tab: SettingsTab;
-  draft: DisplayStore;
-  snapshot: QuotaSnapshot | undefined;
-  host: PageHost;
-  refocus: () => void;
+    tab: SettingsTab;
+    draft: DisplayStore;
+    snapshot: QuotaSnapshot | undefined;
+    host: PageHost;
+    refocus: () => void;
 }): {
-  surface: Surface | undefined;
-  editor:
-    | {
-        lines(
-          settings: import("../../settings/display.js").SurfaceSettings,
-          nowMs: number,
-        ): TreeLine[];
+    surface: Surface | undefined;
+    editor: {
+        lines(settings: import("../../settings/display.js").SurfaceSettings, nowMs: number): TreeLine[];
         toggleSurface(): import("./surface-editor.js").SettingsEdit;
         toggleHidden(id: string): import("./surface-editor.js").SettingsEdit;
         cycleWindow(providerId: string, delta: number): import("./surface-editor.js").SettingsEdit;
-        pickWindow(
-          providerId: string,
-          choice: WindowChoice,
-        ): import("./surface-editor.js").SettingsEdit;
-        windowChoices(
-          providerId: string,
-          settings: import("../../settings/display.js").SurfaceSettings,
-        ): WindowChoice[];
+        pickWindow(providerId: string, choice: WindowChoice): import("./surface-editor.js").SettingsEdit;
+        windowChoices(providerId: string, settings: import("../../settings/display.js").SurfaceSettings): WindowChoice[];
         move(id: string, delta: number): import("./surface-editor.js").SettingsEdit;
         drag(id: string, pointer: number): import("./surface-editor.js").SettingsEdit;
-        rename(id: string):
-          | {
-              hint: string;
-              apply: (text: string) => import("./surface-editor.js").SettingsEdit;
-            }
-          | undefined;
-      }
-    | undefined;
-  options: OptionLine[];
-  /** The surface's providers (and rows) as `nowMs` shows them; none without a surface. */
-  tree(nowMs: number): TreeLine[];
-  /** The selection ids, top to bottom: the surface switch, the options, then `tree`'s lines. */
-  ids(tree: readonly TreeLine[]): string[];
-  /** ←/→ or ‹ ›: the line's next or previous value, or a provider's next or previous window. */
-  step(id: string, delta: number): void;
-  /**
-   * Space or enter: flip the surface switch, run a button, the next value, or show or hide a
-   * tree line. "type" when the line takes typing instead.
-   */
-  activate(id: string): "type" | undefined;
-  reset(): void;
+        rename(id: string): {
+            hint: string;
+            apply: (text: string) => import("./surface-editor.js").SettingsEdit;
+        } | undefined;
+    } | undefined;
+    options: OptionLine[];
+    /** The surface's providers (and rows) as `nowMs` shows them; none without a surface. */
+    tree(nowMs: number): TreeLine[];
+    /** The selection ids, top to bottom: the surface switch, the options, then `tree`'s lines. */
+    ids(tree: readonly TreeLine[]): string[];
+    /** ←/→ or ‹ ›: the line's next or previous value, or a provider's next or previous window. */
+    step(id: string, delta: number): void;
+    /**
+     * Space or enter: flip the surface switch, run a button, the next value, or show or hide a
+     * tree line. "type" when the line takes typing instead.
+     */
+    activate(id: string): "type" | undefined;
+    reset(): void;
 };

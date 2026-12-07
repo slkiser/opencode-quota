@@ -1,23 +1,18 @@
 export type ConfigFileFormat = "json" | "jsonc";
 export interface EditableConfigPath {
-  path: string;
-  format: ConfigFileFormat;
-  existed: boolean;
+    path: string;
+    format: ConfigFileFormat;
+    existed: boolean;
 }
 /** One config file that exists and parses to an object. */
 export interface OpenCodeConfigDocument {
-  path: string;
-  config: Record<string, unknown>;
+    path: string;
+    config: Record<string, unknown>;
 }
 /** Shares lazy config reads within one pass; `fresh` starts an independent read scope. */
-export declare function withOpenCodeConfigReadScope<T>(
-  read: () => Promise<T>,
-  {
-    fresh,
-  }?: {
+export declare function withOpenCodeConfigReadScope<T>(read: () => Promise<T>, { fresh }?: {
     fresh?: boolean;
-  },
-): Promise<T>;
+}): Promise<T>;
 /**
  * The OpenCode config files that count for a session in `directory`, lowest priority first.
  * They may not exist.

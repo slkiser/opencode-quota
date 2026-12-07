@@ -9,8 +9,8 @@ import type { Notice } from "../rpc.js";
 /** Metadata key on every quota report message. OpenCode stores message metadata with the message. */
 export declare const QUOTA_REPORT_METADATA_KEY = "opencodeQuota";
 export type QuotaReportMetadata = {
-  command: string;
-  at: number;
+    command: string;
+    at: number;
 };
 export declare function formatQuotaReportMessage(report: string): string;
 export declare function containsQuotaReport(text: string): boolean;
@@ -27,8 +27,8 @@ export declare function quotaLimitsText(snapshot: QuotaSnapshot, nowMs: number):
  * provider, then all active notices.
  */
 export declare function quotaMessageText(params: {
-  snapshot: QuotaSnapshot;
-  usage: UsageReport | undefined;
-  notices: Notice[];
-  nowMs: number;
+    snapshot: QuotaSnapshot;
+    usage: UsageReport | undefined;
+    notices: Notice[];
+    nowMs: number;
 }): string;

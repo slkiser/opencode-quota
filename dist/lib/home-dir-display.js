@@ -17,16 +17,17 @@ const HOME_DIR_START = "(?<=^|[\\s\"'`=(\\[:,|])";
 /** A Windows device-path prefix before the drive: `\\?\C:\…`, `\\.\C:\…`, JSON-escaped too. */
 const DEVICE_PREFIX = "(?:[/\\\\]{2,4}[?.][/\\\\]{1,2})?";
 function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+    return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 }
 /**
  * The home dir without trailing separators, or null when it is empty or a filesystem root
  * ("/", "C:\"), which would turn every path into "~".
  */
 function normalizeHomeDir(homeDir) {
-  const trimmed = homeDir.replace(/[/\\]+$/u, "");
-  if (trimmed === "" || /^[A-Za-z]:$/u.test(trimmed)) return null;
-  return trimmed;
+    const trimmed = homeDir.replace(/[/\\]+$/u, "");
+    if (trimmed === "" || /^[A-Za-z]:$/u.test(trimmed))
+        return null;
+    return trimmed;
 }
 /**
  * The home dir as a pattern. Spaces in it match any run of whitespace. A Windows home
@@ -35,16 +36,16 @@ function normalizeHomeDir(homeDir) {
  * c:/users/alice, "C:\\Users\\Alice", \\?\C:\Users\Alice.
  */
 function homeDirPattern(home) {
-  const literal = (part) => escapeRegExp(part).replace(/\s+/gu, "\\s+");
-  const windows = /^[A-Za-z]:/u.test(home) || home.includes("\\");
-  const body = windows
-    ? DEVICE_PREFIX +
-      home
-        .split(/[/\\]+/u)
-        .map(literal)
-        .join("(?:\\\\\\\\|[/\\\\])")
-    : literal(home);
-  return new RegExp(`${HOME_DIR_START}${body}${HOME_DIR_END}`, windows ? "giu" : "gu");
+    const literal = (part) => escapeRegExp(part).replace(/\s+/gu, "\\s+");
+    const windows = /^[A-Za-z]:/u.test(home) || home.includes("\\");
+    const body = windows
+        ? DEVICE_PREFIX +
+            home
+                .split(/[/\\]+/u)
+                .map(literal)
+                .join("(?:\\\\\\\\|[/\\\\])")
+        : literal(home);
+    return new RegExp(`${HOME_DIR_START}${body}${HOME_DIR_END}`, windows ? "giu" : "gu");
 }
 /**
  * Shows the home dir as "~" so pasted reports do not reveal the computer's user name:
@@ -52,7 +53,7 @@ function homeDirPattern(home) {
  * matches change; "/Users/alicesmith" stays as it is. Display only, never for reading files.
  */
 export function replaceHomeDirWithTilde(text, homeDir) {
-  const home = normalizeHomeDir(homeDir);
-  return home ? text.replace(homeDirPattern(home), "~") : text;
+    const home = normalizeHomeDir(homeDir);
+    return home ? text.replace(homeDirPattern(home), "~") : text;
 }
 //# sourceMappingURL=home-dir-display.js.map

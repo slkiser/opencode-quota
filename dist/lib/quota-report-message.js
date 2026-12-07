@@ -13,22 +13,22 @@ const QUOTA_REPORT_START = "[OpenCode Quota report]";
 const QUOTA_REPORT_END = "[End of OpenCode Quota report]";
 const QUOTA_REPORT_BLOCKS = /\[OpenCode Quota report\][\s\S]*?\[End of OpenCode Quota report\]/g;
 export function formatQuotaReportMessage(report) {
-  return `${QUOTA_REPORT_START}\n${report}\n${QUOTA_REPORT_END}`;
+    return `${QUOTA_REPORT_START}\n${report}\n${QUOTA_REPORT_END}`;
 }
 export function containsQuotaReport(text) {
-  return text.includes(QUOTA_REPORT_START);
+    return text.includes(QUOTA_REPORT_START);
 }
 /** Cuts every complete quota report, first to last line, out of the text. */
 export function removeQuotaReports(text) {
-  return text.replace(QUOTA_REPORT_BLOCKS, "");
+    return text.replace(QUOTA_REPORT_BLOCKS, "");
 }
 const EVERY_ROW = { hidden: [], providerOrder: [], rowOrder: {} };
 /** Web and Desktop have no display settings: every provider and row, in the server's order. */
 const NO_DISPLAY_CHOICES = {
-  sidebar: EVERY_ROW,
-  collapsed: EVERY_ROW,
-  statusLine: EVERY_ROW,
-  toast: EVERY_ROW,
+    sidebar: EVERY_ROW,
+    collapsed: EVERY_ROW,
+    statusLine: EVERY_ROW,
+    toast: EVERY_ROW,
 };
 /**
  * The limits of every provider as the /quota report of Web and Desktop writes them, without its
@@ -36,26 +36,26 @@ const NO_DISPLAY_CHOICES = {
  * `onlyCurrentModel`.
  */
 export function quotaLimitsText(snapshot, nowMs) {
-  const words = { ...(snapshot.words ?? DEFAULT_WORDS), onlyCurrentModel: false };
-  const text = quickLookText({
-    snapshot: { ...snapshot, words },
-    usage: undefined,
-    settings: NO_DISPLAY_CHOICES,
-    nowMs,
-  });
-  return sanitizeDisplayText(text);
+    const words = { ...(snapshot.words ?? DEFAULT_WORDS), onlyCurrentModel: false };
+    const text = quickLookText({
+        snapshot: { ...snapshot, words },
+        usage: undefined,
+        settings: NO_DISPLAY_CHOICES,
+        nowMs,
+    });
+    return sanitizeDisplayText(text);
 }
 /**
  * The /quota report of Web and Desktop: the short text of `view/quick-look.ts` for every
  * provider, then all active notices.
  */
 export function quotaMessageText(params) {
-  const { snapshot, usage, nowMs } = params;
-  const quickLook = quickLookText({ snapshot, usage, settings: NO_DISPLAY_CHOICES, nowMs });
-  const notices = params.notices.flatMap((notice) => [
-    `- ${notice.message}`,
-    ...(notice.url ? [`  ${notice.url}`] : []),
-  ]);
-  return [quickLook, ...(notices.length > 0 ? ["", "Notices", ...notices] : [])].join("\n");
+    const { snapshot, usage, nowMs } = params;
+    const quickLook = quickLookText({ snapshot, usage, settings: NO_DISPLAY_CHOICES, nowMs });
+    const notices = params.notices.flatMap((notice) => [
+        `- ${notice.message}`,
+        ...(notice.url ? [`  ${notice.url}`] : []),
+    ]);
+    return [quickLook, ...(notices.length > 0 ? ["", "Notices", ...notices] : [])].join("\n");
 }
 //# sourceMappingURL=quota-report-message.js.map

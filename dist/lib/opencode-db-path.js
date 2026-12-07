@@ -8,8 +8,9 @@ import { getOpencodeRuntimeDirs } from "./opencode-runtime-paths.js";
  * Credentials, sessions, and messages all live in this one database.
  */
 export function getOpenCodeDbPath() {
-  const override = process.env.OPENCODE_DB?.trim();
-  if (override === ":memory:") return override;
-  return resolve(getOpencodeRuntimeDirs().dataDir, override || "opencode.db");
+    const override = process.env.OPENCODE_DB?.trim();
+    if (override === ":memory:")
+        return override;
+    return resolve(getOpencodeRuntimeDirs().dataDir, override || "opencode.db");
 }
 //# sourceMappingURL=opencode-db-path.js.map

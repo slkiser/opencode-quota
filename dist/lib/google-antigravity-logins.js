@@ -31,65 +31,66 @@ let poolCache;
  * `%APPDATA%\opencode` folder when only that one has it.
  */
 function poolFilePath() {
-  const path = join(getOpencodeRuntimeDirs().configDir, POOL_FILE_NAME);
-  if (process.platform !== "win32" || existsSync(path)) return path;
-  const appData = process.env.APPDATA || join(homedir(), "AppData", "Roaming");
-  const legacyPath = join(appData, "opencode", POOL_FILE_NAME);
-  return existsSync(legacyPath) ? legacyPath : path;
+    const path = join(getOpencodeRuntimeDirs().configDir, POOL_FILE_NAME);
+    if (process.platform !== "win32" || existsSync(path))
+        return path;
+    const appData = process.env.APPDATA || join(homedir(), "AppData", "Roaming");
+    const legacyPath = join(appData, "opencode", POOL_FILE_NAME);
+    return existsSync(legacyPath) ? legacyPath : path;
 }
 /**
  * The pool's accounts that have a refresh token; none when the file is missing, unreadable or
  * over 1 MiB. The file is read again only when its path, modification time or size changes.
  */
 async function readPoolAccounts() {
-  const path = poolFilePath();
-  let info;
-  try {
-    info = await stat(path);
-  } catch {
-    return [];
-  }
-  if (!info.isFile() || info.size > MAX_POOL_FILE_BYTES) return [];
-  if (
-    poolCache?.path !== path ||
-    poolCache.mtimeMs !== info.mtimeMs ||
-    poolCache.size !== info.size
-  ) {
-    poolCache = { path, mtimeMs: info.mtimeMs, size: info.size, accounts: parsePoolFile(path) };
-  }
-  return poolCache.accounts;
+    const path = poolFilePath();
+    let info;
+    try {
+        info = await stat(path);
+    }
+    catch {
+        return [];
+    }
+    if (!info.isFile() || info.size > MAX_POOL_FILE_BYTES)
+        return [];
+    if (poolCache?.path !== path ||
+        poolCache.mtimeMs !== info.mtimeMs ||
+        poolCache.size !== info.size) {
+        poolCache = { path, mtimeMs: info.mtimeMs, size: info.size, accounts: parsePoolFile(path) };
+    }
+    return poolCache.accounts;
 }
 /** The accounts with a refresh token in the pool file at `path`; none when unreadable. */
 async function parsePoolFile(path) {
-  let data;
-  try {
-    data = JSON.parse(await readFile(path, "utf-8"));
-  } catch {
-    return [];
-  }
-  if (!isRecord(data) || !Array.isArray(data.accounts)) return [];
-  if (typeof data.version !== "number" || !POOL_VERSIONS.includes(data.version)) return [];
-  return data.accounts.filter(
-    (account) => isRecord(account) && typeof account.refreshToken === "string",
-  );
+    let data;
+    try {
+        data = JSON.parse(await readFile(path, "utf-8"));
+    }
+    catch {
+        return [];
+    }
+    if (!isRecord(data) || !Array.isArray(data.accounts))
+        return [];
+    if (typeof data.version !== "number" || !POOL_VERSIONS.includes(data.version))
+        return [];
+    return data.accounts.filter((account) => isRecord(account) && typeof account.refreshToken === "string");
 }
 /** The companion's `matchesAccountToken`: the token itself, its hash as the id, or an old hash. */
 function poolHasToken(accounts, token) {
-  const hash = crypto.createHash("sha256").update(token).digest("hex").slice(0, 24);
-  return accounts.some(
-    (account) =>
-      account.refreshToken === token ||
-      account.id === hash ||
-      (Array.isArray(account.refreshTokenHashes) && account.refreshTokenHashes.includes(hash)),
-  );
+    const hash = crypto.createHash("sha256").update(token).digest("hex").slice(0, 24);
+    return accounts.some((account) => account.refreshToken === token ||
+        account.id === hash ||
+        (Array.isArray(account.refreshTokenHashes) && account.refreshTokenHashes.includes(hash)));
 }
 /** The companion's `isAntigravityCredential` for a login OpenCode returned. */
 function isAntigravityCredential(row, poolAccounts) {
-  const { type, methodID, refresh } = row.value;
-  if (type !== "oauth" || typeof refresh !== "string" || refresh === "") return false;
-  if (methodID === "antigravity") return true;
-  // The refresh value may be packed as `refreshToken|projectId|managedProjectId`.
-  return methodID === "oauth" && poolHasToken(poolAccounts, refresh.split("|")[0] ?? "");
+    const { type, methodID, refresh } = row.value;
+    if (type !== "oauth" || typeof refresh !== "string" || refresh === "")
+        return false;
+    if (methodID === "antigravity")
+        return true;
+    // The refresh value may be packed as `refreshToken|projectId|managedProjectId`.
+    return methodID === "oauth" && poolHasToken(poolAccounts, refresh.split("|")[0] ?? "");
 }
 /**
  * The Antigravity logins among the `google` rows of `rows`. A login OpenCode returned is judged
@@ -104,31 +105,31 @@ function isAntigravityCredential(row, poolAccounts) {
  * without ever being in the pool while this process ran.
  */
 export async function findAntigravityGoogleLogins(rows) {
-  const googleRows = rows.filter((row) => row.integrationId === "google");
-  const needsPool = googleRows.some(
-    (row) => row.resolveError === undefined && row.value.methodID === "oauth",
-  );
-  const poolAccounts = needsPool ? await readPoolAccounts() : [];
-  const currentIds = new Set(googleRows.map((row) => row.id));
-  for (const id of antigravityLoginIds) {
-    if (!currentIds.has(id)) antigravityLoginIds.delete(id);
-  }
-  const found = new Set();
-  for (const row of googleRows) {
-    if (row.resolveError !== undefined) {
-      if (antigravityLoginIds.has(row.id)) found.add(row);
-      continue;
+    const googleRows = rows.filter((row) => row.integrationId === "google");
+    const needsPool = googleRows.some((row) => row.resolveError === undefined && row.value.methodID === "oauth");
+    const poolAccounts = needsPool ? await readPoolAccounts() : [];
+    const currentIds = new Set(googleRows.map((row) => row.id));
+    for (const id of antigravityLoginIds) {
+        if (!currentIds.has(id))
+            antigravityLoginIds.delete(id);
     }
-    if (antigravityLoginIds.has(row.id) || isAntigravityCredential(row, poolAccounts)) {
-      antigravityLoginIds.add(row.id);
-      found.add(row);
+    const found = new Set();
+    for (const row of googleRows) {
+        if (row.resolveError !== undefined) {
+            if (antigravityLoginIds.has(row.id))
+                found.add(row);
+            continue;
+        }
+        if (antigravityLoginIds.has(row.id) || isAntigravityCredential(row, poolAccounts)) {
+            antigravityLoginIds.add(row.id);
+            found.add(row);
+        }
     }
-  }
-  return found;
+    return found;
 }
 /** Test helper: forgets which connections were Antigravity logins, and the pool file read. */
 export function clearAntigravityLoginMemoryForTests() {
-  antigravityLoginIds.clear();
-  poolCache = undefined;
+    antigravityLoginIds.clear();
+    poolCache = undefined;
 }
 //# sourceMappingURL=google-antigravity-logins.js.map

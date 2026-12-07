@@ -17,18 +17,18 @@ import type { UsageModelRow, UsageReport, UsageRow } from "../core/usage.js";
 export type UsageMode = "cost" | "tokens";
 export type UsageBreakdown = "model" | "day";
 export type UsageViewOptions = {
-  mode: UsageMode;
-  breakdown: UsageBreakdown;
-  width: number;
+    mode: UsageMode;
+    breakdown: UsageBreakdown;
+    width: number;
 };
 type UsageTextOptions = {
-  mode: UsageMode;
-  breakdown: UsageBreakdown;
-  width?: number;
+    mode: UsageMode;
+    breakdown: UsageBreakdown;
+    width?: number;
 };
 type ModelDetailOptions = {
-  mode: UsageMode;
-  width: number;
+    mode: UsageMode;
+    width: number;
 };
 /** A part of the "by type" bar: the token kinds that have their own price. */
 type UsagePart = "input" | "cacheRead" | "cacheWrite" | "output";
@@ -43,34 +43,24 @@ type UsagePart = "input" | "cacheRead" | "cacheWrite" | "output";
  *   across the view;
  * - `part:<kind>` one part of the "by type" bar and its legend mark.
  */
-export type UsageRole =
-  | "title"
-  | "heading"
-  | "text"
-  | "value"
-  | "muted"
-  | "warning"
-  | "good"
-  | "bar"
-  | `provider:${number}`
-  | `part:${UsagePart}`;
+export type UsageRole = "title" | "heading" | "text" | "value" | "muted" | "warning" | "good" | "bar" | `provider:${number}` | `part:${UsagePart}`;
 /**
  * `back` colors the rest of a chart cell above its block: where one provider's part of a column
  * ends inside a cell, the block is that provider's and the space above it the next one's.
  */
 type UsageSpan = {
-  text: string;
-  role: UsageRole;
-  back?: UsageRole;
+    text: string;
+    role: UsageRole;
+    back?: UsageRole;
 };
 export type UsageLine = UsageSpan[];
 /** The Usage tab's lines, with where its Breakdown heading and its model rows are. */
 export type UsageViewLines = {
-  lines: UsageLine[];
-  /** The Breakdown heading's line; undefined without a breakdown. */
-  breakdownAt?: number;
-  /** Each model row's line, in `breakdownModels` order; none in the breakdown by day. */
-  modelLines: number[];
+    lines: UsageLine[];
+    /** The Breakdown heading's line; undefined without a breakdown. */
+    breakdownAt?: number;
+    /** Each model row's line, in `breakdownModels` order; none in the breakdown by day. */
+    modelLines: number[];
 };
 /** A row's cost, or "no price" when all its tokens come from models without a price. */
 export declare function costText(row: UsageRow): string;
@@ -84,10 +74,7 @@ export declare function rangeDates(report: UsageReport): string | undefined;
  * `providerNames`), like "GitHub Copilot" for "github-copilot"; else, for an id OpenCode
  * doesn't list, the plugin's label for it, else the id itself.
  */
-export declare function usageProviderName(
-  providerID: string,
-  openCodeNames?: Record<string, string>,
-): string;
+export declare function usageProviderName(providerID: string, openCodeNames?: Record<string, string>): string;
 /**
  * The models of the model breakdown, in its order: `usageView`'s `modelLines` are their rows.
  */
@@ -98,22 +85,14 @@ export declare function breakdownModels(report: UsageReport, mode: UsageMode): U
  */
 export declare function usageView(report: UsageReport, options: UsageViewOptions): UsageViewLines;
 /** The model detail's first line: the provider's dot and the model's name, cut to `width`. */
-export declare function modelDetailTitle(
-  report: UsageReport,
-  model: UsageModelRow,
-  width: number,
-): UsageLine;
+export declare function modelDetailTitle(report: UsageReport, model: UsageModelRow, width: number): UsageLine;
 /**
  * One model of the breakdown, as a detail panel: its name, provider and share, then
  * Cost, Tokens, cost per 1M tokens and cache hit (cache reads ÷ all input tokens), its daily
  * chart over the report's days, and cost by type and tokens by type, side by side when they
  * fit. Every line fits in `width`.
  */
-export declare function modelDetailView(
-  report: UsageReport,
-  model: UsageModelRow,
-  options: ModelDetailOptions,
-): UsageLine[];
+export declare function modelDetailView(report: UsageReport, model: UsageModelRow, options: ModelDetailOptions): UsageLine[];
 /**
  * The usage view as plain text for Web `/quota` and the CLI: a range title, no chart, the top
  * 10 breakdown rows, at most 64 columns.

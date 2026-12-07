@@ -11,8 +11,6 @@ import type { CredentialRow } from "./opencode-auth.js";
  * binds a login and later drops the account from the pool, but not a login that was bound
  * without ever being in the pool while this process ran.
  */
-export declare function findAntigravityGoogleLogins(
-  rows: readonly CredentialRow[],
-): Promise<Set<CredentialRow>>;
+export declare function findAntigravityGoogleLogins(rows: readonly CredentialRow[]): Promise<Set<CredentialRow>>;
 /** Test helper: forgets which connections were Antigravity logins, and the pool file read. */
 export declare function clearAntigravityLoginMemoryForTests(): void;

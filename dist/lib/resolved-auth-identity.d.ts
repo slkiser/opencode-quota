@@ -6,20 +6,18 @@ declare const resolvedAuthIdentityBrand: unique symbol;
  * rendered, logged, diagnosed, telemetered, or included in JSON exports.
  */
 export type ResolvedAuthIdentity = string & {
-  readonly [resolvedAuthIdentityBrand]: true;
+    readonly [resolvedAuthIdentityBrand]: true;
 };
-type ResolvedAuthPrincipal =
-  | {
-      kind: "stable-id";
-      value: string;
-    }
-  | {
-      kind: "credential";
-      value: string;
-    };
+type ResolvedAuthPrincipal = {
+    kind: "stable-id";
+    value: string;
+} | {
+    kind: "credential";
+    value: string;
+};
 export declare function isProtectedResolvedAuthStorageSupported(params: {
-  platform: NodeJS.Platform;
-  hasOwnerIdentity: boolean;
+    platform: NodeJS.Platform;
+    hasOwnerIdentity: boolean;
 }): boolean;
 /**
  * Whether identities stay the same after a reload: true where the key lives in the protected
@@ -28,14 +26,14 @@ export declare function isProtectedResolvedAuthStorageSupported(params: {
 export declare function isResolvedAuthIdentityKeyDurable(): boolean;
 export declare function getResolvedAuthIdentityKeyPath(): string;
 export declare function deriveResolvedAuthIdentity(params: {
-  providerId: string;
-  principal: ResolvedAuthPrincipal;
-  qualifiers?: readonly string[];
+    providerId: string;
+    principal: ResolvedAuthPrincipal;
+    qualifiers?: readonly string[];
 }): Promise<ResolvedAuthIdentity | null>;
 export declare function composeResolvedAuthIdentities(params: {
-  providerId: string;
-  identities: readonly ResolvedAuthIdentity[];
-  qualifiers?: readonly string[];
+    providerId: string;
+    identities: readonly ResolvedAuthIdentity[];
+    qualifiers?: readonly string[];
 }): Promise<ResolvedAuthIdentity | null>;
 /**
  * Who a provider is signed in as across every login it checks: each login's connection with its
@@ -43,15 +41,12 @@ export declare function composeResolvedAuthIdentities(params: {
  * swapping a login changes it. Null without logins, or when one of them can't be told apart
  * safely.
  */
-export declare function loginListIdentity(
-  providerId: string,
-  logins: ReadonlyArray<{
+export declare function loginListIdentity(providerId: string, logins: ReadonlyArray<{
     row: {
-      id: string;
-      active: boolean;
+        id: string;
+        active: boolean;
     };
     identity: ResolvedAuthIdentity | null;
-  }>,
-): Promise<ResolvedAuthIdentity | null>;
+}>): Promise<ResolvedAuthIdentity | null>;
 export declare function __resetResolvedAuthIdentityForTests(): void;
 export {};

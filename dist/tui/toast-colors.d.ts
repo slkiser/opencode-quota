@@ -22,33 +22,27 @@ import { type Theme } from "./theme.js";
 import type { ToastOptions } from "./toasts.js";
 /** A toast shown with its spans. */
 export type DrawnToast = {
-  /** Whether OpenCode still draws its spans: false once it closed or another toast came. */
-  onScreen: () => boolean;
+    /** Whether OpenCode still draws its spans: false once it closed or another toast came. */
+    onScreen: () => boolean;
 };
 export type ColoredToastHost = {
-  /** OpenCode's own toast. */
-  show: (toast: ToastOptions) => void;
-  theme: () => Theme;
-  display: () => DisplaySettings;
-  /** A Solid owner inside OpenCode's renderer, where spans can be made; none before it draws. */
-  owner: () => Owner | undefined;
-  /** The renderer's root: everything on screen hangs under it. */
-  root: () => unknown;
+    /** OpenCode's own toast. */
+    show: (toast: ToastOptions) => void;
+    theme: () => Theme;
+    display: () => DisplaySettings;
+    /** A Solid owner inside OpenCode's renderer, where spans can be made; none before it draws. */
+    owner: () => Owner | undefined;
+    /** The renderer's root: everything on screen hangs under it. */
+    root: () => unknown;
 };
 /**
  * The children of OpenCode's toast <text>: each segment a <span> in its color, "\n" between
  * lines. A span reads bold from its style's `bold` key; it ignores an `attributes` key there.
  */
-export declare function coloredMessage(
-  lines: Line[],
-  theme: Theme,
-  display: DisplaySettings,
-): JSX.Element;
+export declare function coloredMessage(lines: Line[], theme: Theme, display: DisplaySettings): JSX.Element;
 /**
  * Shows a toast. A quota toast's `lines` show in their colors once the TUI has drawn (see
  * above); before that, and when that fails, the toast's plain message shows. Returns the toast
  * when it went with its spans, else undefined: a plain message can't tell whether it is on screen.
  */
-export declare function createToastShow(
-  host: ColoredToastHost,
-): (toast: ToastOptions, lines?: Line[]) => DrawnToast | undefined;
+export declare function createToastShow(host: ColoredToastHost): (toast: ToastOptions, lines?: Line[]) => DrawnToast | undefined;

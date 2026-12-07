@@ -15,18 +15,18 @@ export type { ColorRole };
  * level by pace, for when the bar colors follow pace.
  */
 export type Segment = {
-  text: string;
-  role: ColorRole | "bar";
-  percent?: number;
-  paceLevel?: Level;
-  bold?: boolean;
+    text: string;
+    role: ColorRole | "bar";
+    percent?: number;
+    paceLevel?: Level;
+    bold?: boolean;
 };
 /** `segments` with the row's level by pace on each one that follows the bar color. */
 export declare function withPaceLevel(segments: Segment[], paceLevel: Level | undefined): Segment[];
 /** A line of a surface. `id` is the provider or row it shows ("" for a spacer). */
 export type Line = {
-  id: string;
-  segments: Segment[];
+    id: string;
+    segments: Segment[];
 };
 export type Layout = SurfaceSettings["layout"];
 export declare function lineText(line: Line): string;
@@ -38,23 +38,17 @@ export declare function lineText(line: Line): string;
  * cells gets no mark. Segments keep the percent left, so their colors and levels never change
  * with the words.
  */
-export declare function barSegments(
-  shape: BarShape,
-  percent: number,
-  width: number,
-  evenLeft: number | undefined,
-  words: Words,
-): Segment[];
+export declare function barSegments(shape: BarShape, percent: number, width: number, evenLeft: number | undefined, words: Words): Segment[];
 type SidebarInput = {
-  groups: Group[];
-  layout: Layout;
-  words: Words;
-  nowMs: number;
-  /** Columns the sidebar gives quota. */
-  width: number;
-  sessionTokens?: SessionTokens;
-  /** A "runs out in 2h" line under each row that runs out before its reset. */
-  runsOut?: boolean;
+    groups: Group[];
+    layout: Layout;
+    words: Words;
+    nowMs: number;
+    /** Columns the sidebar gives quota. */
+    width: number;
+    sessionTokens?: SessionTokens;
+    /** A "runs out in 2h" line under each row that runs out before its reset. */
+    runsOut?: boolean;
 };
 /** §4.1: the expanded panel's title, with the percent's word its rows leave out: "▼ Quota left". */
 export declare function sidebarTitle(words: Words): string;
@@ -72,15 +66,15 @@ export declare function sidebarLines(input: SidebarInput): Line[];
 /** §4.2: the collapsed panel's title. A provider with several accounts counts once. */
 export declare function collapsedTitle(groups: Group[]): string;
 type CollapsedInput = {
-  groups: Group[];
-  layout: Layout;
-  words: Words;
-  nowMs: number;
-  width: number;
-  /** Preferred window by provider id, or for all providers (`windowFor`). */
-  window: Record<string, WindowChoice>;
-  /** A "runs out in 2h" line under each provider whose shown row runs out before its reset. */
-  runsOut?: boolean;
+    groups: Group[];
+    layout: Layout;
+    words: Words;
+    nowMs: number;
+    width: number;
+    /** Preferred window by provider id, or for all providers (`windowFor`). */
+    window: Record<string, WindowChoice>;
+    /** A "runs out in 2h" line under each provider whose shown row runs out before its reset. */
+    runsOut?: boolean;
 };
 /**
  * §4.2: one line per provider with its preferred window. When the last check failed, the
@@ -91,21 +85,21 @@ export declare function collapsedLines(input: CollapsedInput): Line[];
 /** How much one status line segment shows, from the most to the least. */
 export type StatusLevel = "full" | "bar" | "reset" | "numbers";
 export type StatusInput = {
-  groups: Group[];
-  layout: Layout;
-  words: Words;
-  nowMs: number;
-  window: Record<string, WindowChoice>;
-  /** "(runs out in 2h)" after each provider whose shown row runs out before its reset. */
-  runsOut?: boolean;
+    groups: Group[];
+    layout: Layout;
+    words: Words;
+    nowMs: number;
+    window: Record<string, WindowChoice>;
+    /** "(runs out in 2h)" after each provider whose shown row runs out before its reset. */
+    runsOut?: boolean;
 };
 export type StatusLayout = {
-  level: StatusLevel;
-  /** The first group shown (the line scrolls when not all groups fit). */
-  start: number;
-  shown: Line[];
-  /** Groups after the shown ones: the "+N ›" marker. */
-  hiddenAfter: number;
+    level: StatusLevel;
+    /** The first group shown (the line scrolls when not all groups fit). */
+    start: number;
+    shown: Line[];
+    /** Groups after the shown ones: the "+N ›" marker. */
+    hiddenAfter: number;
 };
 /** Columns of the whole status line, every group at `level`, separators included. */
 export declare function statusLineWidth(input: StatusInput, level: StatusLevel): number;
@@ -116,20 +110,15 @@ export declare function statusLineWidth(input: StatusInput, level: StatusLevel):
  * markers stay; with no room for any of its name, no group is shown and `statusMarkers`
  * still gives the markers. `level` fixes the detail instead of "auto".
  */
-export declare function statusLayout(
-  input: StatusInput,
-  room: number,
-  start: number,
-  level: StatusLevel | "auto",
-): StatusLayout;
+export declare function statusLayout(input: StatusInput, room: number, start: number, level: StatusLevel | "auto"): StatusLayout;
 /**
  * The scroll markers around the shown groups: "‹ " when groups come before them, and
  * " +N ›" when N groups come after. With no group shown, "+N ›" stands alone, so a line too
  * narrow for any group still shows that there are some. Empty when not shown.
  */
 export declare function statusMarkers(layout: StatusLayout): {
-  before: string;
-  after: string;
+    before: string;
+    after: string;
 };
 /**
  * §4.3 "one provider, big bar" (v5's prompt bar): the first group with a 10-cell bar. The
@@ -143,12 +132,12 @@ export declare function bigStatusLine(input: StatusInput, width?: number): Line 
  * "not checked yet". The terminal command `opencode-quota show` prints these.
  */
 export declare function plainLines(params: {
-  groups: Group[];
-  words: Words;
-  nowMs: number;
-  sessionTokens?: SessionTokens;
-  /** "runs out in 2h" after each row that runs out before its reset. */
-  runsOut?: boolean;
+    groups: Group[];
+    words: Words;
+    nowMs: number;
+    sessionTokens?: SessionTokens;
+    /** "runs out in 2h" after each row that runs out before its reset. */
+    runsOut?: boolean;
 }): string[];
 /**
  * How a toast lays out its rows: one line per row under its provider's name ("grouped"), or
@@ -156,19 +145,19 @@ export declare function plainLines(params: {
  */
 export type ToastLayout = SurfaceSettings["toast"]["layout"];
 export type ToastInput = {
-  groups: Group[];
-  words: Words;
-  nowMs: number;
-  /** The bar shape and the even-use mark; a toast's bars take the room it has. */
-  layout: Layout;
-  /** The colors of its roles and levels, for a window that draws the rows itself. */
-  colors: SurfaceSettings["colors"];
-  toastLayout: ToastLayout;
-  /** Columns of text inside the toast (`toastRoom`); no line is wider. */
-  room: number;
-  /** A "runs out in 2h" line under each row that runs out before its reset. */
-  runsOut?: boolean;
-  sessionTokens?: SessionTokens;
+    groups: Group[];
+    words: Words;
+    nowMs: number;
+    /** The bar shape and the even-use mark; a toast's bars take the room it has. */
+    layout: Layout;
+    /** The colors of its roles and levels, for a window that draws the rows itself. */
+    colors: SurfaceSettings["colors"];
+    toastLayout: ToastLayout;
+    /** Columns of text inside the toast (`toastRoom`); no line is wider. */
+    room: number;
+    /** A "runs out in 2h" line under each row that runs out before its reset. */
+    runsOut?: boolean;
+    sessionTokens?: SessionTokens;
 };
 /** The segments without the spaces at the end of their line. */
 export declare function trimEnd(segments: Segment[]): Segment[];
@@ -182,33 +171,21 @@ export declare function toastLines(input: ToastInput): Line[];
 export declare function toastSentences(input: ToastInput): string[];
 /** Where a surface draws: the time, and its columns (a toast's inside the toast, `toastRoom`). */
 export type SurfaceView = {
-  nowMs: number;
-  width: number;
+    nowMs: number;
+    width: number;
 };
 /**
  * §4.1 and §4.2: the Quota panel in the session sidebar, expanded (`open`) or collapsed: its
  * title, then its lines. A collapsed panel that is off keeps its title; before the first
  * snapshot there are no lines.
  */
-export declare function sidebarPanel(
-  snapshot: QuotaSnapshot | undefined,
-  settings: SurfaceSettings,
-  view: SurfaceView & {
+export declare function sidebarPanel(snapshot: QuotaSnapshot | undefined, settings: SurfaceSettings, view: SurfaceView & {
     open: boolean;
-  },
-): {
-  title: string;
-  lines: Line[];
+}): {
+    title: string;
+    lines: Line[];
 };
 /** §4.3: what the status line lays out (`statusLayout`, `bigStatusLine`). */
-export declare function statusLineInput(
-  snapshot: QuotaSnapshot,
-  settings: SurfaceSettings,
-  nowMs: number,
-): StatusInput;
+export declare function statusLineInput(snapshot: QuotaSnapshot, settings: SurfaceSettings, nowMs: number): StatusInput;
 /** §4.4: what a quota toast lays out (`toastLines`): its rows, then the tokens when it shows them. */
-export declare function toastInput(
-  snapshot: QuotaSnapshot,
-  settings: SurfaceSettings,
-  view: SurfaceView,
-): ToastInput;
+export declare function toastInput(snapshot: QuotaSnapshot, settings: SurfaceSettings, view: SurfaceView): ToastInput;

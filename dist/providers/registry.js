@@ -2,7 +2,7 @@
  * Each provider in `provider-registration.ts` order (the display order), bound to its id.
  * A provider's facts live there; its fetch and cache policy in `src/providers/<vendor>.ts`.
  */
-import { QUOTA_PROVIDER_REGISTRATION_SOURCE } from "../lib/provider-registration.js";
+import { QUOTA_PROVIDER_REGISTRATION_SOURCE, } from "../lib/provider-registration.js";
 import { alibabaCodingPlanProvider, alibabaTokenPlanProvider } from "./alibaba.js";
 import { anthropicApiProvider } from "./anthropic-api.js";
 import { anthropicProvider } from "./anthropic.js";
@@ -15,10 +15,7 @@ import { googleAgyProvider } from "./google-agy.js";
 import { googleGeminiCliProvider } from "./google-gemini-cli.js";
 import { kimiCodePlanCnProvider, kimiCodePlanGlobalProvider } from "./kimi-code.js";
 import { xiaomiProvider } from "./mimo.js";
-import {
-  minimaxChinaCodingPlanProvider,
-  minimaxCodingPlanProvider,
-} from "./minimax-coding-plan.js";
+import { minimaxChinaCodingPlanProvider, minimaxCodingPlanProvider, } from "./minimax-coding-plan.js";
 import { ollamaCloudProvider } from "./ollama-cloud.js";
 import { openaiProvider } from "./openai.js";
 import { opencodeGoProvider } from "./opencode-go.js";
@@ -27,40 +24,38 @@ import { openRouterProvider } from "./openrouter.js";
 import { quotaProvidersProvider } from "./quota-providers.js";
 import { xaiProvider } from "./xai.js";
 const PROVIDERS_BY_ID = {
-  anthropic: anthropicProvider,
-  "anthropic-api": anthropicApiProvider,
-  copilot: copilotProvider,
-  openai: openaiProvider,
-  openrouter: openRouterProvider,
-  cursor: cursorProvider,
-  commandcode: commandCodeProvider,
-  "alibaba-coding-plan": alibabaCodingPlanProvider,
-  "alibaba-token-plan": alibabaTokenPlanProvider,
-  "google-gemini-cli": googleGeminiCliProvider,
-  "google-agy": googleAgyProvider,
-  zai: zaiProvider,
-  zhipu: zhipuProvider,
-  "minimax-coding-plan": minimaxCodingPlanProvider,
-  "minimax-china-coding-plan": minimaxChinaCodingPlanProvider,
-  "kimi-code-plan-global": kimiCodePlanGlobalProvider,
-  "kimi-code-plan-cn": kimiCodePlanCnProvider,
-  deepseek: deepseekProvider,
-  xai: xaiProvider,
-  xiaomi: xiaomiProvider,
-  "opencode-go": opencodeGoProvider,
-  opencode: opencodeZenProvider,
-  "ollama-cloud": ollamaCloudProvider,
-  "quota-providers": quotaProvidersProvider,
+    anthropic: anthropicProvider,
+    "anthropic-api": anthropicApiProvider,
+    copilot: copilotProvider,
+    openai: openaiProvider,
+    openrouter: openRouterProvider,
+    cursor: cursorProvider,
+    commandcode: commandCodeProvider,
+    "alibaba-coding-plan": alibabaCodingPlanProvider,
+    "alibaba-token-plan": alibabaTokenPlanProvider,
+    "google-gemini-cli": googleGeminiCliProvider,
+    "google-agy": googleAgyProvider,
+    zai: zaiProvider,
+    zhipu: zhipuProvider,
+    "minimax-coding-plan": minimaxCodingPlanProvider,
+    "minimax-china-coding-plan": minimaxChinaCodingPlanProvider,
+    "kimi-code-plan-global": kimiCodePlanGlobalProvider,
+    "kimi-code-plan-cn": kimiCodePlanCnProvider,
+    deepseek: deepseekProvider,
+    xai: xaiProvider,
+    xiaomi: xiaomiProvider,
+    "opencode-go": opencodeGoProvider,
+    opencode: opencodeZenProvider,
+    "ollama-cloud": ollamaCloudProvider,
+    "quota-providers": quotaProvidersProvider,
 };
 export function getProviders() {
-  return QUOTA_PROVIDER_REGISTRATION_SOURCE.map(({ id }) => {
-    const provider = PROVIDERS_BY_ID[id];
-    if (provider.id !== id) {
-      throw new Error(
-        `Quota provider registration mismatch: expected ${id}, received ${provider.id}`,
-      );
-    }
-    return provider;
-  });
+    return QUOTA_PROVIDER_REGISTRATION_SOURCE.map(({ id }) => {
+        const provider = PROVIDERS_BY_ID[id];
+        if (provider.id !== id) {
+            throw new Error(`Quota provider registration mismatch: expected ${id}, received ${provider.id}`);
+        }
+        return provider;
+    });
 }
 //# sourceMappingURL=registry.js.map

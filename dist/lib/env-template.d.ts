@@ -22,7 +22,4 @@
  * resolveEnvTemplate("{env:MISSING_VAR}")    // => null
  * resolveEnvTemplate("literal-value")        // => "literal-value"
  */
-export declare function resolveEnvTemplate(
-  value: string,
-  allowedEnvVars?: readonly string[],
-): string | null;
+export declare function resolveEnvTemplate(value: string, allowedEnvVars?: readonly string[]): string | null;

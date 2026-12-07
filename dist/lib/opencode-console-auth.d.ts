@@ -17,62 +17,48 @@
  */
 import { type ResolvedAuthIdentity } from "./resolved-auth-identity.js";
 export interface OpenCodeConsoleCredential {
-  accessToken: string;
-  refreshToken?: string;
-  expiresAt?: number;
-  accountId?: string;
-  orgId?: string;
-  orgName?: string;
-  email?: string;
-  server?: string;
+    accessToken: string;
+    refreshToken?: string;
+    expiresAt?: number;
+    accountId?: string;
+    orgId?: string;
+    orgName?: string;
+    email?: string;
+    server?: string;
 }
-export type OpenCodeConsoleAuthState =
-  | {
-      state: "none";
-      reason?: "not_oauth";
-    }
-  | {
-      state: "configured";
-      credential: OpenCodeConsoleCredential;
-    }
-  | {
-      state: "expired";
-      credential: OpenCodeConsoleCredential;
-    }
-  | {
-      state: "invalid";
-      error: string;
-    };
+export type OpenCodeConsoleAuthState = {
+    state: "none";
+    reason?: "not_oauth";
+} | {
+    state: "configured";
+    credential: OpenCodeConsoleCredential;
+} | {
+    state: "expired";
+    credential: OpenCodeConsoleCredential;
+} | {
+    state: "invalid";
+    error: string;
+};
 export declare function resolveOpenCodeConsoleAuth(params?: {
-  nowMs?: number;
+    nowMs?: number;
 }): Promise<OpenCodeConsoleAuthState>;
 /**
  * Why an expired or failed Console login can't be used (`detail`), and the error both Zen and Go
  * show for it, which reads as "Sign in again".
  */
-export declare function consoleSignInFailure(
-  auth: Extract<
-    OpenCodeConsoleAuthState,
-    {
-      state: "expired" | "invalid";
-    }
-  >,
-): {
-  detail: string;
-  message: string;
+export declare function consoleSignInFailure(auth: Extract<OpenCodeConsoleAuthState, {
+    state: "expired" | "invalid";
+}>): {
+    detail: string;
+    message: string;
 };
 /**
  * Who the Console login is, for `providerId`'s cache: org + account (member budgets are per
  * account), else the account, else the token. The Console URL qualifies it because org ids can
  * collide across self-hosted Console URLs.
  */
-export declare function consoleLoginIdentity(
-  providerId: string,
-  credential: OpenCodeConsoleCredential,
-): Promise<ResolvedAuthIdentity | null>;
+export declare function consoleLoginIdentity(providerId: string, credential: OpenCodeConsoleCredential): Promise<ResolvedAuthIdentity | null>;
 /** The Console server the login belongs to. */
 export declare function consoleBaseUrl(credential: OpenCodeConsoleCredential): string;
 /** Console API request headers; `x-org-id` only when the login has an org. */
-export declare function consoleHeaders(
-  credential: OpenCodeConsoleCredential,
-): Record<string, string>;
+export declare function consoleHeaders(credential: OpenCodeConsoleCredential): Record<string, string>;

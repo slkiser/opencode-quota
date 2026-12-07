@@ -4,13 +4,7 @@
  */
 import type { QuotaSnapshot } from "../core/types.js";
 import { type ServerSettingsRpc, type SettingsDraft } from "./settings-draft.js";
-export {
-  isTicked,
-  PROVIDERS_KEY,
-  type ServerSettingsRpc,
-  settingsPatch,
-  withTick,
-} from "./settings-draft.js";
+export { isTicked, PROVIDERS_KEY, type ServerSettingsRpc, settingsPatch, withTick, } from "./settings-draft.js";
 export declare function foundProviderIds(snapshot: QuotaSnapshot | undefined): string[];
 export type ServerSettings = SettingsDraft;
 /** The saved server settings, and this window's changes and custom provider switches on top. */

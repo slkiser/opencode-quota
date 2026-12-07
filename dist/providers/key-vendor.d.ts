@@ -13,12 +13,12 @@ import { type AccountResult, type LoginFetch } from "./contract.js";
  */
 export type KeyVendorAvailability = "key" | "listed-or-key" | "listed-and-key";
 export declare function isKeyVendorAvailable(params: {
-  ctx: QuotaProviderContext;
-  providerId: CanonicalQuotaProviderId;
-  availability: KeyVendorAvailability;
-  readKeys: () => Promise<VendorKeys>;
-  /** Whether OpenCode lists the vendor; by default, its own provider id. */
-  isListed?: () => Promise<boolean>;
+    ctx: QuotaProviderContext;
+    providerId: CanonicalQuotaProviderId;
+    availability: KeyVendorAvailability;
+    readKeys: () => Promise<VendorKeys>;
+    /** Whether OpenCode lists the vendor; by default, its own provider id. */
+    isListed?: () => Promise<boolean>;
 }): Promise<boolean>;
 /**
  * Each stored key login as its own account (a broken login as its error; `brokenFirst` lists
@@ -26,11 +26,11 @@ export declare function isKeyVendorAvailable(params: {
  * attempted without either. The env or config key is the vendor's own to fetch.
  */
 export declare function fetchStoredKeys(params: {
-  providerName: string;
-  keys: VendorKeys;
-  brokenFirst: boolean;
-  fetchKey: (apiKey: string, row: CredentialRow) => Promise<LoginFetch>;
+    providerName: string;
+    keys: VendorKeys;
+    brokenFirst: boolean;
+    fetchKey: (apiKey: string, row: CredentialRow) => Promise<LoginFetch>;
 }): Promise<{
-  attempted: boolean;
-  accounts: AccountResult[];
+    attempted: boolean;
+    accounts: AccountResult[];
 }>;

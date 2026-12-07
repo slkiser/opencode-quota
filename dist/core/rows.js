@@ -12,17 +12,16 @@ import { validateRows } from "./validate.js";
 const DEBUG_VALUE_MAX_LENGTH = 300;
 /** "(Pro)" → "Pro", ": Standard [code]" → "Standard". */
 function unwrap(text) {
-  let result = text.trim().replace(/^:\s*/u, "");
-  const parens = /^\((.*)\)$/u.exec(result);
-  if (parens) result = parens[1] ?? "";
-  const withoutCode = result.replace(/\s*\[[^\]]*\]$/u, "").trim();
-  return withoutCode || result.trim();
+    let result = text.trim().replace(/^:\s*/u, "");
+    const parens = /^\((.*)\)$/u.exec(result);
+    if (parens)
+        result = parens[1] ?? "";
+    const withoutCode = result.replace(/\s*\[[^\]]*\]$/u, "").trim();
+    return withoutCode || result.trim();
 }
 function stripBrand(providerId, text) {
-  const brand = getQuotaProviderGroupBrands(providerId).find(
-    (name) => text === name || text.startsWith(`${name} `) || text.startsWith(`${name}:`),
-  );
-  return brand ? text.slice(brand.length) : text;
+    const brand = getQuotaProviderGroupBrands(providerId).find((name) => text === name || text.startsWith(`${name} `) || text.startsWith(`${name}:`));
+    return brand ? text.slice(brand.length) : text;
 }
 /**
  * The account or plan in a legacy group: "OpenAI (Pro)" → "Pro", "[Claude Work] (active)" →
@@ -30,30 +29,32 @@ function stripBrand(providerId, text) {
  * when the user switches logins, and the account must stay the same.
  */
 export function accountFromGroup(providerId, group) {
-  if (!group) return undefined;
-  const text = group.replace(/\s*\(active\)/gu, "").trim();
-  if (providerId === QUOTA_PROVIDERS_AGGREGATE_ID) return text || undefined;
-  const bracket = /^\[([^\]]*)\]\s*(.*)$/u.exec(text);
-  const alias = unwrap(stripBrand(providerId, bracket ? (bracket[1] ?? "") : text));
-  const category = bracket ? (bracket[2] ?? "").trim() : "";
-  const account = alias && category ? `${alias} ${category}` : alias || unwrap(category);
-  return account || undefined;
+    if (!group)
+        return undefined;
+    const text = group.replace(/\s*\(active\)/gu, "").trim();
+    if (providerId === QUOTA_PROVIDERS_AGGREGATE_ID)
+        return text || undefined;
+    const bracket = /^\[([^\]]*)\]\s*(.*)$/u.exec(text);
+    const alias = unwrap(stripBrand(providerId, bracket ? (bracket[1] ?? "") : text));
+    const category = bracket ? (bracket[2] ?? "").trim() : "";
+    const account = alias && category ? `${alias} ${category}` : alias || unwrap(category);
+    return account || undefined;
 }
 /**
  * Drops a row repeated for one login (same id and account). Logins that share an account text
  * keep it here; the store tells them apart, as it also sees logins that failed this time.
  */
 function dropRepeatedRows(candidates, debug) {
-  const seen = new Set();
-  return candidates.filter(({ row, login }) => {
-    const slot = `${String(row.id)}\u001f${String(row.account ?? "")}\u001f${login}`;
-    if (!seen.has(slot)) {
-      seen.add(slot);
-      return true;
-    }
-    debug.push({ key: "dropped_row", value: `${String(row.id)}: repeated row` });
-    return false;
-  });
+    const seen = new Set();
+    return candidates.filter(({ row, login }) => {
+        const slot = `${String(row.id)}\u001f${String(row.account ?? "")}\u001f${login}`;
+        if (!seen.has(slot)) {
+            seen.add(slot);
+            return true;
+        }
+        debug.push({ key: "dropped_row", value: `${String(row.id)}: repeated row` });
+        return false;
+    });
 }
 /**
  * Debug details are kept for /quota_status, as a public issue may show them (see
@@ -61,10 +62,10 @@ function dropRepeatedRows(candidates, debug) {
  * A key is a name the adapter or this file chose, so it is only cleaned and shortened.
  */
 function detail(key, value) {
-  return {
-    key: sanitizeSingleLineDisplaySnippet(key, 64),
-    value: publicDebugValue(key, value, DEBUG_VALUE_MAX_LENGTH),
-  };
+    return {
+        key: sanitizeSingleLineDisplaySnippet(key, 64),
+        value: publicDebugValue(key, value, DEBUG_VALUE_MAX_LENGTH),
+    };
 }
 /**
  * A provider result as v6 rows, the error to show and the debug details. Each row is checked on
@@ -72,48 +73,48 @@ function detail(key, value) {
  * provider source keys them before the store gets them.
  */
 export function rowsFromProviderResult(providerId, result, nowMs = Date.now()) {
-  const debug = result.debug.map((item) => detail(item.key, item.value));
-  const candidates = result.accounts.flatMap((account) => {
-    const accountText = accountFromGroup(providerId, account.name);
-    return account.rows.map(({ key, ...fields }) => ({
-      row: {
-        ...fields,
-        id: `${providerId}.${key}`,
-        providerId,
-        ...(accountText ? { account: accountText } : {}),
-      },
-      login: account.login ?? "",
-    }));
-  });
-  const rows = [];
-  const rowLogins = [];
-  for (const { row, login } of dropRepeatedRows(candidates, debug)) {
-    const checked = validateRows(providerId, [row]);
-    debug.push(...checked.dropped);
-    for (const clean of checked.rows) {
-      rows.push(clean);
-      rowLogins.push(login);
+    const debug = result.debug.map((item) => detail(item.key, item.value));
+    const candidates = result.accounts.flatMap((account) => {
+        const accountText = accountFromGroup(providerId, account.name);
+        return account.rows.map(({ key, ...fields }) => ({
+            row: {
+                ...fields,
+                id: `${providerId}.${key}`,
+                providerId,
+                ...(accountText ? { account: accountText } : {}),
+            },
+            login: account.login ?? "",
+        }));
+    });
+    const rows = [];
+    const rowLogins = [];
+    for (const { row, login } of dropRepeatedRows(candidates, debug)) {
+        const checked = validateRows(providerId, [row]);
+        debug.push(...checked.dropped);
+        for (const clean of checked.rows) {
+            rows.push(clean);
+            rowLogins.push(login);
+        }
     }
-  }
-  const logins = rowLogins.some(Boolean) ? { rowLogins } : {};
-  const errors = result.accounts.flatMap((account) =>
-    account.errors.map((error) => ({
-      account: account.name,
-      message: error.message,
-      // Read from the message alone, so a number or word in the account name is never its kind.
-      error: providerError(error.message, error.facts, nowMs),
-    })),
-  );
-  for (const error of errors) {
-    debug.push(detail("error", `${error.account}: ${error.message}`));
-    debug.push(detail("error_kind", errorKind(error.error)));
-  }
-  const [firstError] = errors;
-  if (firstError) return { rows, ...logins, error: firstError.error, debug };
-  if (!result.attempted && rows.length === 0) {
-    return { rows: [], error: { code: "not_configured" }, debug };
-  }
-  if (result.empty && rows.length === 0) return { rows: [], empty: true, debug };
-  return { rows, ...logins, debug };
+    const logins = rowLogins.some(Boolean) ? { rowLogins } : {};
+    const errors = result.accounts.flatMap((account) => account.errors.map((error) => ({
+        account: account.name,
+        message: error.message,
+        // Read from the message alone, so a number or word in the account name is never its kind.
+        error: providerError(error.message, error.facts, nowMs),
+    })));
+    for (const error of errors) {
+        debug.push(detail("error", `${error.account}: ${error.message}`));
+        debug.push(detail("error_kind", errorKind(error.error)));
+    }
+    const [firstError] = errors;
+    if (firstError)
+        return { rows, ...logins, error: firstError.error, debug };
+    if (!result.attempted && rows.length === 0) {
+        return { rows: [], error: { code: "not_configured" }, debug };
+    }
+    if (result.empty && rows.length === 0)
+        return { rows: [], empty: true, debug };
+    return { rows, ...logins, debug };
 }
 //# sourceMappingURL=rows.js.map

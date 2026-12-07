@@ -1,7 +1,7 @@
 export interface SqliteConn {
-  all<T = unknown>(sql: string, params?: unknown[]): T[];
-  get<T = unknown>(sql: string, params?: unknown[]): T | null;
-  close(): void;
+    all<T = unknown>(sql: string, params?: unknown[]): T[];
+    get<T = unknown>(sql: string, params?: unknown[]): T | null;
+    close(): void;
 }
 /**
  * Open OpenCode's SQLite database read-only.

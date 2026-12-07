@@ -4,9 +4,9 @@
  */
 import { type ProviderSourceHost } from "../core/provider-source.js";
 export type CliReport = {
-  exitCode: number;
-  stdout: string;
-  stderr: string;
+    exitCode: number;
+    stdout: string;
+    stderr: string;
 };
 /**
  * `show`: live quota rows as text: per provider, a line per row with its reset, then a line for
@@ -19,15 +19,15 @@ export declare function buildCliShowText(host: ProviderSourceHost): Promise<CliR
  * data is incomplete or has no percentage to compare.
  */
 export declare function buildCliShowJson(params: {
-  host: ProviderSourceHost;
-  threshold?: number;
+    host: ProviderSourceHost;
+    threshold?: number;
 }): Promise<CliReport>;
 /**
  * `status`: the Quota Status report as text, or its payload as JSON. With JSON, exit 2 when
  * no provider produced comparable data.
  */
 export declare function buildCliStatus(params: {
-  host: ProviderSourceHost;
-  providerId?: string;
-  json: boolean;
+    host: ProviderSourceHost;
+    providerId?: string;
+    json: boolean;
 }): Promise<CliReport>;

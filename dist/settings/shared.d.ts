@@ -4,16 +4,7 @@
  * re-exports each of them.
  */
 /** The names a color setting takes besides "#rrggbb": theme colors, and the row's bar color. */
-export declare const THEME_COLOR_NAMES: readonly [
-  "text",
-  "muted",
-  "accent",
-  "green",
-  "yellow",
-  "red",
-  "blue",
-  "bar",
-];
+export declare const THEME_COLOR_NAMES: readonly ["text", "muted", "accent", "green", "yellow", "red", "blue", "bar"];
 /** The setting kinds that hold an object by id, which a patch merges entry by entry. */
 export declare const RECORD_KINDS: readonly string[];
 /**

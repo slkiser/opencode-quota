@@ -34,27 +34,15 @@ const MAX_DEPTH = 1000;
  * lines. A span reads bold from its style's `bold` key; it ignores an `attributes` key there.
  */
 export function coloredMessage(lines, theme, display) {
-  return lines.flatMap((line, index) => [
-    ...(index > 0 ? ["\n"] : []),
-    ...line.segments.map((segment) =>
-      (() => {
-        var _el$ = _$createElement("span");
-        _$insert(_el$, () => segment.text);
-        _$effect((_$p) =>
-          _$setProp(
-            _el$,
-            "style",
-            {
-              fg: segmentColor(theme, display, segment),
-              bold: segment.bold === true,
-            },
-            _$p,
-          ),
-        );
-        return _el$;
-      })(),
-    ),
-  ]);
+  return lines.flatMap((line, index) => [...(index > 0 ? ["\n"] : []), ...line.segments.map(segment => (() => {
+    var _el$ = _$createElement("span");
+    _$insert(_el$, () => segment.text);
+    _$effect(_$p => _$setProp(_el$, "style", {
+      fg: segmentColor(theme, display, segment),
+      bold: segment.bold === true
+    }, _$p));
+    return _el$;
+  })())]);
 }
 
 /**
@@ -64,18 +52,13 @@ export function coloredMessage(lines, theme, display) {
  */
 function spansOf(owner, lines, host) {
   let failed = false;
-  const spans = runWithOwner(owner, () =>
-    createRoot((dispose) => {
-      const made = catchError(
-        () => coloredMessage(lines, host.theme(), host.display()),
-        () => {
-          failed = true;
-        },
-      );
-      dispose();
-      return made;
-    }),
-  );
+  const spans = runWithOwner(owner, () => createRoot(dispose => {
+    const made = catchError(() => coloredMessage(lines, host.theme(), host.display()), () => {
+      failed = true;
+    });
+    dispose();
+    return made;
+  }));
   return failed ? undefined : spans;
 }
 
@@ -87,7 +70,7 @@ function spansOf(owner, lines, host) {
  */
 function spansOnScreen(spans, root) {
   try {
-    let node = spans.find((child) => child !== null && typeof child === "object");
+    let node = spans.find(child => child !== null && typeof child === "object");
     for (let depth = 0; node != null && depth < MAX_DEPTH; depth += 1) {
       if (node === root) return true;
       if (node.isDestroyed === true) return false;
@@ -114,10 +97,10 @@ export function createToastShow(host) {
           // The API types the message as a string; OpenCode's toast draws the spans as they are.
           host.show({
             ...toast,
-            message: spans,
+            message: spans
           });
           return {
-            onScreen: () => spansOnScreen(spans, host.root()),
+            onScreen: () => spansOnScreen(spans, host.root())
           };
         }
       } catch {

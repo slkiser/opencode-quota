@@ -30,11 +30,7 @@ export declare function shownPercent(words: Words, percentRemaining: number): nu
  */
 export declare function shownEvenLeft(words: Words, evenLeft: number): number;
 /** "58% left", "42% used", or "58%" without the word. */
-export declare function percentText(
-  words: Words,
-  percentRemaining: number,
-  withWord: boolean,
-): string;
+export declare function percentText(words: Words, percentRemaining: number, withWord: boolean): string;
 /** The reset styles that are a time alone: every one but "percent", which adds the window's time share. */
 export type DurationStyle = Exclude<Words["reset"], "percent">;
 /**
@@ -50,19 +46,12 @@ export declare function formatDuration(ms: number, style: DurationStyle, decimal
  * "checked 4 min ago", "checked 2 h ago", "checked 3 d ago", rounded down. Undefined before
  * the provider's first good check.
  */
-export declare function checkedAgoText(
-  okAtMs: number | undefined,
-  nowMs: number,
-): string | undefined;
+export declare function checkedAgoText(okAtMs: number | undefined, nowMs: number): string | undefined;
 /** A time in its largest unit ("28d", "2h", "40m"); "now" for the past. The "percent" reset style uses it. */
 export declare function largestUnit(ms: number): string;
 export type BarShape = Settings["layout"]["bar"];
 /** A bar in two parts (filled, empty), so each can have its own color; `percentRemaining` is the share the bar shows. */
-export declare function barParts(
-  shape: BarShape,
-  percentRemaining: number,
-  width: number,
-): [string, string];
+export declare function barParts(shape: BarShape, percentRemaining: number, width: number): [string, string];
 /**
  * The cell of a bar `width` cells wide where even use would be (the ┃ even-use mark): `evenLeft` is the
  * percent even use leaves now (`core/pace.ts`).
@@ -70,8 +59,8 @@ export declare function barParts(
 export declare function evenUseCell(evenLeft: number, width: number): number;
 export type Level = "good" | "warning" | "low";
 export type Thresholds = {
-  warningBelow: number;
-  lowBelow: number;
+    warningBelow: number;
+    lowBelow: number;
 };
 /** Plenty left, getting low, or almost out; "almost out" wins where both would. */
 export declare function levelOf(percentRemaining: number, thresholds: Thresholds): Level;
@@ -87,13 +76,9 @@ export declare function paceLevel(pace: Pace, percentRemaining: number): Level |
  * The level a row's bar shows: with `levelBy` "pace", its level by pace when it has one; else
  * the level of its percent left.
  */
-export declare function barLevel(
-  colors: Thresholds & {
+export declare function barLevel(colors: Thresholds & {
     levelBy: Settings["colors"]["levelBy"];
-  },
-  percentRemaining: number,
-  paceLevel?: Level,
-): Level;
+}, percentRemaining: number, paceLevel?: Level): Level;
 /**
  * "$12.40", "12.40 EUR", "1 request", "1,200 requests", "30 nano". A count unit is one word
  * ("request"); it is plural for every number but 1, and the plain "unit" is not shown.
@@ -106,20 +91,20 @@ export declare function sessionTokensText(tokens: SessionTokens): string;
 export declare const LOW_CACHE_MARK = "\u26A0";
 /** A model's input tokens by kind: new input, cache reads and cache writes. */
 export type InputTokens = {
-  input: number;
-  cacheRead: number;
-  cacheWrite: number;
+    input: number;
+    cacheRead: number;
+    cacheWrite: number;
 };
 /** The share of a model's input tokens read from the cache. */
 export type CacheHit = {
-  /** Cache reads ÷ all input tokens. */
-  share: number;
-  /** Whole percents, rounded down so a low cache hit never reads "50%": "35%". */
-  text: string;
-  /** At least 200K input tokens: enough to tell a good cache hit from a low one. */
-  judged: boolean;
-  /** Judged, and less than half of the input tokens read from the cache. */
-  low: boolean;
+    /** Cache reads ÷ all input tokens. */
+    share: number;
+    /** Whole percents, rounded down so a low cache hit never reads "50%": "35%". */
+    text: string;
+    /** At least 200K input tokens: enough to tell a good cache hit from a low one. */
+    judged: boolean;
+    /** Judged, and less than half of the input tokens read from the cache. */
+    low: boolean;
 };
 /**
  * The cache hit of `tokens`; undefined without input tokens, or without cache reads and cache

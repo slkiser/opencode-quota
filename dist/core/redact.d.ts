@@ -5,14 +5,9 @@ export declare const REDACTED = "[redacted]";
  * of them. Any other character ends a run, so model names such as
  * "Qwen3-Coder-480B-A35B-Instruct-2507", UUIDs and version strings pass.
  */
-export declare function looksSecret(
-  text: string,
-  {
-    isName,
-  }: {
+export declare function looksSecret(text: string, { isName }: {
     isName: boolean;
-  },
-): boolean;
+}): boolean;
 /**
  * Replaces, in one text, each of `secrets` and each key shape the agent tools know. A secret under
  * LONG_SECRET_LENGTH counts only as a whole token (letters, digits, `_` and `-`).
@@ -32,9 +27,4 @@ export declare function safeErrorText(error: unknown): string;
  */
 export declare function publicDetail(text: string, maxLength: number, homeDir?: string): string;
 /** A detail's value as `publicDetail` shows it; all hidden when its key holds a secret or an id. */
-export declare function publicDebugValue(
-  key: string,
-  value: string,
-  maxLength: number,
-  homeDir?: string,
-): string;
+export declare function publicDebugValue(key: string, value: string, maxLength: number, homeDir?: string): string;

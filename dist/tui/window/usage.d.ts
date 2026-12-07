@@ -24,16 +24,16 @@ import { type UsageRange } from "../../core/usage-ranges.js";
 import type { KeyHint, WindowHost, WindowTheme } from "./shell.js";
 /** OpenCode's theme also has categorical hue scales, for things told apart by color. */
 type UsageTheme = WindowTheme & {
-  categorical?: ReadonlyArray<Record<number, RGBA>>;
+    categorical?: ReadonlyArray<Record<number, RGBA>>;
 };
 /** What the window keeps left of the content: the range list, the line after it and a gap. */
 export declare const USAGE_RAIL_WIDTH: number;
 /** A tab of the window's tab bar: bold and underlined when it is the current one. */
 export declare function Choice(props: {
-  label: string;
-  active: boolean;
-  theme: UsageTheme;
-  run: () => void;
+    label: string;
+    active: boolean;
+    theme: UsageTheme;
+    run: () => void;
 }): JSX.Element;
 /**
  * An option inside the Usage tab (cost or tokens, model or day): the current one bold on
@@ -41,34 +41,34 @@ export declare function Choice(props: {
  * the highlighted line (`lit`) the other options take its text color.
  */
 export declare function Option(props: {
-  label: string;
-  active: boolean;
-  lit?: boolean;
-  theme: UsageTheme;
-  run: () => void;
+    label: string;
+    active: boolean;
+    lit?: boolean;
+    theme: UsageTheme;
+    run: () => void;
 }): JSX.Element;
 /** A range to show, with its dates for "between". */
 export type UsageChoice = {
-  range: UsageRange;
-  from?: string;
-  to?: string;
+    range: UsageRange;
+    from?: string;
+    to?: string;
 };
 export type UsageTab = {
-  /** Puts the tab on a range; the next `show` asks for it. */
-  choose(choice: UsageChoice): void;
-  /** True while one of the Between dates has the keyboard. */
-  typingDate(): boolean;
-  /** Gives the range list the keyboard and asks the server for the report again, for the window's session. */
-  show(sessionID: string): void;
-  /** The tab's keys for the window's bottom line; they follow where the keyboard is. */
-  hints(): KeyHint[];
-  /** The range list, left of the window's scrolling content. */
-  Rail(): JSX.Element;
-  View(props: { width: number; keyTarget: () => Renderable | undefined }): JSX.Element;
+    /** Puts the tab on a range; the next `show` asks for it. */
+    choose(choice: UsageChoice): void;
+    /** True while one of the Between dates has the keyboard. */
+    typingDate(): boolean;
+    /** Gives the range list the keyboard and asks the server for the report again, for the window's session. */
+    show(sessionID: string): void;
+    /** The tab's keys for the window's bottom line; they follow where the keyboard is. */
+    hints(): KeyHint[];
+    /** The range list, left of the window's scrolling content. */
+    Rail(): JSX.Element;
+    View(props: {
+        width: number;
+        keyTarget: () => Renderable | undefined;
+    }): JSX.Element;
 };
 /** `scroll`: the window's scrollbox, which keeps the current model row in view. */
-export declare function createUsageTab(
-  api: WindowHost,
-  scroll: () => ScrollBoxRenderable | undefined,
-): UsageTab;
+export declare function createUsageTab(api: WindowHost, scroll: () => ScrollBoxRenderable | undefined): UsageTab;
 export {};
