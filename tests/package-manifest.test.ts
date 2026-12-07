@@ -151,7 +151,8 @@ describe("package manifest compatibility", () => {
       ["devDependencies", "lefthook", undefined],
       ["devDependencies", "husky", undefined],
       ["devDependencies", "lint-staged", undefined],
-      ["scripts", "prepare", "vp config --no-agent --hooks-dir .github/hooks"],
+      // No prepare script: dist is committed, so Git-installed forks need no build hook.
+      ["scripts", "prepare", undefined],
       // The OpenTelemetry API ships; the metrics SDK stays host-owned. The API stays
       // on 1.9.x so it uses a host provider registered by API 1.9 or newer.
       ["optionalDependencies", null, undefined],
