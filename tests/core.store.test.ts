@@ -306,6 +306,24 @@ describe("quota store", () => {
     expect(remote.fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a provider's own interval after turns and limit-error retries", async () => {
+    const anthropic = fakeProvider("anthropic");
+    anthropic.provider.minIntervalMs = 5 * MINUTE;
+    const store = makeStore([anthropic.provider], 5 * MINUTE);
+    await store.refresh({ reason: "poll" });
+
+    clock += 31 * SECOND;
+    await store.refresh({ reason: "turn" });
+    await store.refresh({ reason: "retry" });
+    clock += 4 * MINUTE;
+    await store.refresh({ reason: "turn" });
+    expect(anthropic.fetch).toHaveBeenCalledTimes(1);
+
+    clock += MINUTE;
+    await store.refresh({ reason: "turn" });
+    expect(anthropic.fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("refreshes only the providers asked for", async () => {
     const copilot = fakeProvider("copilot");
     const openai = fakeProvider("openai");

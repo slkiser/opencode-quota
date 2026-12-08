@@ -92,6 +92,13 @@ export interface QuotaProvider {
    */
   cachePolicy: QuotaProviderCachePolicy;
 
+  /**
+   * The shortest time between two checks of one login, also after a model turn or a limit
+   * error, for an endpoint that answers only a few requests an hour. A longer
+   * `providers.checking.minIntervalMs` setting still applies.
+   */
+  minIntervalMs?: number;
+
   /** Optional provider match for onlyCurrentModel filtering */
   matchesCurrentModel?: (model: string, context?: QuotaProviderMatchContext) => boolean;
 }

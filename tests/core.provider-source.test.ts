@@ -106,6 +106,43 @@ describe("provider source logins", () => {
     expect(providerContext(host).config.automaticDiscovery).toBe(true);
   });
 
+  it("keeps a provider's own minimum interval, unless the setting is longer", async () => {
+    const tight = { ...fakeProvider("anthropic", async () => answer()), minIntervalMs: 300_000 };
+    const plain = fakeProvider("copilot", async () => answer());
+    registry.providers = [tight, plain];
+    const loaded = {
+      path: "settings.jsonc",
+      exists: true,
+      settings: defaultSettings(),
+      issues: [],
+      fromFile: [],
+      notRead: [],
+    };
+    const host = {
+      client: {} as never,
+      workspaceRoot: runtime.root,
+      locationDirectory: runtime.root,
+      settings: () => loaded,
+      providers: () => registry.providers,
+    };
+    const intervals = async () =>
+      (await loadProviderSource(host)).providers.map(({ id, minIntervalMs }) => [
+        id,
+        minIntervalMs,
+      ]);
+
+    loaded.settings.providers.checking.minIntervalMs = 60_000;
+    expect(await intervals()).toEqual([
+      ["anthropic", 300_000],
+      ["copilot", undefined],
+    ]);
+    loaded.settings.providers.checking.minIntervalMs = 600_000;
+    expect(await intervals()).toEqual([
+      ["anthropic", 600_000],
+      ["copilot", undefined],
+    ]);
+  });
+
   it.each([
     { runtimeId: "minimax", expected: [] },
     { runtimeId: "minimax-china-coding-plan", expected: ["minimax-china-coding-plan"] },

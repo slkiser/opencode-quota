@@ -377,6 +377,8 @@ claude auth status
 
 OpenCode Quota runs `claude` from OpenCode's `PATH`, or else the first working one of `~/.claude/local/claude`, `~/.local/bin/claude`, `/opt/homebrew/bin/claude`, and `/usr/local/bin/claude` (not on Windows). If Claude lives elsewhere, or on Windows when `claude` is not on OpenCode's `PATH`, set `providers.anthropic.binaryPath`. `/quota_status` shows the one it ran as `binary_path`.
 
+Anthropic's usage endpoint answers each Claude account only about 30 times an hour, counting every client of that account, and once over that it can answer "Rate limited" for hours. So each Claude login is checked at most every 5 minutes, also after a model turn or a limit error; a longer `providers.checking.minIntervalMs` still applies. A manual refresh checks at once.
+
 A plan without a weekly limit, such as Enterprise, shows the 5h row and no Weekly row.
 
 <a id="cursor"></a>

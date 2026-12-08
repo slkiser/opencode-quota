@@ -198,8 +198,16 @@ async function usesClaudeCodeCredentials(ctx: QuotaProviderContext): Promise<boo
   }
 }
 
+/**
+ * Anthropic's usage endpoint answers each Claude account about 30 times an hour, counting every
+ * client of that account (Claude Code's own `/usage` too), and once over it answers 429 for
+ * hours. Checking after every turn spends that in half an hour, so no check comes sooner.
+ */
+const ANTHROPIC_MIN_INTERVAL_MS = 5 * 60_000;
+
 export const anthropicProvider: QuotaProvider = {
   id: "anthropic",
+  minIntervalMs: ANTHROPIC_MIN_INTERVAL_MS,
   cachePolicy: {
     kind: "resolved-auth",
     resolveScope: async (ctx) =>
