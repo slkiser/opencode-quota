@@ -763,7 +763,7 @@ describe("view text", () => {
       ).toBe("███████░░░");
     });
 
-    it("draws the workdays mark in its own color, and the even-use mark over it on one cell", () => {
+    it("draws the workdays mark in its own color, and ║ in that color where both share a cell", () => {
       expect(
         barSegments("blocks", 70, 10, { evenLeft: 50, workdaysLeft: 20 }, DEFAULT_WORDS),
       ).toEqual([
@@ -776,7 +776,21 @@ describe("view text", () => {
       ]);
       expect(
         barSegments("blocks", 70, 10, { evenLeft: 50, workdaysLeft: 52 }, DEFAULT_WORDS),
-      ).toEqual(barSegments("blocks", 70, 10, { evenLeft: 50 }, DEFAULT_WORDS));
+      ).toEqual([
+        { text: "█████", role: "bar", percent: 70 },
+        { text: "║", role: "evenUseWorkdays", fill: { percent: 70 } },
+        { text: "█", role: "bar", percent: 70 },
+        { text: "░░░", role: "empty", percent: 70 },
+      ]);
+      // On an empty cell there is no fill behind it.
+      expect(
+        barSegments("blocks", 30, 10, { evenLeft: 50, workdaysLeft: 52 }, DEFAULT_WORDS),
+      ).toEqual([
+        { text: "███", role: "bar", percent: 30 },
+        { text: "░░", role: "empty", percent: 30 },
+        { text: "║", role: "evenUseWorkdays" },
+        { text: "░░░░", role: "empty", percent: 30 },
+      ]);
       expect(
         lineText({
           id: "bar",
