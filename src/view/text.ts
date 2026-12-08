@@ -91,8 +91,6 @@ function valueRowStart(indent: number, name: string, most: number, barColumn: nu
 
 /** Where even use would be, the ┃ mark in a bar. */
 const EVEN_USE_MARK = "┃";
-/** Where the even-use and workdays marks fall on one cell: two ┃ in one. */
-const BOTH_MARKS = "║";
 /** A bar's cells at the least for the even-use mark; a shorter bar has none. */
 const EVEN_USE_MIN_CELLS = 3;
 /** The shapes whose filled cell fills the whole cell, so a mark on one keeps its color behind it. */
@@ -104,10 +102,11 @@ const SOLID_FILL: ReadonlySet<BarShape> = new Set<BarShape>(["blocks", "shades"]
  * beside it. With `evenLeft`, the percent even use would leave now (`core/pace.ts`), the ┃ mark
  * takes the place of the cell where even use would be, in the row labels' color; with
  * `workdaysLeft`, a second ┃ where even use over the workdays would be, in its own color. When
- * both fall on one cell, it shows ║ in the workdays mark's color. A bar under 3 cells gets no
- * mark. A mark on a filled cell of a "blocks" or "shades" bar keeps the fill's color behind it,
- * so a fill of a cell or two still shows under the marks. Segments keep the percent left, so
- * their colors and levels never change with the words.
+ * both fall on one cell, they stand side by side, in the order of where they would be: the one
+ * further right moves a cell right, or at the bar's end the other a cell left. A bar under 3
+ * cells gets no mark. A mark on a filled cell of a "blocks" or "shades" bar keeps the fill's
+ * color behind it, so a fill of a cell or two still shows under the marks. Segments keep the
+ * percent left, so their colors and levels never change with the words.
  */
 export function barSegments(
   shape: BarShape,
@@ -123,16 +122,23 @@ export function barSegments(
   ];
   if (shape === "none" || width < EVEN_USE_MIN_CELLS) return bar;
   // The words turn the marks around too, but only once: rounding here would move them a cell.
-  const markAt = new Map<number, { text: string; role: ColorRole }>();
-  if (marks.evenLeft !== undefined) {
-    const cell = evenUseCell(shownEvenLeft(words, marks.evenLeft), width);
-    markAt.set(cell, { text: EVEN_USE_MARK, role: "label" });
+  const placed = (
+    [
+      [marks.evenLeft, "label"],
+      [marks.workdaysLeft, "evenUseWorkdays"],
+    ] as const
+  )
+    .flatMap(([left, role]) =>
+      left === undefined ? [] : [{ at: shownEvenLeft(words, left), role }],
+    )
+    .sort((a, b) => a.at - b.at)
+    .map(({ at, role }) => ({ cell: evenUseCell(at, width), role }));
+  const [first, second] = placed;
+  if (first && second && first.cell === second.cell) {
+    if (second.cell < width - 1) second.cell += 1;
+    else first.cell -= 1;
   }
-  if (marks.workdaysLeft !== undefined) {
-    const cell = evenUseCell(shownEvenLeft(words, marks.workdaysLeft), width);
-    const text = markAt.has(cell) ? BOTH_MARKS : EVEN_USE_MARK;
-    markAt.set(cell, { text, role: "evenUseWorkdays" });
-  }
+  const markAt = new Map<number, ColorRole>(placed.map(({ cell, role }) => [cell, role]));
   if (markAt.size === 0) return bar;
   const marked: Segment[] = [];
   let start = 0;
@@ -140,11 +146,11 @@ export function barSegments(
     const cells = [...segment.text];
     let from = 0;
     cells.forEach((_, at) => {
-      const mark = markAt.get(start + at);
-      if (mark === undefined) return;
+      const role = markAt.get(start + at);
+      if (role === undefined) return;
       marked.push({ ...segment, text: cells.slice(from, at).join("") });
       const fill = segment.role === "bar" && SOLID_FILL.has(shape) ? { fill: { percent } } : {};
-      marked.push({ ...mark, ...fill });
+      marked.push({ text: EVEN_USE_MARK, role, ...fill });
       from = at + 1;
     });
     marked.push({ ...segment, text: cells.slice(from).join("") });

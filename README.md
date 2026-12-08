@@ -93,7 +93,7 @@ For example `/quota_usage 30d` or `/quota_usage between 2026-09-01 2026-09-25`. 
 
 - Change settings in `/quota_settings` (TUI) or the Quota page in Desktop's settings. Both save to `opencode-quota/settings.jsonc` in OpenCode's config folder and keep your comments.
 - Custom providers, the Claude CLI path and the export path are set only in the file.
-- The `┃` in a bar marks even use until the reset. **Even-use mark** (`layout.evenUse`) turns it off. Weekly bars also get a second, accent-colored `┃` for even use over the workdays (Monday to Friday), drawn as an accent-colored `║` where both marks share a cell; **Workdays mark** (`layout.evenUseWorkdays`) turns it off.
+- The `┃` in a bar marks even use until the reset. **Even-use mark** (`layout.evenUse`) turns it off. Weekly bars also get a second, accent-colored `┃` for even use over the workdays (Monday to Friday), drawn next to the even-use mark where both would share a cell; **Workdays mark** (`layout.evenUseWorkdays`) turns it off.
 - [Settings and defaults](docs/readme/configuration.md)
 
 ## Providers

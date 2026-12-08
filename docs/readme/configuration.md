@@ -89,7 +89,7 @@ Roles are `good`, `warning`, `low`, `empty`, `evenUseWorkdays` (the workdays mar
 | `layout.bar` | `"blocks"` | `blocks`, `shades`, `line`, `squares`, `dots`, `none`. |
 | `layout.barWidth` | `"fill"` | `fill` takes the space the other columns leave, at most 20 cells on the sidebar and 10 on the collapsed panel; or a whole number 1–30. |
 | `layout.evenUse` | `true` | The `┃` mark where even use until the reset would be, in the bars of every place, the Limits tab included. It is not the bar's value. **Even-use mark** on Layout's All places page. |
-| `layout.evenUseWorkdays` | `true` | A second `┃` mark in weekly bars, in the `evenUseWorkdays` color, where even use would be if the week's quota were spread over the local workdays (Monday to Friday) only; it stands still over the weekend. Where it falls on the even-use mark's cell in the terminal, that cell shows `║` in the `evenUseWorkdays` color. **Workdays mark** on Layout's All places page. |
+| `layout.evenUseWorkdays` | `true` | A second `┃` mark in weekly bars, in the `evenUseWorkdays` color, where even use would be if the week's quota were spread over the local workdays (Monday to Friday) only; it stands still over the weekend. Where it falls on the even-use mark's cell in the terminal, the two marks stand side by side, in the order of where they would be. **Workdays mark** on Layout's All places page. |
 | `layout.indent` | `1` | Whole number 0–4. |
 | `layout.labelWidth` | `8` | Whole number 3–20: the most columns a row name takes. |
 | `layout.providerGap` | `1` | Whole number 0–2. |

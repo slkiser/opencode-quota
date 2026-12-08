@@ -763,7 +763,7 @@ describe("view text", () => {
       ).toBe("███████░░░");
     });
 
-    it("draws the workdays mark in its own color, and ║ in that color where both share a cell", () => {
+    it("draws the workdays mark in its own color, side by side with the even-use mark on one cell", () => {
       expect(
         barSegments("blocks", 70, 10, { evenLeft: 50, workdaysLeft: 20 }, DEFAULT_WORDS),
       ).toEqual([
@@ -778,18 +778,28 @@ describe("view text", () => {
         barSegments("blocks", 70, 10, { evenLeft: 50, workdaysLeft: 52 }, DEFAULT_WORDS),
       ).toEqual([
         { text: "█████", role: "bar", percent: 70 },
-        { text: "║", role: "evenUseWorkdays", fill: { percent: 70 } },
-        { text: "█", role: "bar", percent: 70 },
+        { text: "┃", role: "label", fill: { percent: 70 } },
+        { text: "┃", role: "evenUseWorkdays", fill: { percent: 70 } },
         { text: "░░░", role: "empty", percent: 70 },
       ]);
-      // On an empty cell there is no fill behind it.
+      // The one further left keeps the cell; on an empty cell there is no fill behind it.
       expect(
-        barSegments("blocks", 30, 10, { evenLeft: 50, workdaysLeft: 52 }, DEFAULT_WORDS),
+        barSegments("blocks", 30, 10, { evenLeft: 52, workdaysLeft: 50 }, DEFAULT_WORDS),
       ).toEqual([
         { text: "███", role: "bar", percent: 30 },
         { text: "░░", role: "empty", percent: 30 },
-        { text: "║", role: "evenUseWorkdays" },
-        { text: "░░░░", role: "empty", percent: 30 },
+        { text: "┃", role: "evenUseWorkdays" },
+        { text: "┃", role: "label" },
+        { text: "░░░", role: "empty", percent: 30 },
+      ]);
+      // On the bar's last cell, the one further left moves a cell left.
+      expect(
+        barSegments("blocks", 30, 10, { evenLeft: 98, workdaysLeft: 99 }, DEFAULT_WORDS),
+      ).toEqual([
+        { text: "███", role: "bar", percent: 30 },
+        { text: "░░░░░", role: "empty", percent: 30 },
+        { text: "┃", role: "label" },
+        { text: "┃", role: "evenUseWorkdays" },
       ]);
       expect(
         lineText({
