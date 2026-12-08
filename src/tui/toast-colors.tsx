@@ -18,7 +18,7 @@ import type { JSX } from "@opentui/solid";
 import { catchError, createRoot, type Owner, runWithOwner } from "solid-js";
 import type { Line } from "../view/text.js";
 import type { DisplaySettings } from "./display.js";
-import { segmentColor, type Theme } from "./theme.js";
+import { segmentBackground, segmentColor, type Theme } from "./theme.js";
 import type { ToastOptions } from "./toasts.js";
 
 /** A toast shown with its spans. */
@@ -57,7 +57,13 @@ export function coloredMessage(lines: Line[], theme: Theme, display: DisplaySett
   return lines.flatMap((line, index) => [
     ...(index > 0 ? ["\n"] : []),
     ...line.segments.map((segment) => (
-      <span style={{ fg: segmentColor(theme, display, segment), bold: segment.bold === true }}>
+      <span
+        style={{
+          fg: segmentColor(theme, display, segment),
+          bg: segmentBackground(theme, display, segment),
+          bold: segment.bold === true,
+        }}
+      >
         {segment.text}
       </span>
     )),

@@ -47,7 +47,8 @@ export type { ColorRole };
 /**
  * A piece of a line. `role` "bar" is the filled part of a bar, drawn in its level color.
  * `percent` is the row's percent left, for roles that follow the bar color, and `paceLevel` its
- * level by pace, for when the bar colors follow pace.
+ * level by pace, for when the bar colors follow pace. `fill` puts a bar's level color behind
+ * the text, as a mark on a filled cell of a bar has it; the plain text has no background.
  */
 export type Segment = {
   text: string;
@@ -55,14 +56,18 @@ export type Segment = {
   percent?: number;
   paceLevel?: Level;
   bold?: boolean;
+  fill?: { percent: number; paceLevel?: Level };
 };
 
 /** `segments` with the row's level by pace on each one that follows the bar color. */
 export function withPaceLevel(segments: Segment[], paceLevel: Level | undefined): Segment[] {
   if (!paceLevel) return segments;
-  return segments.map((segment) =>
-    segment.percent === undefined ? segment : { ...segment, paceLevel },
-  );
+  return segments.map((segment) => {
+    const fill = segment.fill && { fill: { ...segment.fill, paceLevel } };
+    return segment.percent === undefined
+      ? { ...segment, ...fill }
+      : { ...segment, paceLevel, ...fill };
+  });
 }
 
 /** A line of a surface. `id` is the provider or row it shows ("" for a spacer). */
@@ -88,6 +93,8 @@ function valueRowStart(indent: number, name: string, most: number, barColumn: nu
 const EVEN_USE_MARK = "┃";
 /** A bar's cells at the least for the even-use mark; a shorter bar has none. */
 const EVEN_USE_MIN_CELLS = 3;
+/** The shapes whose filled cell fills the whole cell, so a mark on one keeps its color behind it. */
+const SOLID_FILL: ReadonlySet<BarShape> = new Set<BarShape>(["blocks", "shades"]);
 
 /**
  * A bar in two parts: the share the words show in its level color, then the rest. The fill is
@@ -95,8 +102,10 @@ const EVEN_USE_MIN_CELLS = 3;
  * beside it. With `evenLeft`, the percent even use would leave now (`core/pace.ts`), the ┃ mark
  * takes the place of the cell where even use would be, in the row labels' color; with
  * `workdaysLeft`, a second ┃ where even use over the workdays would be, in its own color. When
- * both fall on one cell, the even-use mark wins. A bar under 3 cells gets no mark. Segments keep
- * the percent left, so their colors and levels never change with the words.
+ * both fall on one cell, the even-use mark wins. A bar under 3 cells gets no mark. A mark on a
+ * filled cell of a "blocks" or "shades" bar keeps the fill's color behind it, so a fill of a cell
+ * or two still shows under the marks. Segments keep the percent left, so their colors and levels
+ * never change with the words.
  */
 export function barSegments(
   shape: BarShape,
@@ -129,7 +138,8 @@ export function barSegments(
       const role = markAt.get(start + at);
       if (role === undefined) return;
       marked.push({ ...segment, text: cells.slice(from, at).join("") });
-      marked.push({ text: EVEN_USE_MARK, role });
+      const fill = segment.role === "bar" && SOLID_FILL.has(shape) ? { fill: { percent } } : {};
+      marked.push({ text: EVEN_USE_MARK, role, ...fill });
       from = at + 1;
     });
     marked.push({ ...segment, text: cells.slice(from).join("") });

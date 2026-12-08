@@ -47,6 +47,7 @@ import {
   type ToastInput,
   type ToastLayout,
   toastLines,
+  withPaceLevel,
 } from "../src/view/text.js";
 import { providerSnapshot, quotaRow as row } from "./helpers/fake-answers.js";
 
@@ -736,9 +737,11 @@ describe("view text", () => {
       (shape) => {
         const [full] = barParts(shape, 100, 1);
         const [, empty] = barParts(shape, 0, 1);
+        // Only a solid fill keeps its color behind the mark: under ━ or ● it would fill the cell.
+        const fill = shape === "blocks" || shape === "shades" ? { fill: { percent: 70 } } : {};
         expect(barSegments(shape, 70, 20, { evenLeft: 50 }, DEFAULT_WORDS)).toEqual([
           { text: full.repeat(10), role: "bar", percent: 70 },
-          { text: "┃", role: "label" },
+          { text: "┃", role: "label", ...fill },
           { text: full.repeat(3), role: "bar", percent: 70 },
           { text: empty.repeat(6), role: "empty", percent: 70 },
         ]);
@@ -765,9 +768,9 @@ describe("view text", () => {
         barSegments("blocks", 70, 10, { evenLeft: 50, workdaysLeft: 20 }, DEFAULT_WORDS),
       ).toEqual([
         { text: "██", role: "bar", percent: 70 },
-        { text: "┃", role: "evenUseWorkdays" },
+        { text: "┃", role: "evenUseWorkdays", fill: { percent: 70 } },
         { text: "██", role: "bar", percent: 70 },
-        { text: "┃", role: "label" },
+        { text: "┃", role: "label", fill: { percent: 70 } },
         { text: "█", role: "bar", percent: 70 },
         { text: "░░░", role: "empty", percent: 70 },
       ]);
@@ -788,6 +791,26 @@ describe("view text", () => {
       expect(
         lineText({ id: "bar", segments: barSegments("blocks", 70, 10, { evenLeft: 60 }, used) }),
       ).toBe("███░┃░░░░░");
+    });
+
+    it("keeps a fill of one cell under the marks, and none under a mark on an empty cell", () => {
+      const used = words({ percent: "used" });
+      // 5% used of a 20-cell bar is one cell, and even use and the workdays mark both fall on it
+      // or next to it: the fill's color stays behind the mark that covers it.
+      expect(barSegments("blocks", 95, 20, { evenLeft: 98, workdaysLeft: 96 }, used)).toEqual([
+        { text: "┃", role: "label", fill: { percent: 95 } },
+        { text: "┃", role: "evenUseWorkdays" },
+        { text: "░".repeat(18), role: "empty", percent: 95 },
+      ]);
+    });
+
+    it("gives the color behind a mark the row's level by pace", () => {
+      const bar = barSegments("blocks", 70, 10, { evenLeft: 50 }, DEFAULT_WORDS);
+      expect(withPaceLevel(bar, "low")[1]).toEqual({
+        text: "┃",
+        role: "label",
+        fill: { percent: 70, paceLevel: "low" },
+      });
     });
 
     it.each([

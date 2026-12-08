@@ -79,29 +79,30 @@ describe("colored quota toasts", () => {
     expect(spansText(spans)).toBe(plainMessage(toast));
     const colored = (spans as Array<string | Node>)
       .filter((child): child is Node => typeof child !== "string")
-      .map(({ props }) => [props.children, props.style.fg, props.style.bold]);
+      .map(({ props }) => [props.children, props.style.fg, props.style.bold, props.style.bg]);
+    // The 5h even-use mark is on a filled cell, so the fill's green stays behind it.
     expect(colored).toEqual([
-      ["Claude", "text", true],
-      ["  5h ", "text", false],
-      ["█████████", "green", false],
-      ["┃", "text", false],
-      ["██", "green", false],
-      ["░░░░░░░░", "muted", false],
-      ["  58% left", "green", false],
-      ["  2h 14m", "muted", false],
-      ["  7d ", "text", false],
-      ["██", "red", false],
-      ["░░░░░", "muted", false],
+      ["Claude", "text", true, undefined],
+      ["  5h ", "text", false, undefined],
+      ["█████████", "green", false, undefined],
+      ["┃", "text", false, "green"],
+      ["██", "green", false, undefined],
+      ["░░░░░░░░", "muted", false, undefined],
+      ["  58% left", "green", false, undefined],
+      ["  2h 14m", "muted", false, undefined],
+      ["  7d ", "text", false, undefined],
+      ["██", "red", false, undefined],
+      ["░░░░░", "muted", false, undefined],
       // The weekly row's workdays mark, in the theme's accent, left of its even-use mark.
-      ["┃", "accent", false],
-      ["░", "muted", false],
-      ["┃", "text", false],
-      ["░░░░░░░░░░", "muted", false],
-      ["  12% left", "red", false],
-      ["  3.2d", "muted", false],
-      ["     runs out in 13h", "yellow", false],
-      ["OpenRouter", "text", true],
-      ["  Sign in again", "red", false],
+      ["┃", "accent", false, undefined],
+      ["░", "muted", false, undefined],
+      ["┃", "text", false, undefined],
+      ["░░░░░░░░░░", "muted", false, undefined],
+      ["  12% left", "red", false, undefined],
+      ["  3.2d", "muted", false, undefined],
+      ["     runs out in 13h", "yellow", false, undefined],
+      ["OpenRouter", "text", true, undefined],
+      ["  Sign in again", "red", false, undefined],
     ]);
   });
 
