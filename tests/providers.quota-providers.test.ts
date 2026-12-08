@@ -331,7 +331,8 @@ describe("quota-providers aggregate provider", () => {
       }
       clock += 30_000;
       const snapshot = await store.refresh({ reason: "turn" });
-      expect(requested()).toEqual(["tight", "plain", "plain"]);
+      // The first poll checks both definitions at once, in no set order.
+      expect(requested().sort()).toEqual(["plain", "plain", "tight"]);
       expect(snapshot.providers.map(({ providerId }) => providerId)).toEqual(["quota-providers"]);
       expect(snapshot.providers[0]?.rows.map(({ id }) => id)).toEqual([
         "quota-providers.custom.tight.Daily",
