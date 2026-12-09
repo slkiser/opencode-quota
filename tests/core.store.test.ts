@@ -142,12 +142,13 @@ describe("quota store", () => {
       rows: [row("allowance", 50)],
       okAtMs: START_MS,
       checkedAtMs: START_MS,
-      refreshing: true,
+      // The poll it started first reads what other processes saved, then fetches.
+      refreshing: false,
       // Debug details stay in the memory of the process that checked.
       debug: [],
     });
     // The poll it started is still running; the answer did not wait for it.
-    expect(second.fetch).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(second.fetch).toHaveBeenCalledOnce());
     pending.resolve(ok([row("allowance", 40)]));
   });
 
@@ -1055,6 +1056,80 @@ describe("quota store", () => {
         .map((key) => key.split("|")[0])
         .sort(),
     ).toEqual(["copilot", "openai"]);
+  });
+
+  it("takes a check another process saved since as its own, after polls and turns", async () => {
+    const one = fakeProvider();
+    const two = fakeProvider();
+    const first = makeStore([one.provider]);
+    const second = makeStore([two.provider]);
+    // Both started before either checked: neither has the other's check in memory.
+    await second.snapshot({ refresh: false });
+    await first.refresh({ reason: "poll" });
+
+    clock += MINUTE;
+    const shared = only(await second.refresh({ reason: "poll" }));
+    expect(two.fetch).not.toHaveBeenCalled();
+    expect(shared).toMatchObject({ rows: [row("allowance", 50)], checkedAtMs: START_MS });
+
+    // A turn 30 s after the last check in any process checks once, wherever it comes first.
+    clock += MINUTE;
+    two.fetch.mockResolvedValue(ok([row("allowance", 40)]));
+    await second.refresh({ reason: "turn" });
+    expect(two.fetch).toHaveBeenCalledOnce();
+    clock += 10 * SECOND;
+    expect(only(await first.refresh({ reason: "turn" })).rows).toEqual([row("allowance", 40)]);
+    expect(one.fetch).toHaveBeenCalledOnce();
+
+    // A manual refresh asks at once.
+    await first.refresh({ reason: "manual" });
+    expect(one.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips a login another process is checking and reads its answer later", async () => {
+    const one = fakeProvider();
+    const two = fakeProvider();
+    const pending = deferred<ProviderFetch>();
+    one.fetch.mockReturnValueOnce(pending.promise);
+    const first = makeStore([one.provider]);
+    const second = makeStore([two.provider]);
+    const checking = first.refresh({ reason: "poll" });
+    await vi.waitFor(() => expect(one.fetch).toHaveBeenCalledOnce());
+
+    await second.refresh({ reason: "poll" });
+    expect(two.fetch).not.toHaveBeenCalled();
+
+    pending.resolve(ok([row("allowance", 30)]));
+    await checking;
+    clock += 10 * SECOND;
+    expect(only(await second.refresh({ reason: "turn" })).rows).toEqual([row("allowance", 30)]);
+    expect(two.fetch).not.toHaveBeenCalled();
+  });
+
+  it("waits out a rate limit another process saved", async () => {
+    const one = fakeProvider();
+    const two = fakeProvider();
+    one.fetch.mockResolvedValue({
+      rows: [],
+      error: { code: "rate_limited", retryAtMs: START_MS + 10 * MINUTE },
+      debug: [],
+    });
+    const first = makeStore([one.provider], 0);
+    const second = makeStore([two.provider], 0);
+    await second.snapshot({ refresh: false });
+    await first.refresh({ reason: "poll" });
+
+    clock += 5 * MINUTE;
+    const waiting = only(await second.refresh({ reason: "turn" }));
+    expect(two.fetch).not.toHaveBeenCalled();
+    expect(waiting.error).toMatchObject({
+      code: "rate_limited",
+      retryAtMs: START_MS + 10 * MINUTE,
+    });
+
+    clock += 5 * MINUTE;
+    await second.refresh({ reason: "turn" });
+    expect(two.fetch).toHaveBeenCalledOnce();
   });
 
   it("names the providers serving the session's model, from the same settings read", async () => {

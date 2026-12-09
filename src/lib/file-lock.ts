@@ -101,6 +101,9 @@ async function releaseLock(lock: string, mine: string): Promise<void> {
  */
 export class LockLostError extends Error {}
 
+/** Another holder kept the lock past `waitMs`; the work never ran. */
+export class LockBusyError extends Error {}
+
 /**
  * Throws when the lock no longer holds our token. Call it right before the write that commits
  * (the atomic rename over the file).
@@ -110,7 +113,8 @@ export type LockFence = () => Promise<void>;
 /**
  * Runs `work` while holding the lock file `lock`, making its folder (mode 700) first. `work`
  * calls the fence it gets right before it commits; when the lock was lost, the work runs again
- * under a new lock. After `waitMs` without the lock it fails with `busyMessage`.
+ * under a new lock. After `waitMs` without the lock it fails with a `LockBusyError` carrying
+ * `busyMessage`.
  */
 export async function withFileLock<T>(
   lock: string,
@@ -137,7 +141,7 @@ export async function withFileLock<T>(
     } else {
       await removeAbandoned(lock, token);
     }
-    if (Date.now() - start > options.waitMs) throw new Error(options.busyMessage);
+    if (Date.now() - start > options.waitMs) throw new LockBusyError(options.busyMessage);
     await sleep(20);
   }
 }
