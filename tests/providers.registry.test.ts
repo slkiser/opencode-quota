@@ -15,6 +15,7 @@ const EXPECTED_PROVIDER_ORDER = [
   "alibaba-token-plan",
   "google-gemini-cli",
   "google-agy",
+  "google-agy-acp",
   "zai",
   "zhipu",
   "minimax-coding-plan",

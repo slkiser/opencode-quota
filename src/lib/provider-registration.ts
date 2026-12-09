@@ -127,6 +127,21 @@ export const QUOTA_PROVIDER_REGISTRATION_SOURCE = [
     ],
   },
   {
+    id: "google-agy-acp",
+    label: "Google AGY (ACP)",
+    runtimeIds: ["google-agy-acp"],
+    synonyms: [],
+    groupBrands: ["Google AGY (ACP)", "AGY ACP"],
+    rowKeys: [
+      "gemini.weekly",
+      "gemini.five_hour",
+      "claude_gpt.weekly",
+      "claude_gpt.five_hour",
+      "*.weekly",
+      "*.five_hour",
+    ],
+  },
+  {
     id: "zai",
     label: "Z.ai",
     runtimeIds: ["zai", "glm", "zai-coding-plan"],
