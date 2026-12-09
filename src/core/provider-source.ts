@@ -214,6 +214,7 @@ function storeProvider(
   provider: QuotaProvider,
   ctx: QuotaProviderContext,
   settingsKey: string,
+  checkingMinIntervalMs: number,
   definition?: QuotaProviderDefinition,
 ): StoreProvider {
   const cacheContext = () =>
@@ -234,6 +235,9 @@ function storeProvider(
     label: getQuotaProviderDisplayLabel(provider.id),
     // Cursor counts OpenCode's own history: cheap, and stale at once.
     ...(isLiveLocalUsageProviderId(provider.id) ? { minIntervalMs: 0 } : {}),
+    ...(provider.minIntervalMs === undefined
+      ? {}
+      : { minIntervalMs: Math.max(provider.minIntervalMs, checkingMinIntervalMs) }),
     ...(definition?.minIntervalMs === undefined ? {} : { minIntervalMs: definition.minIntervalMs }),
     ...(definition
       ? {
@@ -335,6 +339,7 @@ async function readProviderSource(
   const separateCustomChecks = customDefinitions.some(
     (definition) => definition.minIntervalMs !== undefined,
   );
+  const { minIntervalMs } = loaded.settings.providers.checking;
   return {
     ...(scoped.length ? { scope: JSON.stringify(scoped) } : {}),
     providers: enabled
@@ -346,12 +351,13 @@ async function readProviderSource(
                 provider,
                 ctx,
                 JSON.stringify([settingsKey, definition.id]),
+                minIntervalMs,
                 definition,
               ),
             )
-          : [storeProvider(provider, ctx, settingsKey)],
+          : [storeProvider(provider, ctx, settingsKey, minIntervalMs)],
       ),
-    minIntervalMs: loaded.settings.providers.checking.minIntervalMs,
+    minIntervalMs,
     providerIdsForModel: (model) => providerIdsForModel(providers, ctx, model),
     // A custom definition's rows serve only the models the definition serves.
     rowPrefixesForModel: (model) => ({

@@ -7,6 +7,10 @@
  * - Refreshes are single-flight per cache identity and keep a minimum interval (by default 30 s after a turn,
  *   none for a manual or retry refresh); failures back off from 1 to 15 minutes, or until the
  *   provider's own retry time.
+ * - The minimum interval and backoff hold across OpenCode processes for logins the file saves:
+ *   a due poll or turn refresh takes that login's own lock file and reads the file first, so a
+ *   check another process saved since (or its retry time) counts as this one's. While another
+ *   process holds the lock, it is checking that login, and this one skips.
  * - Every snapshot, refresh, login-change and settings-change pass is one operation: it reads
  *   the providers and who each one is signed in as once, and keeps both to its end. A login,
  *   settings or session model change starts a new generation: an older operation stores nothing and
@@ -34,6 +38,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { sanitizeSingleLineDisplaySnippet } from "../lib/display-sanitize.js";
+import { LockBusyError, withFileLock } from "../lib/file-lock.js";
 import { withOpenCodeConfigReadScope } from "../lib/opencode-config-files.js";
 import type {
   QuotaExportEntry,
@@ -839,9 +844,76 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     provider: StoreProvider,
     reason: RefreshReason,
   ): Promise<boolean> {
-    const providerKey = provider.key ?? provider.id;
-    const where = operation.keys.get(providerKey);
+    const where = operation.keys.get(provider.key ?? provider.id);
     if (!where) return false;
+    if (!isDueNow(operation, provider, where, reason)) return false;
+    // A manual or retry check asks now; a login that can't be saved has no rows to share.
+    if (!deps.file || !where.persist || reason === "manual" || reason === "retry") {
+      return await fetchAndRecord(operation, provider, where);
+    }
+    return await checkShared(deps.file, operation, provider, where, reason);
+  }
+
+  /**
+   * Checks a saved login that other OpenCode processes check too, holding a lock file of its
+   * own. Under it, it first takes what they saved since: a check of theirs that is recent
+   * enough (or its backoff and retry time) stands in for one here. While another process
+   * holds the lock, it is checking: this one skips and reads its answer from the file later.
+   * The lock goes only after the check is saved, so the next process reads it.
+   */
+  async function checkShared(
+    file: string,
+    operation: Operation,
+    provider: StoreProvider,
+    where: ResolvedKey,
+    reason: RefreshReason,
+  ): Promise<boolean> {
+    let locked = false;
+    try {
+      return await withFileLock(
+        `${file}.check-${hashText(where.key, 16)}.lock`,
+        async () => {
+          locked = true;
+          const before = entries.get(where.key);
+          adopt(await readSavedState(file));
+          if (entries.get(where.key) !== before && isCurrent(operation)) {
+            emitFor(provider.key ?? provider.id, where.key);
+          }
+          if (!isDueNow(operation, provider, where, reason)) return false;
+          const fetched = await fetchAndRecord(operation, provider, where);
+          await flush();
+          return fetched;
+        },
+        { waitMs: 0, busyMessage: `another process is checking ${provider.id}` },
+      );
+    } catch (error) {
+      if (error instanceof LockBusyError) return false;
+      if (locked) throw error;
+      // Without a lock file (an unwritable folder, say) it checks like a lone process.
+      log(`could not lock the ${provider.id} check: ${errorMessage(error)}`);
+      return await fetchAndRecord(operation, provider, where);
+    }
+  }
+
+  /**
+   * Tells the views showing `key` for the provider its rows changed. Providers with the same
+   * identity share new rows across scopes; each view still reads its own keys for providers
+   * whose credential source differs.
+   */
+  function emitFor(providerKey: string, key: string): void {
+    forgetInactiveSessions();
+    for (const view of views.values()) {
+      if (view.keys.get(providerKey)?.key === key) emit(view);
+    }
+  }
+
+  function isDueNow(
+    operation: Operation,
+    provider: StoreProvider,
+    where: ResolvedKey,
+    reason: RefreshReason,
+  ): boolean {
+    const providerKey = provider.key ?? provider.id;
     const minIntervalMs = provider.minIntervalMs ?? operation.source.minIntervalMs;
     const entry = entries.get(where.key);
     const memoryLastCheck = lastCheckOf(entry);
@@ -859,7 +931,16 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
       provider.minIntervalMs === undefined
         ? Math.min(minIntervalMs, TURN_MIN_INTERVAL_MS)
         : minIntervalMs;
-    if (!isDue(last, reason, intervalMs, now(), provider.minIntervalMs)) return false;
+    return isDue(last, reason, intervalMs, now(), provider.minIntervalMs);
+  }
+
+  /** Fetches and records a check; true, as a fetch ran, also when its answer is dropped. */
+  async function fetchAndRecord(
+    operation: Operation,
+    provider: StoreProvider,
+    where: ResolvedKey,
+  ): Promise<boolean> {
+    const providerKey = provider.key ?? provider.id;
     const result = await fetchProvider(provider, where.key);
     // A fetch is stored only under the account it read. A login change (new generation) or
     // another account now (same generation) drops its answer.
@@ -873,12 +954,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
       return true;
     }
     record(provider, where, result);
-    // Providers with the same identity share new rows across scopes; each view still reads
-    // its own keys for providers whose credential source differs.
-    forgetInactiveSessions();
-    for (const view of views.values()) {
-      if (view.keys.get(providerKey)?.key === where.key) emit(view);
-    }
+    emitFor(providerKey, where.key);
     return true;
   }
 

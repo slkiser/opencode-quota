@@ -2,8 +2,8 @@
  * OpenCode loads the plugin again many times an hour: every module starts afresh and a new store
  * reads the snapshot file the last one wrote. Through the real Claude provider, a temp
  * `opencode.db` and fake HTTP, the new instance sends no usage request before the last check's
- * wait has passed. A login that can't be saved (as on Windows) is checked again after 30 s; it
- * sends none only within the minute Claude's shared probe reuses its last reply.
+ * wait has passed: at least Claude's own 5 minutes, also for a login that can't be saved (as on
+ * Windows), which then shows no rows until that wait is over.
  */
 
 import { join } from "node:path";
@@ -69,7 +69,8 @@ function withoutIdentityStorage(): void {
 
 /**
  * One plugin instance: every module loaded afresh, OpenCode's logins bound again, and a store
- * over Claude alone (checks at most once a minute) on the shared snapshot file.
+ * over Claude alone on the shared snapshot file. The setting asks for a check once a minute;
+ * Claude's own minimum keeps 5 minutes.
  */
 async function startInstance() {
   vi.resetModules();
@@ -135,16 +136,14 @@ describe.each([
       await first.dispose();
       expect(usageRequests()).toBe(1);
 
-      vi.setSystemTime(START_MS + MINUTE - SECOND);
+      vi.setSystemTime(START_MS + 5 * MINUTE - SECOND);
       const { store, snapshot } = await reloadAndPoll();
       expect(usageRequests()).toBe(1);
-      // A saved login's rows come back from the file; others are checked again after 30 s and
-      // get the reply Claude's shared probe still holds, so no usage request goes out.
-      expect(snapshot.providers[0]?.rows.length).toBe(2);
+      // A saved login's rows come back from the file; others wait for their next check.
+      expect(snapshot.providers[0]?.rows.length).toBe(saved ? 2 : 0);
 
-      // The next request waits one interval after the last check: the file's, or that recheck's.
-      vi.setSystemTime(saved ? START_MS + MINUTE : START_MS + 2 * MINUTE - SECOND);
-      await store.refresh({ reason: "poll" });
+      vi.setSystemTime(START_MS + 5 * MINUTE);
+      await store.refresh({ reason: "turn" });
       expect(usageRequests()).toBe(2);
     },
   );
@@ -152,18 +151,18 @@ describe.each([
   it.runIf(!saved || POSIX_IDENTITY_STORAGE)(
     "waits out the Retry-After of a rate limit",
     async () => {
-      usageReply = () => rateLimited(240);
+      usageReply = () => rateLimited(600);
       const first = await startInstance();
       await first.refresh({ reason: "poll" });
       await first.dispose();
       expect(usageRequests()).toBe(1);
 
-      vi.setSystemTime(START_MS + 4 * MINUTE - SECOND);
+      vi.setSystemTime(START_MS + 10 * MINUTE - SECOND);
       const { store } = await reloadAndPoll();
       expect(usageRequests()).toBe(1);
 
       usageReply = usage;
-      vi.setSystemTime(START_MS + 4 * MINUTE);
+      vi.setSystemTime(START_MS + 10 * MINUTE);
       const recovered = await store.refresh({ reason: "poll" });
       expect(usageRequests()).toBe(2);
       expect(recovered.providers[0]?.rows.length).toBe(2);
@@ -173,29 +172,29 @@ describe.each([
   it.runIf(!saved || POSIX_IDENTITY_STORAGE)(
     "waits out the error backoff after failures in a row",
     async () => {
-      // Each failure doubles the wait: 1, 2, then 4 minutes.
+      // Each failure doubles the backoff (1, 2, 4, 8 minutes); Claude waits at least 5.
       usageReply = () => new Response("down", { status: 503 });
       const first = await startInstance();
       await first.refresh({ reason: "poll" });
-      vi.setSystemTime(START_MS + MINUTE);
+      vi.setSystemTime(START_MS + 5 * MINUTE);
       await first.refresh({ reason: "poll" });
-      vi.setSystemTime(START_MS + 3 * MINUTE);
+      vi.setSystemTime(START_MS + 10 * MINUTE);
       await first.refresh({ reason: "poll" });
       await first.dispose();
       expect(usageRequests()).toBe(3);
 
-      vi.setSystemTime(START_MS + 7 * MINUTE - SECOND);
+      vi.setSystemTime(START_MS + 15 * MINUTE - SECOND);
       const { store } = await reloadAndPoll();
       expect(usageRequests()).toBe(3);
 
       // The fourth failure in a row waits 8 minutes.
-      vi.setSystemTime(START_MS + 7 * MINUTE);
-      await store.refresh({ reason: "poll" });
-      expect(usageRequests()).toBe(4);
-      vi.setSystemTime(START_MS + 15 * MINUTE - SECOND);
-      await store.refresh({ reason: "poll" });
-      expect(usageRequests()).toBe(4);
       vi.setSystemTime(START_MS + 15 * MINUTE);
+      await store.refresh({ reason: "poll" });
+      expect(usageRequests()).toBe(4);
+      vi.setSystemTime(START_MS + 23 * MINUTE - SECOND);
+      await store.refresh({ reason: "poll" });
+      expect(usageRequests()).toBe(4);
+      vi.setSystemTime(START_MS + 23 * MINUTE);
       await store.refresh({ reason: "poll" });
       expect(usageRequests()).toBe(5);
     },
