@@ -2,7 +2,8 @@
 /**
  * The usage window's Limits view: the session's tokens, when the providers were checked, one
  * card per provider account with its rows and how long ago it was checked, and the legend of
- * the bar colors. Each row has its bar in its level's color with the even-use mark, its percent
+ * the bar colors. Each row has its bar in its level's color with the even-use mark (and the
+ * workdays mark on weekly rows), its percent
  * in your words, when it resets, and its pace. The words of each row come from `limits-model.ts`.
  */
 import type { Context } from "@opencode/plugin/gui";
@@ -55,6 +56,15 @@ function Row(props: { ctx: Context; row: LimitRow; words: Words; nowMs: number }
         <div class="oq-bar">
           <div class="oq-fill" style={{ width: `${positions().fill}%` }} />
           {/* Not `when={evenLeft}`: at a window's very end even use leaves 0, which is still a mark. */}
+          <Show when={positions().workdays !== undefined}>
+            <div
+              class="oq-even oq-even-workdays"
+              style={{ left: `${positions().workdays ?? 0}%` }}
+              title={ctx.t("limits.evenUseWorkdays", {
+                percent: percentText(props.words, props.row.workdaysLeft ?? 0, true),
+              })}
+            />
+          </Show>
           <Show when={positions().even !== undefined}>
             <div
               class="oq-even"
@@ -166,6 +176,12 @@ export function LimitsView(props: LimitsProps) {
           <span>
             <i class="oq-even-key" />
             {ctx.t("legend.evenUse")}
+          </span>
+        </Show>
+        <Show when={props.display.evenUseWorkdays}>
+          <span>
+            <i class="oq-even-key oq-even-workdays" />
+            {ctx.t("legend.evenUseWorkdays")}
           </span>
         </Show>
       </div>

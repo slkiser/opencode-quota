@@ -1,6 +1,8 @@
 /**
  * The pace of a quota window: how much would be left now if the limit were used evenly until
- * it resets (the ┃ even-use mark), and whether it runs out before then. Pure.
+ * it resets (the ┃ even-use mark), and whether it runs out before then; and for weekly windows,
+ * how much would be left if it were used evenly over the workdays only. Pure but for the local
+ * time zone, which decides where the workdays start and end.
  */
 import type { QuotaRow } from "./types.js";
 import { WINDOWS } from "./windows.js";
@@ -46,4 +48,32 @@ export function paceOf(row: QuotaRow, nowMs: number): Pace | undefined {
   if (left === 0) return { evenLeft, kind: "fast" };
   const runsOutInMs = (left / (100 - left)) * elapsedMs;
   return { evenLeft, kind: "fast", runsOutInMs };
+}
+
+/** The local Monday to Friday time between `fromMs` and `toMs`. */
+function workdayMs(fromMs: number, toMs: number): number {
+  let total = 0;
+  const day = new Date(fromMs);
+  day.setHours(0, 0, 0, 0);
+  while (day.getTime() < toMs) {
+    const startMs = day.getTime();
+    const weekday = day.getDay();
+    day.setDate(day.getDate() + 1);
+    if (weekday === 0 || weekday === 6) continue;
+    total += Math.max(0, Math.min(toMs, day.getTime()) - Math.max(fromMs, startMs));
+  }
+  return total;
+}
+
+/**
+ * The percent a weekly row would leave now if it were used evenly over the local workdays (Monday
+ * to Friday) of its window, standing still over the weekend (the workdays mark); undefined for
+ * every other row.
+ */
+export function workdaysEvenLeft(row: QuotaRow, nowMs: number): number | undefined {
+  const span = windowSpan(row);
+  if (row.window !== "week" || row.percentRemaining === undefined || !span) return undefined;
+  if (nowMs < span.startMs || nowMs >= span.endMs) return undefined;
+  const totalMs = workdayMs(span.startMs, span.endMs);
+  return totalMs > 0 ? (workdayMs(nowMs, span.endMs) / totalMs) * 100 : undefined;
 }

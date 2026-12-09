@@ -47,7 +47,8 @@ export type { ColorRole };
 /**
  * A piece of a line. `role` "bar" is the filled part of a bar, drawn in its level color.
  * `percent` is the row's percent left, for roles that follow the bar color, and `paceLevel` its
- * level by pace, for when the bar colors follow pace.
+ * level by pace, for when the bar colors follow pace. `fill` puts a bar's level color behind
+ * the text, as a mark on a filled cell of a bar has it; the plain text has no background.
  */
 export type Segment = {
   text: string;
@@ -55,14 +56,18 @@ export type Segment = {
   percent?: number;
   paceLevel?: Level;
   bold?: boolean;
+  fill?: { percent: number; paceLevel?: Level };
 };
 
 /** `segments` with the row's level by pace on each one that follows the bar color. */
 export function withPaceLevel(segments: Segment[], paceLevel: Level | undefined): Segment[] {
   if (!paceLevel) return segments;
-  return segments.map((segment) =>
-    segment.percent === undefined ? segment : { ...segment, paceLevel },
-  );
+  return segments.map((segment) => {
+    const fill = segment.fill && { fill: { ...segment.fill, paceLevel } };
+    return segment.percent === undefined
+      ? { ...segment, ...fill }
+      : { ...segment, paceLevel, ...fill };
+  });
 }
 
 /** A line of a surface. `id` is the provider or row it shows ("" for a spacer). */
@@ -88,20 +93,26 @@ function valueRowStart(indent: number, name: string, most: number, barColumn: nu
 const EVEN_USE_MARK = "┃";
 /** A bar's cells at the least for the even-use mark; a shorter bar has none. */
 const EVEN_USE_MIN_CELLS = 3;
+/** The shapes whose filled cell fills the whole cell, so a mark on one keeps its color behind it. */
+const SOLID_FILL: ReadonlySet<BarShape> = new Set<BarShape>(["blocks", "shades"]);
 
 /**
  * A bar in two parts: the share the words show in its level color, then the rest. The fill is
  * the percent left, or the percent used when `words.percent` is "used", so it matches the number
  * beside it. With `evenLeft`, the percent even use would leave now (`core/pace.ts`), the ┃ mark
- * takes the place of the cell where even use would be, in the row labels' color; a bar under 3
- * cells gets no mark. Segments keep the percent left, so their colors and levels never change
- * with the words.
+ * takes the place of the cell where even use would be, in the row labels' color; with
+ * `workdaysLeft`, a second ┃ where even use over the workdays would be, in its own color. When
+ * both fall on one cell, they stand side by side, in the order of where they would be: the one
+ * further right moves a cell right, or at the bar's end the other a cell left. A bar under 3
+ * cells gets no mark. A mark on a filled cell of a "blocks" or "shades" bar keeps the fill's
+ * color behind it, so a fill of a cell or two still shows under the marks. Segments keep the
+ * percent left, so their colors and levels never change with the words.
  */
 export function barSegments(
   shape: BarShape,
   percent: number,
   width: number,
-  evenLeft: number | undefined,
+  marks: Pick<RowFacts, "evenLeft" | "workdaysLeft">,
   words: Words,
 ): Segment[] {
   const [filled, empty] = barParts(shape, shownPercent(words, percent), width);
@@ -109,24 +120,41 @@ export function barSegments(
     { text: filled, role: "bar", percent },
     { text: empty, role: "empty", percent },
   ];
-  if (evenLeft === undefined || shape === "none" || width < EVEN_USE_MIN_CELLS) return bar;
-  // The words turn the mark around too, but only once: rounding it here would move it a cell.
-  const mark = evenUseCell(shownEvenLeft(words, evenLeft), width);
+  if (shape === "none" || width < EVEN_USE_MIN_CELLS) return bar;
+  // The words turn the marks around too, but only once: rounding here would move them a cell.
+  const placed = (
+    [
+      [marks.evenLeft, "label"],
+      [marks.workdaysLeft, "evenUseWorkdays"],
+    ] as const
+  )
+    .flatMap(([left, role]) =>
+      left === undefined ? [] : [{ at: shownEvenLeft(words, left), role }],
+    )
+    .sort((a, b) => a.at - b.at)
+    .map(({ at, role }) => ({ cell: evenUseCell(at, width), role }));
+  const [first, second] = placed;
+  if (first && second && first.cell === second.cell) {
+    if (second.cell < width - 1) second.cell += 1;
+    else first.cell -= 1;
+  }
+  const markAt = new Map<number, ColorRole>(placed.map(({ cell, role }) => [cell, role]));
+  if (markAt.size === 0) return bar;
   const marked: Segment[] = [];
   let start = 0;
   for (const segment of bar) {
     const cells = [...segment.text];
-    const at = mark - start;
+    let from = 0;
+    cells.forEach((_, at) => {
+      const role = markAt.get(start + at);
+      if (role === undefined) return;
+      marked.push({ ...segment, text: cells.slice(from, at).join("") });
+      const fill = segment.role === "bar" && SOLID_FILL.has(shape) ? { fill: { percent } } : {};
+      marked.push({ text: EVEN_USE_MARK, role, ...fill });
+      from = at + 1;
+    });
+    marked.push({ ...segment, text: cells.slice(from).join("") });
     start += cells.length;
-    if (at < 0 || at >= cells.length) {
-      marked.push(segment);
-      continue;
-    }
-    marked.push(
-      { ...segment, text: cells.slice(0, at).join("") },
-      { text: EVEN_USE_MARK, role: "label" },
-      { ...segment, text: cells.slice(at + 1).join("") },
-    );
   }
   return marked.filter((segment) => segment.text !== "");
 }
@@ -155,6 +183,7 @@ function alwaysOnPlace(
     percent,
     codexCredits: "compact",
     evenUse: input.layout.evenUse,
+    evenUseWorkdays: input.layout.evenUseWorkdays,
     pace: input.runsOut ? "runsOut" : undefined,
   };
 }
@@ -339,7 +368,7 @@ export function sidebarLines(input: SidebarInput): Line[] {
         withPaceLevel(
           [
             { text: labelText, role: "label", percent },
-            ...barSegments(layout.bar, percent, barWidth, row.evenLeft, input.words),
+            ...barSegments(layout.bar, percent, barWidth, row, input.words),
             { text: row.value.padStart(5), role: "percent", percent },
             { text: resetColumn(row.reset, resetWidth, input.words), role: "reset", percent },
           ],
@@ -449,7 +478,7 @@ export function collapsedLines(input: CollapsedInput): Line[] {
           [
             name,
             { text: `${fit(picked.name, 4)} `, role: "label", percent },
-            ...barSegments(layout.bar, percent, barWidth, picked.evenLeft, input.words),
+            ...barSegments(layout.bar, percent, barWidth, picked, input.words),
             { text: picked.value.padStart(percentWidth), role: "percent", percent },
             error
               ? { text: `  ${error}`, role: "error" }
@@ -543,7 +572,7 @@ function statusSegment(input: StatusInput, group: Group, level: StatusLevel): Li
         ...(withBar
           ? [
               { text: " ", role: "separator" as const },
-              ...barSegments(layout.bar, percent, STATUS_BAR_WIDTH, picked.evenLeft, input.words),
+              ...barSegments(layout.bar, percent, STATUS_BAR_WIDTH, picked, input.words),
             ]
           : []),
         { text: ` ${picked.value}`, role: "percent", percent },
@@ -658,7 +687,7 @@ export function bigStatusLine(input: StatusInput, width?: number): Line | undefi
   const segments = withPaceLevel(
     [
       { text: `${statusName(input, group)} ${picked.name} `, role: "statusName", percent },
-      ...barSegments(input.layout.bar, percent, 10, picked.evenLeft, input.words),
+      ...barSegments(input.layout.bar, percent, 10, picked, input.words),
       { text: ` ${picked.value}`, role: "percent", percent },
       ...(after ? [after] : []),
       ...(picked.pace ? [{ text: ` · ${picked.pace.words}`, role: "warning" as const }] : []),
@@ -801,7 +830,7 @@ function groupedToastLines(input: ToastInput): Line[] {
     const segments = withPaceLevel(
       [
         { text: name, role: "label", percent },
-        ...(withBar ? barSegments(layout.bar, percent, barWidth, row.evenLeft, input.words) : []),
+        ...(withBar ? barSegments(layout.bar, percent, barWidth, row, input.words) : []),
         {
           text: `${withBar ? " " : ""}${word ? `${number} ${word}` : number}`,
           role: "percent",
@@ -864,7 +893,7 @@ function detailedToastLines(input: ToastInput): Line[] {
     const bar: Segment[] =
       barWidth >= TOAST_BAR_MIN
         ? [
-            ...barSegments(layout.bar, percent, barWidth, row.evenLeft, input.words),
+            ...barSegments(layout.bar, percent, barWidth, row, input.words),
             { text: `  ${percentWords}`, role: "percent", percent },
           ]
         : [{ text: percentWords.padStart(room), role: "percent", percent }];

@@ -47,6 +47,7 @@ import {
   type ToastInput,
   type ToastLayout,
   toastLines,
+  withPaceLevel,
 } from "../src/view/text.js";
 import { providerSnapshot, quotaRow as row } from "./helpers/fake-answers.js";
 
@@ -371,9 +372,13 @@ describe("view select", () => {
 });
 
 describe("view text", () => {
-  // Pinned, so these drawings show bars without the even-use mark; its own tests turn it on.
+  // Pinned, so these drawings show bars without the even-use and workdays marks; their own tests
+  // turn them on.
   const defaults = defaultSettings();
-  const display = { ...defaults, layout: { ...defaults.layout, evenUse: false } };
+  const display = {
+    ...defaults,
+    layout: { ...defaults.layout, evenUse: false, evenUseWorkdays: false },
+  };
   const groups = (
     surface: "sidebar" | "collapsed" | "statusLine" | "toast",
     providers = [CLAUDE, ZEN, ROUTER],
@@ -732,9 +737,11 @@ describe("view text", () => {
       (shape) => {
         const [full] = barParts(shape, 100, 1);
         const [, empty] = barParts(shape, 0, 1);
-        expect(barSegments(shape, 70, 20, 50, DEFAULT_WORDS)).toEqual([
+        // Only a solid fill keeps its color behind the mark: under ━ or ● it would fill the cell.
+        const fill = shape === "blocks" || shape === "shades" ? { fill: { percent: 70 } } : {};
+        expect(barSegments(shape, 70, 20, { evenLeft: 50 }, DEFAULT_WORDS)).toEqual([
           { text: full.repeat(10), role: "bar", percent: 70 },
-          { text: "┃", role: "label" },
+          { text: "┃", role: "label", ...fill },
           { text: full.repeat(3), role: "bar", percent: 70 },
           { text: empty.repeat(6), role: "empty", percent: 70 },
         ]);
@@ -743,25 +750,91 @@ describe("view text", () => {
 
     it("fills the bar with the share the words show, and keeps the percent left for its colors", () => {
       const used = words({ percent: "used" });
-      expect(barSegments("blocks", 70, 10, undefined, used)).toEqual([
+      expect(barSegments("blocks", 70, 10, {}, used)).toEqual([
         { text: "███", role: "bar", percent: 70 },
         { text: "░░░░░░░", role: "empty", percent: 70 },
       ]);
-      expect(
-        lineText({ id: "bar", segments: barSegments("blocks", 70, 10, undefined, used) }),
-      ).toBe("███░░░░░░░");
+      expect(lineText({ id: "bar", segments: barSegments("blocks", 70, 10, {}, used) })).toBe(
+        "███░░░░░░░",
+      );
       // The same row in "left" words keeps the old bar.
       expect(
-        lineText({ id: "bar", segments: barSegments("blocks", 70, 10, undefined, DEFAULT_WORDS) }),
+        lineText({ id: "bar", segments: barSegments("blocks", 70, 10, {}, DEFAULT_WORDS) }),
       ).toBe("███████░░░");
+    });
+
+    it("draws the workdays mark in its own color, side by side with the even-use mark on one cell", () => {
+      expect(
+        barSegments("blocks", 70, 10, { evenLeft: 50, workdaysLeft: 20 }, DEFAULT_WORDS),
+      ).toEqual([
+        { text: "██", role: "bar", percent: 70 },
+        { text: "┃", role: "evenUseWorkdays", fill: { percent: 70 } },
+        { text: "██", role: "bar", percent: 70 },
+        { text: "┃", role: "label", fill: { percent: 70 } },
+        { text: "█", role: "bar", percent: 70 },
+        { text: "░░░", role: "empty", percent: 70 },
+      ]);
+      expect(
+        barSegments("blocks", 70, 10, { evenLeft: 50, workdaysLeft: 52 }, DEFAULT_WORDS),
+      ).toEqual([
+        { text: "█████", role: "bar", percent: 70 },
+        { text: "┃", role: "label", fill: { percent: 70 } },
+        { text: "┃", role: "evenUseWorkdays", fill: { percent: 70 } },
+        { text: "░░░", role: "empty", percent: 70 },
+      ]);
+      // The one further left keeps the cell; on an empty cell there is no fill behind it.
+      expect(
+        barSegments("blocks", 30, 10, { evenLeft: 52, workdaysLeft: 50 }, DEFAULT_WORDS),
+      ).toEqual([
+        { text: "███", role: "bar", percent: 30 },
+        { text: "░░", role: "empty", percent: 30 },
+        { text: "┃", role: "evenUseWorkdays" },
+        { text: "┃", role: "label" },
+        { text: "░░░", role: "empty", percent: 30 },
+      ]);
+      // On the bar's last cell, the one further left moves a cell left.
+      expect(
+        barSegments("blocks", 30, 10, { evenLeft: 98, workdaysLeft: 99 }, DEFAULT_WORDS),
+      ).toEqual([
+        { text: "███", role: "bar", percent: 30 },
+        { text: "░░░░░", role: "empty", percent: 30 },
+        { text: "┃", role: "label" },
+        { text: "┃", role: "evenUseWorkdays" },
+      ]);
+      expect(
+        lineText({
+          id: "bar",
+          segments: barSegments("blocks", 70, 10, { workdaysLeft: 20 }, DEFAULT_WORDS),
+        }),
+      ).toBe("██┃████░░░");
     });
 
     it("puts the even-use mark where the words put the bar", () => {
       const used = words({ percent: "used" });
       // 60% would be left at even use, so 40% used: the fifth cell of ten.
-      expect(lineText({ id: "bar", segments: barSegments("blocks", 70, 10, 60, used) })).toBe(
-        "███░┃░░░░░",
-      );
+      expect(
+        lineText({ id: "bar", segments: barSegments("blocks", 70, 10, { evenLeft: 60 }, used) }),
+      ).toBe("███░┃░░░░░");
+    });
+
+    it("keeps a fill of one cell under the marks, and none under a mark on an empty cell", () => {
+      const used = words({ percent: "used" });
+      // 5% used of a 20-cell bar is one cell, and even use and the workdays mark both fall on it
+      // or next to it: the fill's color stays behind the mark that covers it.
+      expect(barSegments("blocks", 95, 20, { evenLeft: 98, workdaysLeft: 96 }, used)).toEqual([
+        { text: "┃", role: "label", fill: { percent: 95 } },
+        { text: "┃", role: "evenUseWorkdays" },
+        { text: "░".repeat(18), role: "empty", percent: 95 },
+      ]);
+    });
+
+    it("gives the color behind a mark the row's level by pace", () => {
+      const bar = barSegments("blocks", 70, 10, { evenLeft: 50 }, DEFAULT_WORDS);
+      expect(withPaceLevel(bar, "low")[1]).toEqual({
+        text: "┃",
+        role: "label",
+        fill: { percent: 70, paceLevel: "low" },
+      });
     });
 
     it.each([
@@ -778,7 +851,10 @@ describe("view text", () => {
     ] as const)("draws $name", ({ shape, width, text, ...rest }) => {
       const evenLeft = "evenLeft" in rest ? rest.evenLeft : 50;
       expect(
-        lineText({ id: "bar", segments: barSegments(shape, 70, width, evenLeft, DEFAULT_WORDS) }),
+        lineText({
+          id: "bar",
+          segments: barSegments(shape, 70, width, { evenLeft }, DEFAULT_WORDS),
+        }),
       ).toBe(text);
     });
   });

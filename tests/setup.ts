@@ -11,6 +11,9 @@ for (const key of Object.keys(process.env)) {
 }
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 
+// The workdays mark counts local Monday to Friday time, so every test runs in one time zone.
+process.env.TZ = "UTC";
+
 // The plugin reads and writes OpenCode's folders under the home folder and XDG folders, reads
 // OpenCode's credential database, takes API keys from the environment and calls provider APIs.
 // So every test file gets its own empty home folder, no OpenCode or credential variables, and a

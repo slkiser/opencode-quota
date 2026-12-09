@@ -12,7 +12,7 @@ import type { Surface } from "../view/select.js";
 import { type ColorRole, type Line, type Segment, sidebarPanel } from "../view/text.js";
 import type { QuotaClient } from "./client.js";
 import type { DisplaySettings } from "./display.js";
-import { roleColor, segmentColor, type Theme } from "./theme.js";
+import { roleColor, segmentBackground, segmentColor, type Theme } from "./theme.js";
 
 /** What the quota window's Settings tabs tell the surfaces while you edit them. */
 export type SurfaceEditing = {
@@ -68,6 +68,7 @@ export function LineText(props: { line: Line; host: SurfaceHost; marked?: boolea
         <span
           style={{
             fg: color(segment),
+            bg: segmentBackground(theme(), props.host.display(), segment),
             bold: segment.bold === true,
           }}
         >

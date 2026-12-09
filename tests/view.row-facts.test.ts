@@ -192,6 +192,20 @@ describe("row facts", () => {
     ]).toEqual([50, undefined, undefined]);
   });
 
+  it("puts even use over the workdays on a weekly row where the place draws that mark", () => {
+    // Thursday to Thursday, seen on Saturday: two of its five workdays have passed.
+    const weekly = quotaRow("x.week", {
+      window: "week",
+      percentRemaining: 30,
+      resetsAt: "2026-10-15T00:00:00.000Z",
+    });
+    expect([
+      factsOf(weekly, { evenUseWorkdays: true }).workdaysLeft,
+      factsOf(weekly, { evenUseWorkdays: false }).workdaysLeft,
+      factsOf(paced(30), { evenUseWorkdays: true }).workdaysLeft,
+    ]).toEqual([60, undefined, undefined]);
+  });
+
   it("gives a row with a pace its level by pace, whatever pace words the place shows", () => {
     const noReset = quotaRow("x.a", { percentRemaining: 30 });
     expect([

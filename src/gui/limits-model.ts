@@ -6,7 +6,7 @@
  * Providers and rows come from `visibleGroups` with the sidebar's order and your row names, as
  * the TUI's Limits tab picks them, but with `words.detail` and `words.onlyCurrentModel` as set.
  * Each row's words come from `rowFacts` with full names, the reset words, the even-use mark when
- * `layout.evenUse` is on, and every pace word; its bar level from `barLevel`.
+ * `layout.evenUse` is on, the workdays mark when `layout.evenUseWorkdays` is on, and every pace word; its bar level from `barLevel`.
  */
 import type { QuotaSnapshot, Words } from "../core/types.js";
 import { settingsFromValues } from "../settings/display.js";
@@ -25,6 +25,7 @@ export type GuiDisplay = {
   words: Words;
   colors: { levelBy: "left" | "pace"; warningBelow: number; lowBelow: number };
   evenUse: boolean;
+  evenUseWorkdays: boolean;
   rows: RowSettings;
 };
 
@@ -74,6 +75,7 @@ export function displayOf(snapshot: QuotaSnapshot | undefined): GuiDisplay {
       lowBelow,
     },
     evenUse: settings.layout.evenUse,
+    evenUseWorkdays: settings.layout.evenUseWorkdays,
     rows: {
       sidebar: { hidden, providerOrder, rowOrder, names },
       collapsed: empty,
@@ -103,6 +105,7 @@ export function limitCards(
     // "resets in" takes a time: the "percent" style's time share would read as one.
     ...(words.reset === "percent" ? { times: "short" as const } : {}),
     evenUse: display.evenUse,
+    evenUseWorkdays: display.evenUseWorkdays,
     pace: "all",
   };
   const current = new Set(snapshot.currentModelProviderIds ?? []);

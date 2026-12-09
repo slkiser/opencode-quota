@@ -84,3 +84,12 @@ export function segmentColor(theme: Theme, display: DisplaySettings, segment: Se
     ? levelColor(theme, display, segment.percent ?? 100, segment.paceLevel)
     : roleColor(theme, display, segment.role, segment.percent, segment.paceLevel);
 }
+
+/** The color behind a segment: its bar's level color with `fill`, none without. */
+export function segmentBackground(
+  theme: Theme,
+  display: DisplaySettings,
+  segment: Segment,
+): RGBA | undefined {
+  return segment.fill && levelColor(theme, display, segment.fill.percent, segment.fill.paceLevel);
+}
