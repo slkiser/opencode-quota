@@ -59,6 +59,12 @@ A file ranked higher wins. Both kinds may hold comments and trailing commas. Wit
 | Pricing looks old                                           | Press `p` in the TUI's Usage tab (`/quota_usage`).                                                       |
 | Terminal shows a sign-in as expired but OpenCode shows data | The terminal never refreshes tokens. Open OpenCode (or use that provider in it) once, then retry.        |
 
+### Session indicator after a quota report
+
+OpenCode Desktop 2.5.1 can keep the session sidebar's activity indicator running after `/quota` or `/quota_status` has finished and its report is visible. The report is posted as a user input with `resume: false` so it does not start a model turn. OpenCode keeps that input in the session inbox, and its sidebar counts pending user inputs as busy even when the session has no active execution. The report commands use the same posting path in the upstream plugin. Native quota refreshes do not control this sidebar indicator.
+
+In a local OpenCode 2.5.1 server check, both command requests completed, the session was absent from `/api/session/active`, and each report remained in `/api/session/{sessionID}/inbox`. The next model turn can consume the pending report; while the plugin is installed, it filters quota reports from model context.
+
 ## Provider fixes
 
 Run `/quota_status` first. Every known provider has a section named after its id (for example `copilot:` or `opencode-go:`) with its `state` (`ok`, `partial`, `error`, `not checked`, `unavailable`, or `disabled`), `checked_at`, its `rows`, and its own details. An `unavailable` provider is not asked for quota; its section shows whether OpenCode lists it and, for an API-key provider or Cursor, where a key was looked for. The report prints only OpenCode Quota's own words (provider ids, row keys, states, setting keys), numbers and times: logins show as `account 1`, custom definitions as `custom 1`, other paths as `(custom path)`, and provider messages, labels, names, URLs and custom ids never appear. Read the report before you paste it into an issue. Setup steps are in [Providers](providers.md).
