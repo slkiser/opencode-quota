@@ -234,19 +234,6 @@ describe("openai provider", () => {
       ],
     },
     {
-      name: "a Sign in with ChatGPT login (#316)",
-      row: oauthRow("sharing-id", {
-        label: "OpenAI",
-        active: true,
-        value: { type: "oauth", methodID: "chatgpt-token-sharing", access: "a.b.c" },
-      }),
-      rows: [{ ...STATUS_ROW, text: "ChatGPT quota unavailable for Sign in with ChatGPT" }],
-      debug: [
-        { key: "auth_method", value: "chatgpt-token-sharing" },
-        { key: "token_status", value: "valid" },
-      ],
-    },
-    {
       name: "an API key OpenCode could not read",
       row: keyRow("key-id", {
         label: "Key",

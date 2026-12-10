@@ -42,7 +42,7 @@ export const AGY_FLAVOR: GoogleQuotaFlavor<
   toBuckets: toAgyBuckets,
 };
 
-function normalizeWindow(
+export function normalizeAgyWindow(
   value: unknown,
 ): Pick<GoogleAgyQuotaBucket, "window" | "windowLabel"> | undefined {
   const normalized = nonEmptyString(value)
@@ -55,7 +55,7 @@ function normalizeWindow(
   return undefined;
 }
 
-function normalizeFamily(value: unknown): string | undefined {
+function normalizeAgyFamily(value: unknown): string | undefined {
   const displayName = nonEmptyString(value);
   if (!displayName) return undefined;
   // Only the two shared pools get canonical names; a model-specific group such as
@@ -64,6 +64,12 @@ function normalizeFamily(value: unknown): string | undefined {
   if (normalized === "gemini" || normalized === "gemini models") return "Gemini Models";
   if (normalized.includes("claude") && normalized.includes("gpt")) return "Claude and GPT models";
   return displayName;
+}
+
+export function formatAgyFamilyLabel(family: string): string {
+  if (family === "Gemini Models") return "Gemini";
+  if (family === "Claude and GPT models") return "Claude/GPT";
+  return family;
 }
 
 function familyRank(family: string): number {
@@ -90,7 +96,7 @@ function toAgyBucket(
 ): GoogleAgyQuotaBucket | undefined {
   if (!bucket || typeof bucket !== "object" || bucket.disabled) return undefined;
 
-  const window = normalizeWindow(bucket.window);
+  const window = normalizeAgyWindow(bucket.window);
   const remainingFraction = bucket.remainingFraction;
   if (!window || typeof remainingFraction !== "number" || !Number.isFinite(remainingFraction)) {
     return undefined;
@@ -134,10 +140,10 @@ function toAgyBuckets(
 
   if (response && typeof response === "object") {
     for (const group of Array.isArray(response.groups) ? response.groups : []) {
-      addRows(group?.buckets, normalizeFamily(group?.displayName));
+      addRows(group?.buckets, normalizeAgyFamily(group?.displayName));
     }
     if (rows.length === 0) {
-      addRows(response.buckets, normalizeFamily(response.description) ?? "Quota Summary");
+      addRows(response.buckets, normalizeAgyFamily(response.description) ?? "Quota Summary");
     }
   }
 

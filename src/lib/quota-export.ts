@@ -124,6 +124,10 @@ function rowEntry(providerId: string, providerLabel: string, row: QuotaRow): Quo
         : ("maintained" as const),
     authority: row.authority,
     ...(row.window ? { window: EXPORT_WINDOW_LABELS[row.window] } : {}),
+    ...(row.windowDurationMinutes !== undefined
+      ? { windowDurationMinutes: row.windowDurationMinutes }
+      : {}),
+    ...(row.remaining ? { remaining: row.remaining } : {}),
     ...(resetAt !== undefined ? { resetAt } : {}),
   };
   if (row.percentRemaining !== undefined) {

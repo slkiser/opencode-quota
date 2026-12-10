@@ -43,7 +43,7 @@ export async function isGoogleProviderAvailable<Key extends GoogleAuthSourceKey,
 /** Who the provider is signed in as: its logins and the companion's OAuth client. */
 export function googleCachePolicy<Key extends GoogleAuthSourceKey, Response, Bucket>(
   flavor: GoogleProviderFlavor<Key, Response, Bucket>,
-): QuotaProviderCachePolicy {
+): Extract<QuotaProviderCachePolicy, { kind: "resolved-auth" }> {
   return {
     kind: "resolved-auth",
     resolveIdentity: async (ctx) =>

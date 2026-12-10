@@ -52,7 +52,17 @@ export const QUOTA_PROVIDER_REGISTRATION_SOURCE = [
     runtimeIds: ["openai", "chatgpt", "codex"],
     synonyms: [],
     // `status`: an OpenAI login without a ChatGPT plan ("unavailable for API key").
-    rowKeys: ["five_hour", "weekly", "monthly", "code_review", "codex_credits", "status"],
+    rowKeys: [
+      "five_hour",
+      "weekly",
+      "monthly",
+      "code_review",
+      "codex_credits",
+      "codex_reset_credits",
+      "codex_spend_limit",
+      "codex.*",
+      "status",
+    ],
   },
   {
     id: "anthropic-api",
@@ -114,8 +124,8 @@ export const QUOTA_PROVIDER_REGISTRATION_SOURCE = [
   {
     id: "google-agy",
     label: "Google AGY",
-    runtimeIds: ["google-agy", "opencode-agy-auth", "google-agy-auth"],
-    synonyms: ["opencode-agy-auth", "google-agy-auth"],
+    runtimeIds: ["google-agy", "opencode-agy-auth", "google-agy-auth", "antigravity-acp"],
+    synonyms: ["opencode-agy-auth", "google-agy-auth", "antigravity-acp"],
     groupBrands: ["Google AGY", "AGY"],
     rowKeys: [
       "gemini.weekly",
@@ -124,6 +134,7 @@ export const QUOTA_PROVIDER_REGISTRATION_SOURCE = [
       "claude_gpt.five_hour",
       "*.weekly",
       "*.five_hour",
+      "*.*",
     ],
   },
   {

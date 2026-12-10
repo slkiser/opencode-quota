@@ -23,9 +23,9 @@ Most providers work automatically. `Automatic` means OpenCode Quota reuses the l
 | Command Code       | Automatic                              | Remote API         | Quota              |
 | Cursor             | [Needs setup](#cursor)                 | Local estimate     | Budget and spend   |
 | GitHub Copilot     | Automatic                              | Remote API         | Budget and usage   |
-| Google AGY         | [Needs setup](#google-agy-quick-setup) | Remote API         | Quota              |
+| Google AGY         | [Needs setup](#google-agy-quick-setup) | Local CLI / Remote API         | Quota              |
 | Ollama Cloud       | Automatic                              | Remote API         | Quota and balance  |
-| OpenAI             | Automatic                              | Remote API         | Quota and credits  |
+| OpenAI             | Automatic                              | Local CLI / Remote API         | Quota and credits  |
 | OpenCode Go        | Automatic                              | Remote API         | Quota              |
 | OpenCode Zen       | Automatic                              | Remote API         | Budget and balance |
 | OpenRouter         | Automatic                              | Remote API         | Budget and spend   |
@@ -44,8 +44,8 @@ Most providers work automatically. `Automatic` means OpenCode Quota reuses the l
 | Cursor                  | [Needs setup](#cursor)                 | Local estimate     | Budget and spend   |
 | Gemini CLI              | [Needs setup](#gemini-cli)             | Remote API         | Quota              |
 | GitHub Copilot          | [Needs setup](#github-copilot)         | Remote API         | Budget and usage   |
-| Google AGY              | [Needs setup](#google-agy-quick-setup) | Remote API         | Quota              |
-| OpenAI                  | Automatic                              | Remote API         | Quota and credits  |
+| Google AGY              | [Needs setup](#google-agy-quick-setup) | Local CLI / Remote API         | Quota              |
+| OpenAI                  | Automatic                              | Local CLI / Remote API         | Quota and credits  |
 | OpenCode Zen            | Automatic                              | Remote API         | Budget and balance |
 | OpenRouter              | Automatic                              | Remote API         | Budget and spend   |
 | xAI                     | Automatic                              | Remote API         | Quota              |
@@ -440,11 +440,19 @@ OpenCode Quota runs two commands, each with its own sign-in. They are independen
 - `bl` must be in an absolute folder on the [service `PATH`](troubleshooting.md#service-environment). A native `bl` runs directly; npm's `bl.cmd` shim and bun's global `bl.exe` shim are run with the `node` on that `PATH`; other launchers are refused.
 - Cookie-based console scraping is not supported. After switching the CLI's console account, restart OpenCode or wait for the next live check.
 
-OpenCode Quota's Google integrations use independent community companion plugins. They are not endorsed by Google.
+The Google companion plugins below are independent community integrations.
 
 <a id="google-agy-quick-setup"></a>
 
 ### Google AGY
+
+With [`opencode-antigravity-acp`](https://github.com/AnotiaWang/opencode-antigravity-acp), Quota runs the official [`agy usage --json`](https://antigravity.google/docs/cli/commands/usage/) command. Install Antigravity CLI **1.5.22 or later**, sign in through `agy`, and check `agy usage --json` as the same user that runs the OpenCode backend. Quota uses the same `AGY_BIN` override as ACP. Set it to the absolute path of the executable if needed. Otherwise Quota searches the backend's `PATH` and common installation directories, including `~/.local/bin`.
+
+The Google AGY card shows each available quota window for shared pools such as Gemini and Claude/GPT, plus any model-specific pools reported by the CLI. It shows percentages or counts and includes reset times when the CLI supplies them. Disabled windows are omitted. Gemini API-key sessions do not have subscription quota in this command.
+
+An active ACP provider selects the CLI. With a configured legacy companion and no ACP provider, Quota continues to use the companion. Without either provider, Quota can discover an installed `agy` directly.
+
+#### Legacy Google AGY companion
 
 Use companion plugin [`@anthonyhaussman/opencode-agy-auth`](https://github.com/anthonyhaussman/opencode-agy-auth). OpenCode 2 needs its OpenCode 2 build, currently the alpha: `@anthonyhaussman/opencode-agy-auth@alpha`. Add it **before** `@slkiser/opencode-quota` in `opencode.json`, then sign in once and choose **Antigravity CLI (OAuth)**:
 
@@ -531,9 +539,18 @@ Create an Ollama API key, then set `OLLAMA_API_KEY` (or see [API keys](#api-keys
 
 ### OpenAI and xAI
 
-- **OpenAI:** ChatGPT quota needs a Codex login: `/connect` → OpenAI → **Codex browser (legacy)** or **Codex device code (legacy)**. OpenAI rejects **Sign in with ChatGPT** logins on ChatGPT's usage endpoint, so they show "ChatGPT quota unavailable for Sign in with ChatGPT", and stored API keys show "ChatGPT quota unavailable for API key", both without a ChatGPT request.
-- **Codex credits:** the existing OpenAI usage request also supplies `openai.codex_credits`; no extra login or request is needed. Decimal balances stay exact, including fractions in the sidebar, toasts and status line (`1,250.5`). The row shows only when OpenAI reports credits for the account: unlimited shows **Unlimited credits**, a malformed balance shows **No data**, and only an explicit zero shows zero. Credits accompany the selected OpenAI window in the status line; **one** detail shows the first item. Normal row hiding, renaming, ordering and paging settings apply. Failed refreshes keep the last balance with a warning.
+- **OpenAI with Sign in with ChatGPT:** Quota starts the official Codex app-server over stdio and calls [`account/rateLimits/read`](https://developers.openai.com/codex/app-server/#6-rate-limits-chatgpt). Install a current Codex CLI in the OpenCode backend and run `codex login` there if it needs a ChatGPT sign-in. Check `codex login status`. The backend needs `codex` on its `PATH` or an absolute executable path in `OPENCODE_QUOTA_CODEX_BIN`.
+- **What Codex measures:** The **Codex CLI** account label refers to the account and workspace selected in Codex. The app-server reports the base Codex allowance and any additional metered buckets available to that account. The base row IDs match the existing 5-hour, weekly and monthly keys where applicable. Additional buckets have separate row IDs. OpenCode's newer login uses the ChatGPT subscription at `api.openai.com/v1`. Neither its provider implementation nor the Codex protocol documents a model-to-bucket mapping or guarantees that requests through that login debit those same buckets. Use the same account and workspace for comparison. The plugin reads the quota without making an inference request.
+- **Legacy OpenAI connections:** **Codex browser (legacy)** and **Codex device code (legacy)** continue to use OpenCode's stored connections and the existing ChatGPT usage request. API keys still show their existing status. Each legacy login is checked independently.
+- **Codex credits:** both retrieval methods can supply `openai.codex_credits` within the quota response. Decimal balances stay exact, including fractions in the sidebar, toasts and status line (`1,250.5`). The row shows only when OpenAI reports credits for the account: unlimited shows **Unlimited credits**, a malformed balance shows **No data**, and only an explicit zero shows zero. Credits accompany the selected OpenAI window in the status line; **one** detail shows the first item. Normal row hiding, renaming, ordering and paging settings apply. Failed refreshes keep the last balance with a warning. The CLI can also report available reset credits and an individual spend limit.
 - **xAI:** reads OpenCode's xAI login and shows its Weekly window. A lookup of at most 2 seconds labels the plan xAI Lite, xAI SuperGrok or xAI Heavy; when it fails or the plan is unknown, the label is xAI SuperGrok.
+
+#### Native CLI troubleshooting
+
+- For Windows Desktop with a WSL backend, run the login and verification commands in the same WSL distro and as the same Linux user that runs the backend. Use Linux executables. A `PATH` change in an interactive shell only helps if the backend inherits it.
+- For **Not found**, check `command -v codex` or `command -v agy` in the backend environment. Update the native CLI if its quota command is unsupported. On a native Windows backend, use an absolute path to the executable if it is not on `PATH`.
+- For **Sign in again**, check the runtime's own sign-in. For **Timed out**, retry the CLI directly and, if needed, increase `providers.checking.requestTimeoutMs` in `opencode-quota/settings.jsonc`. Restart the backend after changing executable paths or switching native accounts.
+- Native quota uses the normal in-process cache and refresh schedule. Use the [JSON export file](external-integration.md#2-read-an-export-file) to read the last published native quota from another process.
 
 <a id="claude-api"></a>
 
