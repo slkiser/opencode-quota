@@ -1,4 +1,4 @@
-import type { RowAuthority, RowMethod, RowType } from "../core/types.js";
+import type { Amount, RowAuthority, RowMethod, RowType } from "../core/types.js";
 
 /**
  * Export types for external tool consumption.
@@ -31,6 +31,10 @@ interface QuotaExportEntryBase {
    * Absent when the row has no window.
    */
   window?: string;
+  /** Exact duration in minutes when supplied by the source. */
+  windowDurationMinutes?: number;
+  /** A source-reported remaining count, when available. */
+  remaining?: Amount;
   /** Unix seconds of the next source-backed reset. */
   resetAt?: number;
 }

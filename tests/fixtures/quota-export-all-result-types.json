@@ -16,6 +16,10 @@
           "ownership": "maintained",
           "authority": "provider_reported",
           "window": "Monthly",
+          "remaining": {
+            "decimal": "7500",
+            "unit": { "kind": "count", "unit": "token" }
+          },
           "resetAt": 1785542400,
           "renderType": "percent",
           "percentRemaining": 75

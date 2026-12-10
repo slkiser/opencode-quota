@@ -124,11 +124,13 @@ export function limitCards(
         current: current.has(group.providerId),
         rows: group.rows.map((item) => {
           const facts = rowFacts(item, group, place);
-          if (facts.percent === undefined) return facts;
+          if (facts.percent === undefined && !facts.reset) return facts;
           const resetsAtMs = Date.parse(item.row.resetsAt ?? "");
           return {
             ...facts,
-            level: barLevel(display.colors, facts.percent, facts.paceLevel),
+            ...(facts.percent !== undefined
+              ? { level: barLevel(display.colors, facts.percent, facts.paceLevel) }
+              : {}),
             ...(Number.isFinite(resetsAtMs) ? { resetsAtMs } : {}),
           };
         }),

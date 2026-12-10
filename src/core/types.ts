@@ -60,6 +60,8 @@ export type QuotaRow = {
   flag?: boolean;
   /** Text value, for example "Unlimited" or a custom provider's own summary. */
   text?: string;
+  /** Exact duration in minutes, when the source specifies one. */
+  windowDurationMinutes?: number;
   /** ISO time the window resets. */
   resetsAt?: string;
   /** ISO time the window started (pace marker and runs-out estimate). */

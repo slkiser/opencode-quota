@@ -431,6 +431,8 @@ describe("the export of each provider's last check", () => {
       "authority",
       "window",
       "resetAt",
+      "windowDurationMinutes",
+      "remaining",
       "renderType",
       "percentRemaining",
       "value",

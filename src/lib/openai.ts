@@ -134,6 +134,11 @@ const OPENAI_AUTH_CACHE_MAX_AGE_MS = 5_000;
 // authorizes Console APIs, not OpenAI.
 export const OPENAI_AUTH_SOURCE_KEYS = ["openai", "codex", "chatgpt"] as const;
 
+/** OpenCode 2 issues its direct ChatGPT token for api.openai.com. */
+export function isOpenAITokenSharingLogin(row: CredentialRow): boolean {
+  return row.value.methodID === "chatgpt-token-sharing";
+}
+
 type OpenAIAuthSourceKey = (typeof OPENAI_AUTH_SOURCE_KEYS)[number];
 
 export type OpenAICredits = { balance?: string; unlimited?: boolean };
@@ -196,7 +201,9 @@ export function resolveOpenAIOAuth(row: CredentialRow): ResolvedOpenAIOAuth {
  * The login OpenCode reports as active, the first of `openai`, `codex`, `chatgpt` with a token
  * or a resolve error (cached briefly).
  */
-export async function readOpenAIAuthCached(): Promise<ResolvedOpenAIOAuth> {
+export async function readOpenAIAuthCached(): Promise<
+  ResolvedOpenAIOAuth & { tokenSharing?: true }
+> {
   const rows = activeCredentialRows(
     await readActiveCredentialRowsCached({
       maxAgeMs: OPENAI_AUTH_CACHE_MAX_AGE_MS,
@@ -206,6 +213,7 @@ export async function readOpenAIAuthCached(): Promise<ResolvedOpenAIOAuth> {
   for (const sourceKey of OPENAI_AUTH_SOURCE_KEYS) {
     const row = rows.find((active) => active.integrationId === sourceKey);
     const oauth = row ? resolveOpenAIOAuth(row) : { state: "none" as const };
+    if (row && isOpenAITokenSharingLogin(row)) return { ...oauth, tokenSharing: true };
     if (oauth.state !== "none") return oauth;
   }
   return { state: "none" };

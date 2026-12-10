@@ -5,6 +5,7 @@
 import type { DebugDetail } from "../core/types.js";
 import type { QuotaProvider, QuotaProviderContext } from "../lib/entries.js";
 import {
+  isOpenAITokenSharingLogin,
   type OpenAILogin,
   type OpenAIResult,
   openaiLoginsIdentity,
@@ -12,7 +13,6 @@ import {
   readOpenAIAuthCached,
   readOpenAILogins,
 } from "../lib/openai.js";
-import type { CredentialRow } from "../lib/opencode-auth.js";
 import { isCanonicalProviderAvailable } from "../lib/provider-availability.js";
 import { modelProviderIncludesAny } from "../lib/provider-model-matching.js";
 import { resolveQuotaProviderSessionModelIdentity } from "../lib/quota-providers.js";
@@ -28,18 +28,8 @@ import {
   WEEKLY,
   windowRows,
 } from "./contract.js";
+import { fetchCodexQuota } from "./openai-codex.js";
 import { statusDetailsFromRecord } from "./result-helpers.js";
-
-/**
- * OpenCode 2's "Sign in with ChatGPT" login. Its token is scoped to
- * api.openai.com, and ChatGPT's usage endpoint rejects it with HTTP 401
- * `no_matching_rule` (#316), so it gets a status row instead of a request.
- */
-const TOKEN_SHARING_METHOD_ID = "chatgpt-token-sharing";
-
-function isTokenSharingLogin(row: CredentialRow): boolean {
-  return row.value.methodID === TOKEN_SHARING_METHOD_ID;
-}
 
 /** A row that says why a login has no ChatGPT quota number. */
 function statusRow(text: string): ProviderRow {
@@ -148,6 +138,8 @@ async function fetchActiveLoginQuota(
   requestTimeoutMs: number | undefined,
 ): Promise<{ attempted: boolean; accounts: AccountResult[] }> {
   const auth = await readOpenAIAuthCached();
+  if (auth.tokenSharing)
+    return { attempted: true, accounts: [await fetchCodexQuota(requestTimeoutMs)] };
   if (auth.state === "none") return { attempted: false, accounts: [] };
   const result = await queryOpenAIQuota({ requestTimeoutMs, auth });
   if (!result.success) {
@@ -163,7 +155,12 @@ export const openaiProvider: QuotaProvider = {
   id: "openai",
   cachePolicy: {
     kind: "resolved-auth",
-    resolveIdentity: async () => openaiLoginsIdentity(await readOpenAILogins()),
+    async resolveIdentity() {
+      const logins = await readOpenAILogins();
+      // Codex uses its own account; an OpenCode connection cannot key its disk cache.
+      if (logins.some(({ row }) => isOpenAITokenSharingLogin(row))) return null;
+      return openaiLoginsIdentity(logins);
+    },
   },
 
   async isAvailable(ctx: QuotaProviderContext): Promise<boolean> {
@@ -172,7 +169,9 @@ export const openaiProvider: QuotaProvider = {
       return true;
     }
     // Without an OpenAI alias, an OAuth sign-in or a stored API key counts.
-    return (await readOpenAILogins()).some(({ row, oauth }) => oauth || row.value.type === "api");
+    return (await readOpenAILogins()).some(
+      ({ row, oauth }) => oauth || isOpenAITokenSharingLogin(row) || row.value.type === "api",
+    );
   },
 
   matchesCurrentModel(model: string): boolean {
@@ -188,17 +187,14 @@ export const openaiProvider: QuotaProvider = {
     const requestTimeoutMs = ctx.config?.requestTimeoutMs;
     // Names span every stored account (OAuth and API key) so numbering and the
     // `(active)` marker match the accounts OpenCode actually holds.
+    const usesCodex = logins.some(({ row }) => isOpenAITokenSharingLogin(row));
+    const codex = usesCodex ? fetchCodexQuota(requestTimeoutMs) : undefined;
     const accounts = await fetchEachLogin({
       providerName: "OpenAI",
       logins,
       numberUnnamed: (row) => row.value.type === "api",
       async fetchLogin({ row, oauth: login }) {
-        if (isTokenSharingLogin(row)) {
-          return {
-            rows: [statusRow("ChatGPT quota unavailable for Sign in with ChatGPT")],
-            errors: [],
-          };
-        }
+        if (isOpenAITokenSharingLogin(row)) return null;
         if (row.value.type === "api") {
           if (row.resolveError !== undefined) {
             return {
@@ -222,6 +218,11 @@ export const openaiProvider: QuotaProvider = {
     });
 
     const debug = activeLoginStatusDetails(logins);
+    if (codex) {
+      const account = await codex;
+      if (logins[0] && isOpenAITokenSharingLogin(logins[0].row)) accounts.unshift(account);
+      else accounts.push(account);
+    }
     if (accounts.length > 0) return { attempted: true, accounts, debug };
     return { ...(await fetchActiveLoginQuota(requestTimeoutMs)), debug };
   },

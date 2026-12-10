@@ -135,6 +135,12 @@ export function rowFacts(item: VisibleRow, group: Pick<Group, "rows">, place: Pl
   const { words, nowMs } = place;
   const name = nameOf(item, group, place);
   const percent = row.percentRemaining;
+  const times = place.times ?? words.reset;
+  const resetMs = Date.parse(row.resetsAt ?? "");
+  const resetIn = (style: DurationStyle) =>
+    Number.isFinite(resetMs) ? formatDuration(resetMs - nowMs, style, words.resetDecimals) : "";
+  // Without a pace (the window's start unknown) the "percent" style shows the time alone.
+  const percentStyleTime = Number.isFinite(resetMs) ? largestUnit(resetMs - nowMs) : "";
   if (percent === undefined) {
     const compact =
       place.codexCredits === "compact" &&
@@ -145,17 +151,17 @@ export function rowFacts(item: VisibleRow, group: Pick<Group, "rows">, place: Pl
       row.amount.unit.unit === "credit"
         ? amountText({ ...row.amount, unit: { kind: "count", unit: "unit" } })
         : undefined;
-    return { id: row.id, name, value: compact ?? rowValueText(row), reset: "", shortReset: "" };
+    return {
+      id: row.id,
+      name,
+      value: compact ?? rowValueText(row),
+      reset: row.remaining ? (times === "percent" ? percentStyleTime : resetIn(times)) : "",
+      shortReset: row.remaining ? resetIn("short") : "",
+    };
   }
   const withWord =
     place.percent === "words" || (place.percent === "usedWord" && words.percent === "used");
-  const times = place.times ?? words.reset;
-  const resetMs = Date.parse(row.resetsAt ?? "");
-  const resetIn = (style: DurationStyle) =>
-    Number.isFinite(resetMs) ? formatDuration(resetMs - nowMs, style, words.resetDecimals) : "";
   const pace = paceOf(row, nowMs);
-  // Without a pace (the window's start unknown) the "percent" style shows the time alone.
-  const percentStyleTime = Number.isFinite(resetMs) ? largestUnit(resetMs - nowMs) : "";
   const reset =
     times !== "percent"
       ? resetIn(times)

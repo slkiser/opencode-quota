@@ -123,6 +123,16 @@ function checkRow(providerId: string, value: unknown): QuotaRow | string {
     if (!isQuotaWindow(value.window)) return "invalid window";
     row.window = value.window;
   }
+  if (value.windowDurationMinutes !== undefined) {
+    if (
+      typeof value.windowDurationMinutes !== "number" ||
+      !Number.isSafeInteger(value.windowDurationMinutes) ||
+      value.windowDurationMinutes <= 0
+    ) {
+      return "invalid window duration";
+    }
+    row.windowDurationMinutes = value.windowDurationMinutes;
+  }
   if (value.percentRemaining !== undefined) {
     if (typeof value.percentRemaining !== "number" || !Number.isFinite(value.percentRemaining)) {
       return "invalid percentRemaining";
@@ -152,6 +162,7 @@ function checkRow(providerId: string, value: unknown): QuotaRow | string {
   if (
     row.percentRemaining === undefined &&
     row.amount === undefined &&
+    row.remaining === undefined &&
     row.flag === undefined &&
     row.text === undefined
   ) {

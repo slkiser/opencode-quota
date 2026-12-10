@@ -45,6 +45,11 @@ function Row(props: { ctx: Context; row: LimitRow; words: Words; nowMs: number }
         <div class="oq-row oq-plain">
           <span class="oq-label">{props.row.name}</span>
           <span class="oq-value">{props.row.value}</span>
+          <Show when={props.row.reset}>
+            <div class="oq-sub">
+              {ctx.t("limits.resetsIn", { time: props.row.reset })} · {resetAt()}
+            </div>
+          </Show>
         </div>
       }
     >

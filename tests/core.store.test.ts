@@ -594,6 +594,7 @@ describe("quota store", () => {
     clock += waitMs - SECOND;
     expect(only(await store.snapshot()).rows).toEqual([]);
     await store.refresh({ reason: "poll" });
+    if (error) await store.refresh({ reason: "report" });
     expect(second.fetch).not.toHaveBeenCalled();
     clock += SECOND;
     await store.refresh({ reason: "poll" });

@@ -40,7 +40,9 @@ For a status bar or another tool that checks quota often. Turn on **Quota file (
 { "system": { "exportFile": true } }
 ```
 
-The file is `~/.cache/opencode/quota-export.json` (`$XDG_CACHE_HOME/opencode/quota-export.json` when `XDG_CACHE_HOME` is set); `system.exportPath` changes it. OpenCode's background service rewrites it each time its quota changes, and it keeps its last contents when OpenCode stops.
+The file is `~/.cache/opencode/quota-export.json` (`$XDG_CACHE_HOME/opencode/quota-export.json` when `XDG_CACHE_HOME` is set). Set `system.exportPath` to use a different path. OpenCode's background service rewrites the file when quota changes. The file keeps its last contents when OpenCode stops.
+
+Use this file for quota from Codex app-server (`providers.openai`) and Antigravity CLI (`providers["google-agy"]`). Their rows have `acquisitionMethod: "local_cli"`. The version 3 schema includes optional `windowDurationMinutes` for known durations and `remaining` for raw counts, with the existing `percentRemaining` and `resetAt` fields where available. Native quota rows are held in the backend's memory cache because it cannot key them to an OpenCode login. The disk-cache-only `show --json` command therefore omits them.
 
 <details>
 <summary><strong>tmux and Starship examples</strong></summary>
