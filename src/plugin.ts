@@ -418,9 +418,9 @@ export function createQuotaServerPlugin(
           name: "quota",
           description: "Quick look: your quota limits and the last 7 days of usage.",
           async execute(invocation) {
-            // /quota waits for the providers that are due a check; the rest show their last rows.
+            // /quota waits for due checks and can refill missing rows after a restart.
             const snapshot = forClients(
-              await store.refresh({ reason: "poll", sessionID: invocation.sessionID }),
+              await store.refresh({ reason: "report", sessionID: invocation.sessionID }),
             );
             // Without OpenCode's history the limits still show.
             const usage = await loadUsageReport({ range: DEFAULT_QUICK_LOOK_RANGE }).catch(

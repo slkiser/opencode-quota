@@ -1,8 +1,11 @@
-import { isAbsolute } from "node:path";
+import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { isAbsolute, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { rowsFromProviderResult } from "../src/core/rows.js";
 import type { QuotaSnapshot } from "../src/core/types.js";
 import { displayOf, limitCards } from "../src/gui/limits-model.js";
+import { readAntigravityUsage } from "../src/lib/antigravity-cli.js";
 import { findNativeBinary, runNativeQuota } from "../src/lib/native-quota-process.js";
 import { type CredentialRow, readCredentialRows } from "../src/lib/opencode-auth.js";
 import { buildQuotaExportFromSnapshot } from "../src/lib/quota-export.js";
@@ -366,6 +369,46 @@ describe("Antigravity CLI quota for ACP", () => {
     });
     expect(fetched.rows[1]?.resetsAt).toBeUndefined();
   });
+
+  it.skipIf(process.platform !== "linux")(
+    "discovers the Snap alias outside PATH and invokes it by its alias name",
+    async () => {
+      const snapBin = await mkdtemp(join(tmpdir(), "quota-snap-bin-"));
+      try {
+        const launcher = join(snapBin, "snap");
+        const alias = join(snapBin, "agy");
+        await writeFile(
+          launcher,
+          [
+            "#!/bin/sh",
+            '[ "${0##*/}" = agy ] && [ "$1 $2" = "usage --json" ] || exit 1',
+            `printf '%s\\n' '${JSON.stringify(agyResponse([]))}'`,
+          ].join("\n") + "\n",
+          { mode: 0o700 },
+        );
+        await symlink(launcher, alias);
+        vi.stubEnv("AGY_BIN", undefined);
+        vi.stubEnv("PATH", "");
+        const actual = await vi.importActual<typeof import("../src/lib/native-quota-process.js")>(
+          "../src/lib/native-quota-process.js",
+        );
+        // Redirect the system directory into the fixture without changing discovery or spawn.
+        vi.mocked(findNativeBinary).mockImplementationOnce((name, override, directories) =>
+          actual.findNativeBinary(
+            name,
+            override,
+            directories?.filter((dir) => dir === "/snap/bin").map(() => snapBin),
+          ),
+        );
+        vi.mocked(runNativeQuota).mockImplementationOnce(actual.runNativeQuota);
+
+        await expect(readAntigravityUsage(5000)).resolves.toEqual([]);
+        expect(runNativeQuota).toHaveBeenCalledWith(expect.objectContaining({ binary: alias }));
+      } finally {
+        await rm(snapBin, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("honors the ACP binary override and reports a missing executable", async () => {
     const executable = process.execPath;

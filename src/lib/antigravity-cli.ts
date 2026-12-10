@@ -26,6 +26,7 @@ export function antigravityBinary(): string | undefined {
           "/usr/local/bin",
           "/opt/Antigravity/bin",
           "/usr/bin",
+          ...(process.platform === "linux" ? ["/snap/bin"] : []),
         ];
   return findNativeBinary("agy", process.env.AGY_BIN?.trim(), directories);
 }

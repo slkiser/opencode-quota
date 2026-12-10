@@ -32,6 +32,7 @@ export function findNativeBinary(
     if (!isAbsolute(candidate)) return false;
     try {
       accessSync(candidate, constants.X_OK);
+      // Follow symlinks for the check, then spawn the original alias (e.g. /snap/bin/agy).
       return statSync(candidate).isFile();
     } catch {
       return false;

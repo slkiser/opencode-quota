@@ -5,9 +5,9 @@ const CONFIG_PROVIDER_IDS = Object.keys(QUOTA_PROVIDER_CATALOG).map((id) =>
 );
 
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { parse as parseJsonc } from "jsonc-parser";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { QuotaSnapshot } from "../src/core/types.js";
@@ -1031,6 +1031,46 @@ describe("server quota RPC", () => {
         }
       },
     );
+
+    it("loads memory-only Antigravity quota in the first report after a restart", async () => {
+      const now = Date.parse("2026-12-10T12:00:00Z");
+      vi.spyOn(Date, "now").mockReturnValue(now);
+      await mkdir(dirname(SNAPSHOT_FILE), { recursive: true });
+      await writeFile(
+        SNAPSHOT_FILE,
+        JSON.stringify({
+          version: 2,
+          entries: {},
+          lastChecks: { "google-agy": { checkedAtMs: now - 1000, failures: 0 } },
+        }),
+      );
+      const fetch = vi.fn().mockResolvedValue(
+        answer({
+          name: "Antigravity CLI",
+          rows: [
+            percentRow("gemini.five_hour", "Gemini 5h", 62, { method: "local_cli" }),
+            percentRow("gemini.weekly", "Gemini Weekly", 84, { method: "local_cli" }),
+          ],
+        }),
+      );
+      mocks.getProviders.mockReturnValue([
+        provider("google-agy", fetch, {
+          cachePolicy: { kind: "resolved-auth", resolveIdentity: async () => null },
+        }),
+      ]);
+      const { call, quota } = await setupServer({ openCodeProviders: ["antigravity-acp"] });
+      await call("refresh", { reason: "poll" });
+      expect(fetch).not.toHaveBeenCalled();
+
+      const report = await quota();
+      expect(report).toContain("Google AGY");
+      expect(report).toContain("62% left");
+      expect(report).toContain("84% left");
+      expect(fetch).toHaveBeenCalledOnce();
+
+      expect(await quota()).toBe(report);
+      expect(fetch).toHaveBeenCalledOnce();
+    });
 
     it("waits before asking a failed provider again; a manual refresh asks at once", async () => {
       useQuotaSettings({

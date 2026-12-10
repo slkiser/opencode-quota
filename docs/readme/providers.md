@@ -446,7 +446,7 @@ The Google companion plugins below are independent community integrations.
 
 ### Google AGY
 
-With [`opencode-antigravity-acp`](https://github.com/AnotiaWang/opencode-antigravity-acp), Quota runs the official [`agy usage --json`](https://antigravity.google/docs/cli/commands/usage/) command. Install Antigravity CLI **1.5.22 or later**, sign in through `agy`, and check `agy usage --json` as the same user that runs the OpenCode backend. Quota uses the same `AGY_BIN` override as ACP. Set it to the absolute path of the executable if needed. Otherwise Quota searches the backend's `PATH` and common installation directories, including `~/.local/bin`.
+With [`opencode-antigravity-acp`](https://github.com/AnotiaWang/opencode-antigravity-acp), Quota runs the official [`agy usage --json`](https://antigravity.google/docs/cli/commands/usage/) command. Install Antigravity CLI **1.5.22 or later**, sign in through `agy`, and check `agy usage --json` as the same user that runs the OpenCode backend. Quota uses the same `AGY_BIN` override as ACP. Set it to the absolute path of the executable if needed. Otherwise Quota searches the backend's `PATH` and common installation directories, including `~/.local/bin` and `/snap/bin` on Linux. For a Snap install, Quota invokes the `agy` launcher under `/snap/bin` directly, even when the backend's `PATH` omits that directory.
 
 The Google AGY card shows each available quota window for shared pools such as Gemini and Claude/GPT, plus any model-specific pools reported by the CLI. It shows percentages or counts and includes reset times when the CLI supplies them. Disabled windows are omitted. Gemini API-key sessions do not have subscription quota in this command.
 
@@ -545,12 +545,14 @@ Create an Ollama API key, then set `OLLAMA_API_KEY` (or see [API keys](#api-keys
 - **Codex credits:** both retrieval methods can supply `openai.codex_credits` within the quota response. Decimal balances stay exact, including fractions in the sidebar, toasts and status line (`1,250.5`). The row shows only when OpenAI reports credits for the account: unlimited shows **Unlimited credits**, a malformed balance shows **No data**, and only an explicit zero shows zero. Credits accompany the selected OpenAI window in the status line; **one** detail shows the first item. Normal row hiding, renaming, ordering and paging settings apply. Failed refreshes keep the last balance with a warning. The CLI can also report available reset credits and an individual spend limit.
 - **xAI:** reads OpenCode's xAI login and shows its Weekly window. A lookup of at most 2 seconds labels the plan xAI Lite, xAI SuperGrok or xAI Heavy; when it fails or the plan is unknown, the label is xAI SuperGrok.
 
-#### Native CLI troubleshooting
+#### Native CLI validation and troubleshooting
+
+Both adapters were validated in OpenCode Desktop 2.5.1 on Windows with a WSL2 backend. Codex reported its five-hour and weekly limits plus available reset credits. The Antigravity CLI, installed via Snap, returned both Gemini quota windows.
 
 - For Windows Desktop with a WSL backend, run the login and verification commands in the same WSL distro and as the same Linux user that runs the backend. Use Linux executables. A `PATH` change in an interactive shell only helps if the backend inherits it.
 - For **Not found**, check `command -v codex` or `command -v agy` in the backend environment. Update the native CLI if its quota command is unsupported. On a native Windows backend, use an absolute path to the executable if it is not on `PATH`.
 - For **Sign in again**, check the runtime's own sign-in. For **Timed out**, retry the CLI directly and, if needed, increase `providers.checking.requestTimeoutMs` in `opencode-quota/settings.jsonc`. Restart the backend after changing executable paths or switching native accounts.
-- Native quota uses the normal in-process cache and refresh schedule. Use the [JSON export file](external-integration.md#2-read-an-export-file) to read the last published native quota from another process.
+- Native quota rows are held in memory. After restarting the backend, `/quota` can recheck a provider immediately if its last check succeeded and its rows are missing. Background checks and failed checks still follow the existing refresh schedule and backoff. Use the [JSON export file](external-integration.md#2-read-an-export-file) to read the last published native quota from another process.
 
 <a id="claude-api"></a>
 
