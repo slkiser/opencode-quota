@@ -162,7 +162,7 @@ Gemini CLI works only with Gemini Code Assist Standard or Enterprise (organizati
 | Symptom                             | Fix |
 | ----------------------------------- | --- |
 | Config is invalid                   | Fix or remove the reported higher-priority source; an invalid source blocks fallback on purpose. |
-| Session expired                     | Sign in again at `platform.xiaomimimo.com`, copy a fresh Cookie header ([how](providers.md#xiaomi-mimo)), and update the same source. |
+| Session expired                     | Sign in again at `mimo.mi.com/platform`, copy a fresh Cookie header ([how](providers.md#xiaomi-mimo)), and update the same source. |
 
 </details>
 

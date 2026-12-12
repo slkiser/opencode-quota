@@ -302,6 +302,7 @@ export function resolveCursorModel(rawModelId?: string): CursorResolvedModel {
   // `default[]` is another id for Cursor's Auto model.
   let localModel = model === "default[]" ? "auto" : model;
   if (model === "gpt-5.6-sol-1m") localModel = "gpt-5.6-sol";
+  if (model === "claude-fable-5-2-1m") localModel = "claude-fable-5-2";
   if (Object.hasOwn(CURSOR_LOCAL_PRICING, localModel)) {
     const autoComposer =
       localModel === "auto" || localModel.startsWith("composer-") || localModel.startsWith("grok-");

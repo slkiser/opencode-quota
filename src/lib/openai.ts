@@ -286,7 +286,8 @@ function parseUsageResponse(data: OpenAIUsageResponse): OpenAIResult {
       windows[parsed.kind] = parsed.value;
     } else if (
       existing.percentRemaining !== parsed.value.percentRemaining ||
-      existing.resetTimeIso !== parsed.value.resetTimeIso
+      existing.resetTimeIso !== parsed.value.resetTimeIso ||
+      existing.fixedWindow?.startedAtIso !== parsed.value.fixedWindow?.startedAtIso
     ) {
       delete windows[parsed.kind];
       conflictingKinds.add(parsed.kind);
