@@ -56,6 +56,7 @@ const TUI_MAY_REACH = [
   "lib/home-dir-display.js",
   "lib/http.js",
   "lib/json-guards.js",
+  "lib/jsonc.js",
   "lib/modelsdev-pricing.js",
   "lib/opencode-runtime-paths.js",
   "lib/pricing-key.js",

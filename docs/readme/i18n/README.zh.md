@@ -39,7 +39,7 @@ opencode plugin add @slkiser/opencode-quota
 重启 OpenCode，然后输入 `/quota`。会打开一个显示你各项限额的窗口。点击标签页 Usage（用量）、Limits（限额）、Plugin（插件）或某个 Settings（设置）标签页，或按 `tab` 在它们之间切换；点击或按 `esc` 关闭窗口。
 
 > [!IMPORTANT]
-> 需要 OpenCode `2.0.26+`；终端命令还需要 Node.js `22.13+` 或 `23.4+`。
+> OpenCode 2.x（`2.0.28+`）请使用 v6（`@latest`）。v4.x（`@4`）仅适用于 OpenCode 1.x。终端命令还需要 Node.js `22.13+` 或 `23.4+`。
 
 > [!NOTE]
 > 还在用 OpenCode 1？请改为运行 `npx @slkiser/opencode-quota@4 init`，并参见 [OpenCode 1 的 README](https://github.com/slkiser/opencode-quota/blob/release/4.x/README.md)。

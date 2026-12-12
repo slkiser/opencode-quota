@@ -8,8 +8,8 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type ParseError, parse } from "jsonc-parser";
 import { isRecord } from "../lib/json-guards.js";
+import { type ParseError, parse } from "../lib/jsonc.js";
 import {
   type CheckedSetting,
   checkSetting,

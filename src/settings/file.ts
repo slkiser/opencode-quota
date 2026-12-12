@@ -7,15 +7,6 @@ import { type FSWatcher, type Stats, unwatchFile, watch, watchFile } from "node:
 import { chmod, lstat, mkdir, readFile, realpath } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
-  applyEdits,
-  createScanner,
-  findNodeAtLocation,
-  modify,
-  type ParseError,
-  parseTree,
-  printParseErrorCode,
-} from "jsonc-parser";
-import {
   type ConfigWriteTargetSnapshot,
   configWriteTargetsEqual,
   NEW_CONFIG_DIRECTORY_MODE,
@@ -24,6 +15,15 @@ import {
   writeResolvedConfigText,
 } from "../lib/config-write-target.js";
 import { type LockFence, LockLostError, withFileLock } from "../lib/file-lock.js";
+import {
+  applyEdits,
+  createScanner,
+  findNodeAtLocation,
+  modify,
+  type ParseError,
+  parseTree,
+  printParseErrorCode,
+} from "../lib/jsonc.js";
 import { getOpencodeRuntimeDirs } from "../lib/opencode-runtime-paths.js";
 import { findUnreadV5Files, planV5Conversion, type V5Conversion } from "./convert.js";
 import {
