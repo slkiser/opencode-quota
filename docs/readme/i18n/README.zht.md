@@ -89,6 +89,8 @@ opencode plugin add @slkiser/opencode-quota
 
 例如 `/quota_usage 30d` 或 `/quota_usage between 2026-09-01 2026-09-25`。在終端機中，無論 OpenCode 是否開啟，`npx @slkiser/opencode-quota@latest show` 都會顯示你的配額，`npx @slkiser/opencode-quota@latest status` 會檢查你的設定（[兩者的差異](../troubleshooting.md#terminal-commands)）。加上 `--help` 可查看所有選項。
 
+用量報告會優先將目前專案的本機 OpenCode 價格（`opencode.json` 或 `opencode.jsonc` 中的 `providers.<provider>.models.<model>.cost`）套用至顯示的全部歷史紀錄，包括快取費率、零價格和依上下文長度分級的價格。Cursor 估算和本機預算仍使用自動比對的價格。
+
 ## 設定
 
 - 在 `/quota_settings`（TUI）或 Desktop 設定中的 Quota 頁面變更設定。兩者都會儲存到 OpenCode 設定資料夾中的 `opencode-quota/settings.jsonc`，並保留你的註解。
