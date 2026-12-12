@@ -554,26 +554,26 @@ Xiaomi MiMo reads the signed-in dashboard API for one provider-reported **Monthl
 Use exactly one trusted credential source. The environment variable has priority:
 
 ```bash
-export MIMO_USAGE_COOKIE='api-platform_serviceToken=...; userId=...'
+export MIMO_USAGE_COOKIE='mimo-mi-st_serviceToken=...; userId=...'
 ```
 
 Or create the trusted user/global OpenCode runtime file `opencode-quota/mimo.json` (commonly `~/.config/opencode/opencode-quota/mimo.json`):
 
 ```json
 {
-  "cookie": "api-platform_serviceToken=...; userId=..."
+  "cookie": "mimo-mi-st_serviceToken=...; userId=..."
 }
 ```
 
 Do not put this credential in a repository or workspace config. A present invalid environment value or higher-priority `mimo.json` blocks lower-priority files instead of falling back.
 
-The value may start with `Cookie:`. OpenCode Quota rejects line breaks, requires `api-platform_serviceToken` and `userId`, keeps optional `api-platform_ph` and `api-platform_slh`, and removes every other cookie before requests.
+The value may start with `Cookie:` and must fit on one line. Include `userId` and `mimo-mi-st_serviceToken`. OpenCode Quota also keeps `mimo-mi-st_ph` and `mimo-mi-st_slh` when present. The same three names with the legacy `api-platform_` prefix are accepted. All other cookies are discarded.
 
 To copy the value manually:
 
-1. Sign in at `platform.xiaomimimo.com`.
+1. Sign in at [MiMo Platform](https://mimo.mi.com/platform/).
 2. Open the browser Developer Tools, then **Network**.
-3. Refresh the dashboard and select the `/api/v1/balance` request.
+3. Refresh the dashboard and select the `/platform/api/v1/balance` request.
 4. Copy its **Request Headers → Cookie** value into the environment variable or trusted file above.
 
 The confirmed OpenCode provider IDs are `xiaomi`, `xiaomi-token-plan-cn`, `xiaomi-token-plan-ams`, and `xiaomi-token-plan-sgp`. In manual provider mode, put canonical `xiaomi` in `enabledProviders`.

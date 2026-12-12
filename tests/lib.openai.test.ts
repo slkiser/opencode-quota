@@ -251,6 +251,29 @@ describe("openai auth resolution", () => {
     });
   });
 
+  it("classifies exactly 30 days as monthly and ignores a near miss", async () => {
+    mockOpenAIUsageResponse({
+      rate_limit: {
+        primary_window: { used_percent: 33, limit_window_seconds: 2_592_000 },
+        secondary_window: { used_percent: 40, limit_window_seconds: 2_592_001 },
+      },
+    });
+
+    const out = await queryOpenAIQuota();
+    expect(out && out.success ? out.windows : {}).toEqual({ monthly: { percentRemaining: 67 } });
+  });
+
+  it("rejects conflicting monthly windows across both recognized durations", async () => {
+    mockOpenAIUsageResponse({
+      rate_limit: {
+        primary_window: { used_percent: 33, limit_window_seconds: 2_592_000 },
+        secondary_window: { used_percent: 40, limit_window_seconds: 2_628_000 },
+      },
+    });
+
+    await expect(queryOpenAIQuota()).resolves.toEqual({ success: false, error: "No quota data" });
+  });
+
   it("parses the sanitized Business individual spend limit as monthly quota", async () => {
     mockOpenAIUsageResponse(businessIndividualLimitUsage);
 

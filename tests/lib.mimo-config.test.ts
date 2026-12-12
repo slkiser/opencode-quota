@@ -1,6 +1,6 @@
-import { mkdir, mkdtemp, rm, writeFile } from "fs/promises";
-import { tmpdir } from "os";
-import { join } from "path";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -62,7 +62,27 @@ describe("MiMo config resolution", () => {
     ).toBe("api-platform_serviceToken=service; userId=user");
   });
 
+  it("retains the MiMo console cookies and discards unrelated names", async () => {
+    const { normalizeMimoCookieHeader } = await import("../src/lib/mimo-config.js");
+
+    expect(
+      normalizeMimoCookieHeader(
+        "Cookie: mimo-mi-st_slh=slh; userId=user; mimo-mi-st_other=drop; " +
+          "mimo-mi-st_serviceToken=service; mimo-mi-st_ph=ph",
+      ),
+    ).toBe("mimo-mi-st_serviceToken=service; userId=user; mimo-mi-st_ph=ph; mimo-mi-st_slh=slh");
+    expect(normalizeMimoCookieHeader("userId=user; mimo-mi-st_serviceToken=service")).toBe(
+      "mimo-mi-st_serviceToken=service; userId=user",
+    );
+  });
+
   it.each([
+    ["missing console user id", "mimo-mi-st_serviceToken=service"],
+    ["missing console service token", "mimo-mi-st_ph=ph; userId=user"],
+    [
+      "duplicate console service token",
+      "mimo-mi-st_serviceToken=first; userId=user; mimo-mi-st_serviceToken=second",
+    ],
     ["missing service token", "userId=user"],
     ["missing user id", "api-platform_serviceToken=service"],
     [

@@ -20,6 +20,7 @@ const identityMocks = vi.hoisted(() => ({
 
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   buildClaudeCommandInvocation,
@@ -144,6 +145,8 @@ function authenticatedWithoutQuotaSteps(count: number): ExecSequenceStep[] {
 }
 
 beforeEach(() => {
+  vi.stubEnv("CLAUDE_CONFIG_DIR");
+  vi.stubEnv("CLAUDE_SECURESTORAGE_CONFIG_DIR");
   readAuthFileCachedMock.mockResolvedValue(null);
 });
 
@@ -526,18 +529,18 @@ describe("Claude CLI diagnostics", () => {
     const invocation = buildClaudeCommandInvocation(
       String.raw`C:\Users\alice\AppData\Roaming\npm\claude.cmd`,
       ["auth", "status", "--json"],
-      { platform: "win32", comspec: "C:\\Windows\\System32\\cmd.exe" },
+      { platform: "win32", comspec: String.raw`C:\Windows\System32\cmd.exe` },
     );
 
     expect(invocation).toEqual({
-      file: "C:\\Windows\\System32\\cmd.exe",
+      file: String.raw`C:\Windows\System32\cmd.exe`,
       args: [
         "/d",
         "/s",
         "/c",
         String.raw`""C:\Users\alice\AppData\Roaming\npm\claude.cmd" "auth" "status" "--json""`,
       ],
-      display: "C:\\Users\\alice\\AppData\\Roaming\\npm\\claude.cmd auth status --json",
+      display: String.raw`C:\Users\alice\AppData\Roaming\npm\claude.cmd auth status --json`,
       windowsVerbatimArguments: true,
     });
   });
@@ -545,11 +548,11 @@ describe("Claude CLI diagnostics", () => {
   it("keeps Windows PATH-based Claude commands behind cmd.exe", () => {
     const invocation = buildClaudeCommandInvocation("claude.exe", ["--version"], {
       platform: "win32",
-      comspec: "C:\\Windows\\System32\\cmd.exe",
+      comspec: String.raw`C:\Windows\System32\cmd.exe`,
     });
 
     expect(invocation).toEqual({
-      file: "C:\\Windows\\System32\\cmd.exe",
+      file: String.raw`C:\Windows\System32\cmd.exe`,
       args: ["/d", "/s", "/c", '""claude.exe" "--version""'],
       display: "claude.exe --version",
       windowsVerbatimArguments: true,
@@ -559,7 +562,7 @@ describe("Claude CLI diagnostics", () => {
   it("gives cmd.exe one /c command line that /s can unwrap", () => {
     const { args } = buildClaudeCommandInvocation("claude", ["auth", "status", "--json"], {
       platform: "win32",
-      comspec: "C:\\Windows\\System32\\cmd.exe",
+      comspec: String.raw`C:\Windows\System32\cmd.exe`,
     });
 
     // `/s` drops the first and last quote; what is left must still quote every word.
@@ -602,7 +605,7 @@ describe("Claude CLI diagnostics", () => {
     const invocation = buildClaudeCommandInvocation(
       "C:/Users/alice/.local/bin/claude.exe",
       ["auth", "status", "--json"],
-      { platform: "win32", comspec: "C:\\Windows\\System32\\cmd.exe" },
+      { platform: "win32", comspec: String.raw`C:\Windows\System32\cmd.exe` },
     );
 
     expect(invocation).toEqual({
@@ -663,7 +666,7 @@ describe("Claude CLI diagnostics", () => {
     ]);
 
     await getAnthropicDiagnostics({
-      binaryPath: "C:\\Users\\alice\\AppData\\Roaming\\npm\\claude.cmd",
+      binaryPath: String.raw`C:\Users\alice\AppData\Roaming\npm\claude.cmd`,
     });
 
     expect(execFileMock).toHaveBeenCalledTimes(2);
@@ -848,6 +851,52 @@ describe("Claude CLI diagnostics", () => {
     await expect(hasAnthropicCredentialsConfigured()).resolves.toBe(true);
     expect(readFileMock).not.toHaveBeenCalled();
     expect(fetchWithTimeoutMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [undefined, join(homedir(), ".claude")],
+    ["", ""],
+    [" ./cafe\u0301/work/ ", " ./caf\u00e9/work/ "],
+    [String.raw`C:\Users\example\.claude-work`, String.raw`C:\Users\example\.claude-work`],
+  ] as const)("reads config %j and isolates caches", async (config, directory) => {
+    setProcessPlatform("linux");
+    mockExecSequence(authenticatedWithoutQuotaSteps(2));
+    readFileMock.mockResolvedValue(
+      JSON.stringify({ claudeAiOauth: { accessToken: "fake-token" } }),
+    );
+    fetchResponseMock.mockResolvedValue(mockJsonResponse(fableWeeklyUsage));
+    await getAnthropicDiagnostics();
+    vi.stubEnv("CLAUDE_CONFIG_DIR", config);
+    const diagnostics = await getAnthropicDiagnostics();
+    expect(readFileMock.mock.lastCall).toEqual([join(directory, ".credentials.json"), "utf8"]);
+    expect(execFileMock).toHaveBeenCalledTimes(config === undefined ? 2 : 4);
+    expect(diagnostics.quotaSource).toBe("claude-credentials-oauth-api");
+  });
+
+  it.each([
+    [undefined, undefined, ""],
+    ["", undefined, ""],
+    [" ./cafe\u0301/../work/ ", undefined, "-98f31abc"],
+    ["./work", "", ""],
+    ["./work", " ./secure\u0301/ ", "-57003dc5"],
+    [undefined, " ./secure\u0301/ ", "-57003dc5"],
+  ])("selects the Keychain service (%j, %j)", async (config, secure, suffix) => {
+    setProcessPlatform("darwin");
+    vi.stubEnv("CLAUDE_CONFIG_DIR", config);
+    vi.stubEnv("CLAUDE_SECURESTORAGE_CONFIG_DIR", "./previous-secure-storage");
+    const steps = [...authenticatedWithoutQuotaSteps(1), { code: 44 }];
+    mockExecSequence([...steps, ...steps]);
+    readFileMock.mockRejectedValue(Object.assign(new Error("missing"), { code: "ENOENT" }));
+    await getAnthropicDiagnostics();
+    vi.stubEnv("CLAUDE_SECURESTORAGE_CONFIG_DIR", secure);
+    const diagnostics = await getAnthropicDiagnostics();
+    const service = `Claude Code-credentials${suffix}`;
+    expect(execFileMock.mock.lastCall?.slice(0, 2)).toEqual([
+      "security",
+      ["find-generic-password", "-s", service, "-w"],
+    ]);
+    expect(execFileMock).toHaveBeenCalledTimes(6);
+    expect(diagnostics.message).toContain(`macOS Keychain service ${service} or`);
   });
 
   it("falls back to Claude OAuth usage when local Claude auth omits quota windows", async () => {

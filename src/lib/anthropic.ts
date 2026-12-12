@@ -580,12 +580,45 @@ function parseOAuthUsageResponse(data: unknown): AnthropicQuotaResult | null {
   return null;
 }
 
-function getClaudeCredentialsPath(): string {
-  return join(homedir(), ".claude", ".credentials.json");
+/** Claude Code preserves an explicitly empty config directory and normalizes Unicode only. */
+function getClaudeConfigDir(): string {
+  return (process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude")).normalize("NFC");
 }
 
-function getClaudeKeychainLocation(): string {
-  return `macOS Keychain service ${sanitizeDisplayText(CLAUDE_CODE_CREDENTIALS_SERVICE)}`;
+function getClaudeCredentialsPath(): string {
+  return join(getClaudeConfigDir(), ".credentials.json");
+}
+
+/** Match Claude Code's storage identity, hashing before path joining can change the value. */
+function getClaudeKeychainCredentialsService(): string {
+  const secureStorageConfigDir = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+  // An empty secure-storage override selects the default item even with a custom config dir.
+  if (secureStorageConfigDir === "") {
+    return CLAUDE_CODE_CREDENTIALS_SERVICE;
+  }
+  if (secureStorageConfigDir === undefined && !process.env.CLAUDE_CONFIG_DIR) {
+    return CLAUDE_CODE_CREDENTIALS_SERVICE;
+  }
+
+  const directory =
+    secureStorageConfigDir === undefined
+      ? getClaudeConfigDir()
+      : secureStorageConfigDir.normalize("NFC");
+  const suffix = createHash("sha256").update(directory).digest("hex").slice(0, 8);
+  return `${CLAUDE_CODE_CREDENTIALS_SERVICE}-${suffix}`;
+}
+
+function getClaudeProbeCacheKey(binaryPath: string): string {
+  // Secure storage can switch accounts without changing the config directory or file path.
+  return JSON.stringify([
+    binaryPath,
+    getClaudeCredentialsPath(),
+    getClaudeKeychainCredentialsService(),
+  ]);
+}
+
+function getClaudeKeychainLocation(service: string): string {
+  return `macOS Keychain service ${sanitizeDisplayText(service)}`;
 }
 
 function getClaudeCredentialsNotFoundDetail(locations: string[]): string {
@@ -702,11 +735,12 @@ async function readClaudeCredentialsAccessTokenFromMacOSKeychain(): Promise<Clau
     return null;
   }
 
-  const location = getClaudeKeychainLocation();
+  const service = getClaudeKeychainCredentialsService();
+  const location = getClaudeKeychainLocation(service);
   const result = await runCredentialCommand("security", [
     "find-generic-password",
     "-s",
-    CLAUDE_CODE_CREDENTIALS_SERVICE,
+    service,
     "-w",
   ]);
 
@@ -1381,8 +1415,9 @@ async function getCachedAnthropicLocalDiagnostics(
   options: AnthropicProbeOptions = {},
 ): Promise<AnthropicLocalDiagnostics> {
   const binaryPath = resolveAnthropicBinaryPath(options.binaryPath);
+  const cacheKey = getClaudeProbeCacheKey(binaryPath);
   const now = Date.now();
-  const cached = localDiagnosticsCache.get(binaryPath) ?? {
+  const cached = localDiagnosticsCache.get(cacheKey) ?? {
     timestamp: 0,
     value: null,
   };
@@ -1400,14 +1435,14 @@ async function getCachedAnthropicLocalDiagnostics(
   }
 
   const inFlight = probeAnthropicLocalDiagnostics({ binaryPath }).then((value) => {
-    localDiagnosticsCache.set(binaryPath, {
+    localDiagnosticsCache.set(cacheKey, {
       timestamp: Date.now(),
       value,
     });
     return value;
   });
 
-  localDiagnosticsCache.set(binaryPath, {
+  localDiagnosticsCache.set(cacheKey, {
     timestamp: cached.timestamp,
     value: cached.value,
     inFlight,
@@ -1416,9 +1451,9 @@ async function getCachedAnthropicLocalDiagnostics(
   try {
     return await inFlight;
   } finally {
-    const latest = localDiagnosticsCache.get(binaryPath);
+    const latest = localDiagnosticsCache.get(cacheKey);
     if (latest?.inFlight === inFlight) {
-      localDiagnosticsCache.set(binaryPath, {
+      localDiagnosticsCache.set(cacheKey, {
         timestamp: latest.timestamp,
         value: latest.value,
       });
@@ -1430,8 +1465,9 @@ export async function getAnthropicDiagnostics(
   options: AnthropicProbeOptions = {},
 ): Promise<AnthropicDiagnostics> {
   const binaryPath = resolveAnthropicBinaryPath(options.binaryPath);
+  const cacheKey = getClaudeProbeCacheKey(binaryPath);
   const now = Date.now();
-  const cached = diagnosticsCache.get(binaryPath) ?? {
+  const cached = diagnosticsCache.get(cacheKey) ?? {
     timestamp: 0,
     value: null,
   };
@@ -1531,7 +1567,7 @@ export async function getAnthropicDiagnostics(
     quotaCheckedAtMs = fallbackQuota.checkedAtMs;
     return diagnostics;
   })().then((value) => {
-    diagnosticsCache.set(binaryPath, {
+    diagnosticsCache.set(cacheKey, {
       timestamp: Date.now(),
       value,
       ...(quotaCheckedAtMs !== undefined ? { quotaCheckedAtMs } : {}),
@@ -1539,7 +1575,7 @@ export async function getAnthropicDiagnostics(
     return value;
   });
 
-  diagnosticsCache.set(binaryPath, {
+  diagnosticsCache.set(cacheKey, {
     timestamp: cached.timestamp,
     value: cached.value,
     ...(cached.quotaCheckedAtMs !== undefined ? { quotaCheckedAtMs: cached.quotaCheckedAtMs } : {}),
@@ -1549,9 +1585,9 @@ export async function getAnthropicDiagnostics(
   try {
     return await inFlight;
   } finally {
-    const latest = diagnosticsCache.get(binaryPath);
+    const latest = diagnosticsCache.get(cacheKey);
     if (latest?.inFlight === inFlight) {
-      diagnosticsCache.set(binaryPath, {
+      diagnosticsCache.set(cacheKey, {
         timestamp: latest.timestamp,
         value: latest.value,
         ...(latest.quotaCheckedAtMs !== undefined

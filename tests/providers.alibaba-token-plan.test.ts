@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { QuotaToastEntry } from "../src/lib/entries.js";
@@ -152,6 +155,15 @@ describe("alibaba-token-plan provider", () => {
   });
 
   it("keeps Coding Plan fetch successful while Token Plan fails", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "oq-alibaba-token-plan-test-"));
+    vi.stubEnv("HOME", tempDir);
+    vi.stubEnv("USERPROFILE", tempDir);
+    vi.stubEnv("XDG_DATA_HOME", tempDir);
+    vi.stubEnv("XDG_CONFIG_HOME", tempDir);
+    vi.stubEnv("XDG_STATE_HOME", tempDir);
+    vi.stubEnv("XDG_CACHE_HOME", tempDir);
+    vi.stubEnv("APPDATA", tempDir);
+    vi.stubEnv("LOCALAPPDATA", tempDir);
     const originalKey = process.env.ALIBABA_API_KEY;
     process.env.ALIBABA_API_KEY = "coding-plan-non-regression-key";
     try {
@@ -175,6 +187,7 @@ describe("alibaba-token-plan provider", () => {
       expect(JSON.stringify(codingOut)).not.toContain("Alibaba Personal Token Plan");
       expect(JSON.stringify(codingOut)).not.toContain("bl auth login");
     } finally {
+      rmSync(tempDir, { recursive: true, force: true });
       if (originalKey === undefined) delete process.env.ALIBABA_API_KEY;
       else process.env.ALIBABA_API_KEY = originalKey;
     }

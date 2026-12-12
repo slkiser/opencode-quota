@@ -229,16 +229,16 @@ describe("queryMimoDashboard", () => {
     expect(result.detail.state).toBe("success");
     expect(result.balance.state).toBe("success");
     expect(mocks.fetchWithTimeout.mock.calls.map((call) => call[0])).toEqual([
-      "https://platform.xiaomimimo.com/api/v1/tokenPlan/usage",
-      "https://platform.xiaomimimo.com/api/v1/tokenPlan/detail",
-      "https://platform.xiaomimimo.com/api/v1/balance",
+      "https://mimo.mi.com/platform/api/v1/tokenPlan/usage",
+      "https://mimo.mi.com/platform/api/v1/tokenPlan/detail",
+      "https://mimo.mi.com/platform/api/v1/balance",
     ]);
 
     for (const [url, options] of mocks.fetchWithTimeout.mock.calls as [
       string,
       MockTimeoutOptions,
     ][]) {
-      expect(url).toMatch(/^https:\/\/platform\.xiaomimimo\.com\/api\/v1\//u);
+      expect(url).toMatch(/^https:\/\/mimo\.mi\.com\/platform\/api\/v1\//u);
       expect(options.request).toEqual({
         method: "GET",
         redirect: "manual",
@@ -246,8 +246,8 @@ describe("queryMimoDashboard", () => {
           Accept: "application/json, text/plain, */*",
           "Accept-Language": "en-US,en;q=0.9",
           Cookie: cookie,
-          Origin: "https://platform.xiaomimimo.com",
-          Referer: "https://platform.xiaomimimo.com/#/console/balance",
+          Origin: "https://mimo.mi.com",
+          Referer: "https://mimo.mi.com/platform/#/console/balance",
           "User-Agent":
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
           "x-timeZone": "UTC+01:00",

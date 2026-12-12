@@ -1,5 +1,5 @@
-import { readFile } from "fs/promises";
-import { join } from "path";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 
 import { getOpencodeRuntimeDirCandidates } from "./opencode-runtime-paths.js";
 
@@ -25,14 +25,16 @@ type ReadConfigFileResult =
   | { state: "invalid"; error: string };
 
 const MIMO_COOKIE_ENV = "MIMO_USAGE_COOKIE";
+const SERVICE_TOKEN_NAMES = ["mimo-mi-st_serviceToken", "api-platform_serviceToken"] as const;
 const RETAINED_COOKIE_NAMES = [
-  "api-platform_serviceToken",
+  ...SERVICE_TOKEN_NAMES,
   "userId",
+  "mimo-mi-st_ph",
+  "mimo-mi-st_slh",
   "api-platform_ph",
   "api-platform_slh",
 ] as const;
 const RETAINED_COOKIE_NAME_SET = new Set<string>(RETAINED_COOKIE_NAMES);
-const REQUIRED_COOKIE_NAMES = ["api-platform_serviceToken", "userId"] as const;
 
 function getConfigCandidatePaths(): string[] {
   const { configDirs } = getOpencodeRuntimeDirCandidates();
@@ -62,7 +64,9 @@ export function normalizeMimoCookieHeader(raw: string): string | null {
     retained.set(name, value);
   }
 
-  if (REQUIRED_COOKIE_NAMES.some((name) => !retained.has(name))) return null;
+  if (!retained.has("userId") || !SERVICE_TOKEN_NAMES.some((name) => retained.has(name))) {
+    return null;
+  }
 
   return RETAINED_COOKIE_NAMES.flatMap((name) => {
     const value = retained.get(name);

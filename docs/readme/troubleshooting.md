@@ -237,7 +237,7 @@ Run `/quota_status` and check the `xiaomi` section. Diagnostics show state, sour
 | Monthly quota missing               | Confirm the plan is active and check `live_error_*`; explicitly expired plans are hidden.                                               |
 | Balance or plan details missing     | Check the partial live summary. Usage, detail, and balance requests fail independently, so other available rows can still appear.       |
 | Per-key costs missing               | Per-API-key cost accounting is not supported until Xiaomi provides endpoint and schema evidence.                                        |
-| Session expired                     | Sign in again at `platform.xiaomimimo.com`, manually copy a fresh request Cookie header, and update the same trusted credential source. |
+| Session expired                     | Sign in at [MiMo Platform](https://mimo.mi.com/platform/), copy a fresh Cookie header, and update the same trusted source.              |
 
 </details>
 

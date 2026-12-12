@@ -282,8 +282,9 @@ async function readFakeRecords(filePath: string) {
     .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
-async function waitForFile(filePath: string, expected: string) {
-  for (let index = 0; index < 200; index += 1) {
+async function waitForFile(filePath: string, expected: string, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
     try {
       if ((await readFile(filePath, "utf8")) === expected) return;
     } catch {
