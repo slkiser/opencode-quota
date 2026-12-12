@@ -23,7 +23,14 @@ export interface QuotaProviderMatchContext {
 export interface QuotaProviderContext {
   client: {
     config: {
-      providers: () => Promise<{ data?: { providers: Array<{ id: string }> } }>;
+      providers: () => Promise<{
+        data?: {
+          providers: Array<{
+            id: string;
+            /** The base URL OpenCode calls, when it has one. */ baseURL?: string;
+          }>;
+        };
+      }>;
     };
   };
   resolveRuntimeProviderIds: RuntimeProviderIdResolver;

@@ -23,6 +23,7 @@ const PROVIDER_FILES: Readonly<Record<string, readonly string[]>> = {
   "copilot.ts": ["copilot"],
   "cursor.ts": ["cursor"],
   "deepseek.ts": ["deepseek"],
+  "zenmux.ts": ["zenmux"],
   "glm-coding-plan.ts": ["zai", "zhipu"],
   "google-agy.ts": ["google-agy"],
   "google-agy-acp.ts": ["google-agy-acp"],

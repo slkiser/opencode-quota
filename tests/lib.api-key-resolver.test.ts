@@ -64,6 +64,14 @@ const EXPECTED_API_KEY_VENDORS: Record<string, ApiKeyLoginSpec> = {
     authKeys: ["deepseek"],
     skipBrokenLogins: true,
   },
+  zenmux: {
+    displayName: "ZenMux",
+    envVars: ["ZENMUX_MANAGEMENT_API_KEY"],
+    providerKeys: ["zenmux"],
+    authKeys: [],
+    configSetting: "managementApiKey",
+    skipBrokenLogins: true,
+  },
   "ollama-cloud": {
     displayName: "Ollama Cloud",
     envVars: ["OLLAMA_API_KEY"],
@@ -228,7 +236,13 @@ describe("vendor contract", () => {
       }
       for (const [index, alias] of expected.providerKeys.entries()) {
         const aliases = expected.providerKeys.slice(index);
-        mockConfigFiles({ [TRUSTED.json]: legacyConfig(entriesFor(aliases, (id) => `${id}-key`)) });
+        // A vendor with its own setting reads nothing from `apiKey`.
+        const setting = expected.configSetting ?? "apiKey";
+        mockConfigFiles({
+          [TRUSTED.json]: JSON.stringify({
+            provider: entriesFor(aliases, (id) => ({ options: { [setting]: `${id}-key` } })),
+          }),
+        });
         await expect(resolveApiKeyFromEnvAndConfig(spec, PROJECT)).resolves.toEqual({
           key: `${alias}-key`,
           source: "opencode.json",

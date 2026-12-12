@@ -237,6 +237,22 @@ export const QUOTA_PROVIDER_REGISTRATION_SOURCE = [
     },
   },
   {
+    id: "zenmux",
+    label: "ZenMux",
+    runtimeIds: ["zenmux"],
+    synonyms: [],
+    rowKeys: ["total_credits", "top_up_credits", "bonus_credits"],
+    // The balance API takes only a Management API key, never the model key OpenCode stores, so
+    // it comes from ZENMUX_MANAGEMENT_API_KEY or `providers.zenmux.settings.managementApiKey`.
+    apiKey: {
+      envVars: ["ZENMUX_MANAGEMENT_API_KEY"],
+      providerKeys: ["zenmux"],
+      configSetting: "managementApiKey",
+      authKeys: [],
+      skipBrokenLogins: true,
+    },
+  },
+  {
     id: "xai",
     label: "xAI",
     runtimeIds: ["xai"],

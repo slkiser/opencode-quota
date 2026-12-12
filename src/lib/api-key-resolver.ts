@@ -33,6 +33,11 @@ export interface ApiKeySpec {
   authKeys?: readonly string[];
   /** Read key logins only: the same integration can also hold an OAuth sign-in. */
   keyLoginsOnly?: boolean;
+  /**
+   * The provider setting the key is read from; default `apiKey`. A vendor whose second key would
+   * otherwise replace the model key names its own setting, for example `managementApiKey`.
+   */
+  configSetting?: string;
 }
 
 /** An API-key vendor; a broken stored login (wrong type, empty key, unreadable) is an error. */
@@ -209,8 +214,9 @@ function extractConfigApiKey(
   configs: readonly OpenCodeConfigDocument[],
   spec: ApiKeySpec,
 ): ApiKeyResult | null {
+  const settingKey = spec.configSetting ?? "apiKey";
   for (const providerKey of spec.providerKeys) {
-    const setting = effectiveProviderSetting(configs, providerKey, "apiKey");
+    const setting = effectiveProviderSetting(configs, providerKey, settingKey);
     if (typeof setting?.value !== "string" || setting.value.trim().length === 0) continue;
     const key = resolveEnvTemplate(setting.value.trim(), spec.envVars);
     if (key) {

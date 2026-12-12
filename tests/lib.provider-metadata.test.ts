@@ -49,6 +49,7 @@ describe("provider-metadata", () => {
     ["kimi-code-plan-global", "kimi-code-plan-global", "Kimi Code", ["kimi-code-plan-global"]],
     ["kimi", "kimi-code-plan-cn", "Kimi Code (CN)", KIMI_CN],
     ["deep-seek", "deepseek", "DeepSeek", ["deepseek"]],
+    ["zenmux", "zenmux", "ZenMux", ["zenmux"]],
     ["opencode-zen", "opencode", "OpenCode Zen", ["opencode", "opencode-zen"]],
     ["xiaomi-token-plan-ams", "xiaomi", "Xiaomi MiMo", XIAOMI],
     ["quota-providers", "quota-providers", "Custom providers", []],

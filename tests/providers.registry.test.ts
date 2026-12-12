@@ -23,6 +23,7 @@ const EXPECTED_PROVIDER_ORDER = [
   "kimi-code-plan-global",
   "kimi-code-plan-cn",
   "deepseek",
+  "zenmux",
   "xai",
   "xiaomi",
   "opencode-go",

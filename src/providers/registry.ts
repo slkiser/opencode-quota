@@ -32,6 +32,7 @@ import { opencodeZenProvider } from "./opencode-zen.js";
 import { openRouterProvider } from "./openrouter.js";
 import { quotaProvidersProvider } from "./quota-providers.js";
 import { xaiProvider } from "./xai.js";
+import { zenmuxProvider } from "./zenmux.js";
 
 const PROVIDERS_BY_ID = {
   anthropic: anthropicProvider,
@@ -53,6 +54,7 @@ const PROVIDERS_BY_ID = {
   "kimi-code-plan-global": kimiCodePlanGlobalProvider,
   "kimi-code-plan-cn": kimiCodePlanCnProvider,
   deepseek: deepseekProvider,
+  zenmux: zenmuxProvider,
   xai: xaiProvider,
   xiaomi: xiaomiProvider,
   "opencode-go": opencodeGoProvider,

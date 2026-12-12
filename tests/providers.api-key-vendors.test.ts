@@ -17,6 +17,7 @@ import {
 } from "../src/providers/minimax-coding-plan.js";
 import { ollamaCloudProvider } from "../src/providers/ollama-cloud.js";
 import { openRouterProvider } from "../src/providers/openrouter.js";
+import { zenmuxProvider } from "../src/providers/zenmux.js";
 import { NO_PROJECT_DIRECTORY } from "./helpers/opencode-folders.js";
 import {
   fakeHttp,
@@ -38,6 +39,7 @@ const VENDORS = {
   "ollama-cloud": { provider: ollamaCloudProvider, keyEnv: "OLLAMA_API_KEY" },
   deepseek: { provider: deepseekProvider, keyEnv: "DEEPSEEK_API_KEY" },
   openrouter: { provider: openRouterProvider, keyEnv: "OPENROUTER_API_KEY" },
+  zenmux: { provider: zenmuxProvider, keyEnv: "ZENMUX_MANAGEMENT_API_KEY" },
 } as const;
 type VendorId = keyof typeof VENDORS;
 const VENDOR_IDS = Object.keys(VENDORS) as VendorId[];
@@ -143,6 +145,15 @@ describe("every API-key vendor", () => {
       authHeader: "authorization",
       auth: `Bearer ${KEY}`,
       errorLines: ["OpenRouter: HTTP 401"],
+    },
+    {
+      id: "zenmux",
+      requests: ["GET https://zenmux.ai/api/v1/management/payg/balance"],
+      authHeader: "authorization",
+      auth: `Bearer ${KEY}`,
+      errorLines: [
+        "ZenMux: ZenMux accepts only a Management API key (standard API keys are rejected); set ZENMUX_MANAGEMENT_API_KEY",
+      ],
     },
   ])("$id sends its key to its endpoint and shows a 401 as login_expired", async (vendor) => {
     setKey(vendor.id);
@@ -345,6 +356,51 @@ it("dates Ollama Cloud's monthly row from the included period", async () => {
   );
 });
 
+describe("the zenmux endpoint", () => {
+  it("calls the balance endpoint on the base URL OpenCode uses for zenmux", async () => {
+    setKey("zenmux");
+    world.writeConfigFile(
+      "opencode.json",
+      JSON.stringify({
+        providers: { zenmux: { settings: { baseURL: "https://zenmux.example/api/v1/" } } },
+      }),
+    );
+    const http = fakeHttp(() =>
+      jsonReply({ success: true, data: { currency: "usd", total_credits: 1 } }),
+    );
+
+    const fetched = await fetchRows(zenmuxProvider);
+
+    expect(http.mock.calls.map(([url]) => String(url))).toEqual([
+      "https://zenmux.example/api/v1/management/payg/balance",
+    ]);
+    expect(fetched.rows.map((row) => row.id)).toEqual(["zenmux.total_credits"]);
+  });
+
+  it("prefers the base URL OpenCode lists over the config files", async () => {
+    setKey("zenmux");
+    const http = fakeHttp(() =>
+      jsonReply({ success: true, data: { currency: "usd", total_credits: 1 } }),
+    );
+
+    await zenmuxProvider.fetch({
+      locationDirectory: NO_PROJECT_DIRECTORY,
+      config: { requestTimeoutMs: 5_000, enabledProviders: [] },
+      client: {
+        config: {
+          providers: async () => ({
+            data: { providers: [{ id: "zenmux", baseURL: "https://listed.example/api/v1" }] },
+          }),
+        },
+      },
+    } as never);
+
+    expect(http.mock.calls.map(([url]) => String(url))).toEqual([
+      "https://listed.example/api/v1/management/payg/balance",
+    ]);
+  });
+});
+
 describeVendor("deepseek", [
   {
     name: "shows each balance component with its exact decimal",
@@ -411,6 +467,35 @@ describeVendor("deepseek", [
     name: "shows only the availability flag when no balance is reported",
     reply: { is_available: false, balance_infos: [] },
     rows: [["deepseek.available", null, "Available", null, false, null]],
+  },
+]);
+
+describeVendor("zenmux", [
+  {
+    name: "shows the PAYG balance with how it was earned",
+    reply: {
+      success: true,
+      data: { currency: "usd", total_credits: 482.74, top_up_credits: 35, bonus_credits: 447.74 },
+    },
+    rows: [
+      ["zenmux.total_credits", null, "Balance", null, "482.74 USD", null],
+      ["zenmux.top_up_credits", null, "Topped up", null, "35 USD", null],
+      ["zenmux.bonus_credits", null, "Bonus", null, "447.74 USD", null],
+    ],
+  },
+  {
+    name: "reports a response without any balance instead of showing zero",
+    reply: { success: true, data: { currency: "usd" } },
+    rows: [],
+    error: "no_data",
+    errorLines: ["ZenMux: ZenMux balance response returned no balance"],
+  },
+  {
+    name: "reports a failed reply as an unexpected response shape",
+    reply: { success: false, message: "nope", data: null },
+    rows: [],
+    error: "bad_response",
+    errorLines: ["ZenMux: ZenMux balance response returned an unexpected response shape"],
   },
 ]);
 

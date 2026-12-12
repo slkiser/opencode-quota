@@ -124,7 +124,15 @@ export function createQuotaServerPlugin(
         config: {
           providers: async () => ({
             data: {
-              providers: (await ctx.provider.list()).data.map((provider) => ({ id: provider.id })),
+              // `settings.baseURL` is the base URL OpenCode calls, catalog default or configured.
+              providers: (await ctx.provider.list()).data.map((provider) => {
+                const baseURL = (provider.settings as Record<string, unknown> | undefined)?.[
+                  "baseURL"
+                ];
+                return typeof baseURL === "string" && baseURL.trim()
+                  ? { id: provider.id, baseURL: baseURL.trim() }
+                  : { id: provider.id };
+              }),
             },
           }),
         },

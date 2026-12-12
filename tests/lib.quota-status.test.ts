@@ -2474,6 +2474,7 @@ describe("statusReport", () => {
   const KEY_PROVIDERS = [
     "commandcode",
     "deepseek",
+    "zenmux",
     "ollama-cloud",
     "zai",
     "zhipu",
