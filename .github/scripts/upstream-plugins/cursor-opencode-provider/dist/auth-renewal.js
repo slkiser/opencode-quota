@@ -10,7 +10,7 @@ import { processShared } from "./process-shared.js";
 //
 // - Browser-login session (OAuth): `POST /oauth/token`, the way Cursor's IDE
 //   renews it, starting once less than 1272 h of its 60-day life remain.
-// - API key: re-exchange the raw `crsr_` key when the exchanged JWT nears
+// - API key: re-exchange the raw `crsr_` or `grok_` key when the exchanged JWT nears
 //   expiry, the way Cursor CLI renews it. Its refresh token is never used.
 //
 // Renewal happens only on demand, when a request needs a token, as OpenCode's
@@ -210,13 +210,13 @@ export async function renewSessionIfDue(tokens, options = {}) {
 // ── API key ──
 const apiKeyStates = processShared("auth-renewal.api-key-states.v1", () => new Map());
 /**
- * JWT for a raw `crsr_` API key: the cached or `seed` JWT while it is not
+ * JWT for a raw `crsr_` or `grok_` API key: the cached or `seed` JWT while it is not
  * within five minutes of expiry, otherwise a fresh exchange. Cached per API
  * base URL and key. Never returns the raw key itself.
  */
 export async function resolveApiKeyToken(apiKey, options = {}) {
     if (!isExchangeableApiKey(apiKey)) {
-        throw new CursorAuthError("Cursor API key must start with crsr_");
+        throw new CursorAuthError("Cursor API key must start with crsr_ or grok_");
     }
     const baseUrl = options.baseUrl ?? API_BASE;
     const state = stateFor(apiKeyStates, `${baseUrl}\0${apiKey}`);
@@ -281,7 +281,7 @@ export async function resolveApiKeyToken(apiKey, options = {}) {
  *
  * 1. `getAccessToken` — the host resolves (and renews) the token per request.
  * 2. `accessToken` — sent as-is.
- * 3. `apiKey` — a raw `crsr_` key is exchanged and renewed; any other value is
+ * 3. `apiKey` — a raw `crsr_` or `grok_` key is exchanged and renewed; any other value is
  *    a token a host forwarded through the generic API-key slot, sent as-is.
  */
 export async function resolveBearerToken(input) {
@@ -304,7 +304,7 @@ export async function resolveBearerToken(input) {
         throw new CursorAuthError(`Cursor provider: no access token available; ${SIGN_IN_AGAIN}`);
     if (isExchangeableApiKey(token)) {
         // A raw key is never a valid Bearer token; Cursor answers 401.
-        throw new CursorAuthError("Cursor provider: a raw crsr_ API key was supplied as an access token; pass it as apiKey");
+        throw new CursorAuthError("Cursor provider: a raw API key was supplied as an access token; pass it as apiKey");
     }
     return token;
 }

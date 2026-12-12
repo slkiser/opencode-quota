@@ -1,5 +1,6 @@
 import { MODEL_CACHE_FILE, MODEL_CACHE_SCHEMA_VERSION, MODEL_CACHE_TTL_MS } from "./shared.js";
 import { unaryAvailableModels } from "./transport/connect.js";
+import { CursorProtocolError } from "./errors.js";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 /** Dedicated OpenCode provider-option key for a selected Cursor variant. */
@@ -64,10 +65,10 @@ const EFFORT_PARAMETER_IDS = ["effort", "reasoning", "reasoning_effort"];
 const THINKING_PARAMETER_ID = "thinking";
 const DISABLED_REASONING_VALUES = new Set(["", "none", "false", "off", "disabled"]);
 /** Shared by variant resolution and the reasoning capability check. */
-function isEffortParameter(id) {
+export function isEffortParameter(id) {
     return EFFORT_PARAMETER_IDS.includes(id);
 }
-function isEnabledReasoningValue(value) {
+export function isEnabledReasoningValue(value) {
     return !DISABLED_REASONING_VALUES.has(value.trim().toLowerCase());
 }
 /**
@@ -486,26 +487,31 @@ export async function fetchModels(token, options = {}) {
     return mapAvailableModelsResponse(raw);
 }
 const refreshesByDirectory = new Map();
-export async function refreshModelCache(cacheDir, fetcher, options = {}) {
+async function refreshModelCacheSnapshot(cacheDir, fetcher, options = {}) {
     const key = path.resolve(cacheDir);
     const existing = refreshesByDirectory.get(key);
     if (existing) {
         if (!options.forceAfterInflight)
             return existing;
-        // An account switch must not join a background refresh authenticated as
-        // the previous account. Wait for that write to finish, then run this
-        // caller's fetch so its account inventory is authoritative on disk.
+        // An authoritative fetch must not join a refresh authenticated as another
+        // account. Wait for that write before fetching this account's catalog.
         await existing.catch(() => { });
-        return refreshModelCache(cacheDir, fetcher, options);
+        return refreshModelCacheSnapshot(cacheDir, fetcher, options);
     }
     const refresh = (async () => {
         const models = await fetcher();
-        await writeCache(cacheDir, {
+        if (models.length === 0) {
+            throw new CursorProtocolError("Cursor returned an empty model catalog", {
+                code: "CURSOR_EMPTY_MODEL_CATALOG",
+            });
+        }
+        const snapshot = {
             models,
             fetchedAt: Date.now(),
             schemaVersion: MODEL_CACHE_SCHEMA_VERSION,
-        });
-        return models;
+        };
+        await writeCache(cacheDir, snapshot);
+        return snapshot;
     })();
     refreshesByDirectory.set(key, refresh);
     try {
@@ -516,30 +522,39 @@ export async function refreshModelCache(cacheDir, fetcher, options = {}) {
             refreshesByDirectory.delete(key);
     }
 }
+export async function refreshModelCache(cacheDir, fetcher, options = {}) {
+    return (await refreshModelCacheSnapshot(cacheDir, fetcher, options)).models;
+}
 export async function discoverModels(token, cacheDir, options = {}) {
+    return (await discoverModelCache(token, cacheDir, options)).models;
+}
+/**
+ * Return the snapshot this call read or wrote, including its original age
+ * when falling back to stale data. A later read may see another writer's catalog.
+ */
+export async function discoverModelCache(token, cacheDir, options = {}) {
     const { forceRefresh = false, ...fetchOptions } = options;
+    const refresh = () => refreshModelCacheSnapshot(cacheDir, () => fetchModels(token, fetchOptions), { forceAfterInflight: forceRefresh });
+    if (forceRefresh)
+        return refresh();
     const cached = await readCache(cacheDir);
-    const refresh = () => refreshModelCache(cacheDir, () => fetchModels(token, fetchOptions), { forceAfterInflight: forceRefresh });
+    // Older versions could persist an empty response with a fresh timestamp.
+    if (!cached?.models.length)
+        return refresh();
     // Cache is fresh → return it; refresh in background
-    if (!forceRefresh && cached && isCacheFresh(cached)) {
+    if (isCacheFresh(cached)) {
         // Background refresh (fire and forget)
         void refresh()
             .catch(() => {
             /* background refresh failure is non-fatal */
         });
-        return cached.models;
+        return cached;
     }
     // Cache exists but expired → try fetch, serve stale on failure
-    if (cached) {
-        try {
-            return await refresh();
-        }
-        catch (error) {
-            if (forceRefresh)
-                throw error;
-            return cached.models;
-        }
+    try {
+        return await refresh();
     }
-    // No cache → must fetch
-    return refresh();
+    catch {
+        return cached;
+    }
 }

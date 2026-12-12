@@ -5,7 +5,7 @@ import { chmod, link, lstat, mkdir, open, opendir, rename, rmdir, unlink, writeF
 import { constants as zlibConstants, gunzip, gzip } from "node:zlib";
 import { promisify } from "node:util";
 import protobuf from "protobufjs";
-import { CONVERSATION_CACHE_DIR, CONVERSATION_CACHE_SCHEMA_VERSION, CONVERSATION_CACHE_TTL_MS, } from "../shared.js";
+import { CONVERSATION_CACHE_DIR, CONVERSATION_CACHE_SCHEMA_VERSION, CONVERSATION_CACHE_TTL_MS, resolveConversationCacheTtlMs, } from "../shared.js";
 import { decodeMessageSparse, encodeMessage } from "./messages.js";
 import { trace } from "../debug.js";
 import { readConversationCacheHeader } from "./conversation-cache-header.js";
@@ -119,7 +119,7 @@ function cloneConversation(value) {
  * lost_request_json=15, sent_image_hashes=16 (repeated), sent_images_checkpoint_sha256=17,
  * occupancy_checkpoint=18 (token-details-only checkpoint, never Run state),
  * session_edits_deny_sent=19, plan_operations_json=20, occupancy_guard_json=21,
- * run_host_note=22.
+ * run_host_note=22, provisional_baseline=23 (bool). The next field is 24.
  * Blob: id=1, data=2. Tool: name=1, description=2,
  * input_schema_json=3, source_name=4.
  *
@@ -271,6 +271,8 @@ function encodeCacheFile(value) {
         writer.uint32(fieldTag(21, 2)).string(value.occupancyGuard);
     if (value.runHostNote)
         writer.uint32(fieldTag(22, 2)).string(value.runHostNote);
+    if (value.provisionalBaseline)
+        writer.uint32(fieldTag(23, 0)).bool(true);
     return { protobufBytes: writer.finish(), requestContextBytes: requestContext.length };
 }
 function decodeProtobuf(data) {
@@ -297,6 +299,7 @@ function decodeProtobuf(data) {
     let planOperations;
     let occupancyGuard;
     let runHostNote;
+    let provisionalBaseline = false;
     while (reader.pos < reader.len) {
         const tag = reader.uint32();
         const wireType = tag & 7;
@@ -411,6 +414,11 @@ function decodeProtobuf(data) {
                     throw new Error("invalid run host note");
                 runHostNote = reader.string();
                 break;
+            case 23:
+                if (wireType !== 0)
+                    throw new Error("invalid provisional baseline marker");
+                provisionalBaseline = reader.bool();
+                break;
             default:
                 reader.skipType(wireType);
         }
@@ -441,10 +449,16 @@ function decodeProtobuf(data) {
         ...(planOperations ? { planOperations } : {}),
         ...(occupancyGuard ? { occupancyGuard } : {}),
         ...(runHostNote ? { runHostNote } : {}),
+        ...(provisionalBaseline ? { provisionalBaseline: true } : {}),
     };
 }
-function isFresh(value, now) {
-    return now - value.updatedAt <= CONVERSATION_CACHE_TTL_MS;
+/**
+ * Snapshot retention. `ttlMs` defaults to the configured
+ * `CURSOR_PROVIDER_CACHE_TTL_MS`; callers that must keep the fixed 24 h window
+ * (abandoned writer temps) pass `CONVERSATION_CACHE_TTL_MS` explicitly.
+ */
+function isFresh(value, now, ttlMs = resolveConversationCacheTtlMs()) {
+    return now - value.updatedAt <= ttlMs;
 }
 /** Recover only this session's moved generations; never scan the conversation root. */
 async function openConversationFile(filePath) {
@@ -774,11 +788,13 @@ function queueDelete(store, expectedConversationId) {
     return write;
 }
 async function recoverQuarantine(filePath, now, signal) {
-    for await (const entry of removableDirectoryEntries(quarantineDirectory(filePath))) {
+    const directory = quarantineDirectory(filePath);
+    let newest;
+    for await (const entry of removableDirectoryEntries(directory)) {
         signal.throwIfAborted();
         if (!entry.isFile() || !entry.name.endsWith(".snapshot"))
             continue;
-        const candidate = path.join(quarantineDirectory(filePath), entry.name);
+        const candidate = path.join(directory, entry.name);
         let handle;
         try {
             handle = await openSnapshot(candidate);
@@ -789,31 +805,52 @@ async function recoverQuarantine(filePath, now, signal) {
             throw error;
         }
         let status;
+        let updatedAt = -Infinity;
         try {
             const header = await readConversationCacheHeader(handle, signal);
             if (header.status === "invalid")
                 status = "invalid";
-            else if (header.status === "metadata" && !isFresh(header.value, now))
-                status = "expired";
+            else if (header.status === "metadata") {
+                if (!isFresh(header.value, now))
+                    status = "expired";
+                else
+                    updatedAt = header.value.updatedAt;
+            }
         }
         finally {
             await handle.close();
         }
         signal.throwIfAborted();
-        if (!status) {
-            await link(candidate, filePath).catch((error) => {
-                if (errorCode(error) !== "EEXIST" && errorCode(error) !== "ENOENT")
-                    throw error;
-            });
+        // A wider retention window can make several crash leftovers fresh. Match
+        // the on-demand reader's ordering and keep the newest for promotion.
+        let discarded = candidate;
+        if (!status && (!newest || updatedAt > newest.updatedAt)) {
+            discarded = newest?.path;
+            newest = { path: candidate, updatedAt };
         }
-        await unlink(candidate).catch((error) => {
+        if (!discarded)
+            continue;
+        await unlink(discarded).catch((error) => {
             if (errorCode(error) !== "ENOENT")
                 throw error;
         });
         if (status)
             recordStartupDiscard(path.dirname(path.dirname(filePath)), path.basename(filePath), status);
     }
-    await rmdir(quarantineDirectory(filePath)).catch((error) => {
+    if (newest) {
+        signal.throwIfAborted();
+        // A live publication still wins. Leave the candidate for a later pass on
+        // any other link failure.
+        await link(newest.path, filePath).catch((error) => {
+            if (errorCode(error) !== "EEXIST" && errorCode(error) !== "ENOENT")
+                throw error;
+        });
+        await unlink(newest.path).catch((error) => {
+            if (errorCode(error) !== "ENOENT")
+                throw error;
+        });
+    }
+    await rmdir(directory).catch((error) => {
         if (errorCode(error) !== "ENOENT" && errorCode(error) !== "ENOTEMPTY")
             throw error;
     });
@@ -901,6 +938,10 @@ async function maintainEntry(fileName, signal, operation) {
  * A writer killed between writeFile and rename leaves its temp file behind.
  * An in-flight writer's temp always carries a fresh timestamp, so only a
  * readable expired prefix proves abandonment; unreadable temps are kept.
+ *
+ * This window stays at the fixed `CONVERSATION_CACHE_TTL_MS` (24 h) even when
+ * `CURSOR_PROVIDER_CACHE_TTL_MS` raises snapshot retention: temp files are
+ * never read back, so a longer window would only grow disk use.
  */
 async function collectWriterTemp(filePath, now, signal) {
     let handle;
@@ -917,7 +958,7 @@ async function collectWriterTemp(filePath, now, signal) {
         if (!(await handle.stat()).isFile())
             return;
         const header = await readConversationCacheHeader(handle, signal);
-        expired = header.status === "metadata" && !isFresh(header.value, now);
+        expired = header.status === "metadata" && !isFresh(header.value, now, CONVERSATION_CACHE_TTL_MS);
     }
     finally {
         await handle.close();
@@ -1103,7 +1144,7 @@ export async function getPersistedTurnProvenance(cacheDir, sessionKey, now = Dat
         return undefined;
     return { conversationId: head.conversationId, turnProvenance: head.turnProvenance };
 }
-/** Replace one session's durable snapshot and refresh its 24-hour lease. */
+/** Replace one session's durable snapshot and refresh its retention lease. */
 export async function persistConversation(cacheDir, value, now = Date.now()) {
     const store = await getStore(cacheDir, value.sessionKey, now);
     // queueWrite takes its own copy; the store keeps only the head.

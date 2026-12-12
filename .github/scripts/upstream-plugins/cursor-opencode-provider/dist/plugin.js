@@ -1,4 +1,4 @@
-import { CURSOR_API_HOST, CURSOR_COMPACTION_OPTION, CURSOR_HOST_AGENT_OPTION, CURSOR_PROVIDER_ID, CURSOR_SESSION_EDITS_DENIED_OPTION, CURSOR_SESSION_PERMISSIONS_UNAVAILABLE_OPTION, CURSOR_WEBSITE_HOST, } from "./shared.js";
+import { CURSOR_API_HOST, CURSOR_COMPACTION_LATEST_ANSWER_OPTION, CURSOR_COMPACTION_TOOL_RESULTS_OPTION, CURSOR_COMPACTION_OPTION, CURSOR_HOST_AGENT_OPTION, CURSOR_PROVIDER_ID, CURSOR_SESSION_EDITS_DENIED_OPTION, CURSOR_SESSION_PERMISSIONS_UNAVAILABLE_OPTION, CURSOR_WEBSITE_HOST, } from "./shared.js";
 import { cursorApiBaseURL, cursorGetServerConfigTelemetryEnabled } from "./plugin-core.js";
 import { pollForTokens, exchangeApiKey, isExpiringSoon, generatePkceParams, generatePkceChallenge, buildLoginUrl, decodeJwtExpiryMs, isExchangeableApiKey } from "./auth.js";
 import { renewSessionIfDue, resolveApiKeyToken, } from "./auth-renewal.js";
@@ -19,7 +19,34 @@ import { isHostPlanFileResolved, resolveHostPlanFile } from "./host-plan-file.js
 import { loadSessionForPermissions, permissionsFromSession, sessionRulesDenyEdits } from "./protocol/session-edits.js";
 const MODULE_URL = new URL("./index.js", import.meta.url).href;
 /**
- * Raw `crsr_` key behind an API-key login: under `metadata.apiKey` (saved at
+ * The tool results of one OpenCode 1.x assistant message, as the request path
+ * gives them to Cursor: stored parts go through `normalizeClassicInterruptedResults`
+ * first (an interrupted call stays a failure with its progress text, a shell
+ * timeout or non-zero exit keeps its notice), then 1.19.6 `message-v2.ts`'s
+ * projection. Pending and running calls have none.
+ */
+function stepToolResults(message) {
+    const parts = normalizeClassicInterruptedResults([message])[0]?.parts;
+    if (!Array.isArray(parts))
+        return [];
+    return parts.flatMap((raw) => {
+        const part = raw;
+        if (part?.type !== "tool" || typeof part.callID !== "string" || typeof part.tool !== "string")
+            return [];
+        const state = part.state;
+        const call = { toolCallId: part.callID, toolName: part.tool };
+        if (state?.status === "completed" && typeof state.output === "string") {
+            const compacted = !!state.time?.compacted;
+            return [{ ...call, output: { type: "text", value: compacted ? "[Old tool result content cleared]" : state.output } }];
+        }
+        if (state?.status === "error" && typeof state.error === "string") {
+            return [{ ...call, output: { type: "error-text", value: state.error } }];
+        }
+        return [];
+    });
+}
+/**
+ * Raw `crsr_` or `grok_` key behind an API-key login: under `metadata.apiKey` (saved at
  * login, and merged there from the prompt inputs by OpenCode's CLI), or as
  * `key` itself when OpenCode stored the typed key without our exchange.
  */
@@ -101,6 +128,57 @@ export async function CursorPlugin(input) {
     const getSession = typeof sessionGet === "function"
         ? (sessionID) => sessionGet.call(sessionClient, { path: { id: sessionID } })
         : undefined;
+    const sessionMessages = sessionClient?.messages;
+    /**
+     * What a compaction needs from the session (OpenCode 1.x `session.messages`):
+     * which provider gave the latest real answer (assistant `providerID`,
+     * only completed compaction summaries count; `unknown` when messages cannot be read,
+     * so the provider imports the transcript rather than summarize a checkpoint
+     * that may miss turns), and the tool results of the latest Cursor step, which
+     * end the held turn before the summary. 1.19.6 `message-v2.ts` gives those to
+     * the model as `output-available` (completed, or an interrupted error with
+     * output) or `output-error`; the compaction prompt carries none of them.
+     */
+    const compactionFacts = async (sessionID) => {
+        const unknown = { latestAnswer: "unknown", toolResults: [] };
+        if (typeof sessionMessages !== "function")
+            return unknown;
+        try {
+            const response = await sessionMessages.call(sessionClient, { path: { id: sessionID } });
+            const list = Array.isArray(response) ? response
+                : Array.isArray(response?.data) ? response.data
+                    : undefined;
+            if (!list)
+                return unknown;
+            let sawCursor = false;
+            for (let index = list.length - 1; index >= 0; index--) {
+                const entry = list[index];
+                const info = entry?.info;
+                if (info?.role !== "assistant")
+                    continue;
+                if (info.summary === true || info.mode === "compaction") {
+                    // OpenCode creates the summary message before it calls this hook.
+                    if (!info.finish || info.error)
+                        continue;
+                    return { latestAnswer: info.providerID === CURSOR_PROVIDER_ID ? "cursor" : "other", toolResults: [] };
+                }
+                if (info.providerID !== CURSOR_PROVIDER_ID)
+                    return { latestAnswer: "other", toolResults: [] };
+                const toolResults = stepToolResults(entry);
+                // A Cursor turn that failed without running tools may have left the checkpoint where it was.
+                // Its older step's results already reached Cursor; replaying them would invent a call.
+                if (info.error && toolResults.length === 0) {
+                    sawCursor = true;
+                    continue;
+                }
+                return { latestAnswer: "cursor", toolResults: sawCursor ? [] : toolResults };
+            }
+            return { latestAnswer: "cursor", toolResults: [] };
+        }
+        catch {
+            return unknown;
+        }
+    };
     let lastPersistAttempt;
     async function persistAuth(body) {
         await input.client.auth.set({
@@ -371,6 +449,10 @@ export async function CursorPlugin(input) {
             // the provider never has to guess from an empty tool list.
             if (hookInput.agent === "compaction") {
                 output.options[CURSOR_COMPACTION_OPTION] = true;
+                const facts = await compactionFacts(hookInput.sessionID);
+                output.options[CURSOR_COMPACTION_LATEST_ANSWER_OPTION] = facts.latestAnswer;
+                if (facts.toolResults.length > 0)
+                    output.options[CURSOR_COMPACTION_TOOL_RESULTS_OPTION] = facts.toolResults;
             }
         },
         async config(cfg) {
@@ -431,10 +513,10 @@ export async function CursorPlugin(input) {
                             type: "text",
                             key: "apiKey",
                             message: "Cursor API key",
-                            placeholder: "crsr_...",
+                            placeholder: "crsr_... or grok_...",
                             validate(value) {
-                                if (!value.startsWith("crsr_"))
-                                    return "API key should start with crsr_";
+                                if (!isExchangeableApiKey(value))
+                                    return "API key should start with crsr_ or grok_";
                                 return undefined;
                             },
                         },

@@ -911,13 +911,13 @@ describe("usage report cost", () => {
   });
 
   it("prices a model and its days by their own messages when the price depends on prompt size", async () => {
-    // Cursor bills grok-4.7 prompts over 200k tokens at a rate no table here holds.
+    // Cursor bills grok-4.7 prompts over 256k tokens at a rate no table here holds.
     writeHistory([
       message({
         providerID: "cursor",
         modelID: "grok-4.7",
         created: at(-1, 8),
-        tokens: { input: 250_000 },
+        tokens: { input: 256_001 },
       }),
       message({
         providerID: "cursor",
@@ -932,7 +932,7 @@ describe("usage report cost", () => {
     const [model] = report.models;
     expect(model?.priced).toBe(true);
     expect(model?.costUsd).toBeGreaterThan(0);
-    expect(model?.unpricedTokens).toBe(250_000);
+    expect(model?.unpricedTokens).toBe(256_001);
     expect(model?.days.map(({ date, priced }) => [date, priced])).toEqual([
       ["2026-03-14", false],
       ["2026-03-15", true],

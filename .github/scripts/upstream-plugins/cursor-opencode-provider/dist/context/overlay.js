@@ -64,11 +64,12 @@ export function holdCapabilityOverlay(conversationId, live) {
 export function clearOverlayHold(conversationId) {
     byConversationId.delete(conversationId);
 }
-export function transferOverlayHold(previousConversationId, nextConversationId) {
+export function transferOverlayHold(previousConversationId, nextConversationId, retainPrevious = false) {
     if (!previousConversationId || !nextConversationId)
         return;
     const hold = byConversationId.get(previousConversationId);
-    byConversationId.delete(previousConversationId);
+    if (!retainPrevious)
+        byConversationId.delete(previousConversationId);
     byConversationId.delete(nextConversationId);
     if (!hold)
         return;

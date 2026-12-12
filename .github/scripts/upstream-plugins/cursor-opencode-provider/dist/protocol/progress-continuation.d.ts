@@ -14,6 +14,13 @@ export declare const PROGRESS_ONLY_PATTERNS: readonly RegExp[];
  * not copulas such as "is not needed".
  */
 export declare function isProgressOnlyAssistantText(text: string): boolean;
+export declare const PROGRESS_CONTINUATION_ENV = "CURSOR_PROGRESS_CONTINUATION";
+/**
+ * The synthetic follow-up Run is on by default. `CURSOR_PROGRESS_CONTINUATION`
+ * set to `0`, `false`, `off` or `no` (any case, surrounding whitespace ignored)
+ * turns it off; any other value, including an empty one, leaves it on.
+ */
+export declare function progressContinuationEnabled(env?: Readonly<Record<string, string | undefined>>): boolean;
 export declare function shouldContinueProgressOnlyTurn(input: {
     allowTools: boolean;
     advertisedToolCount: number;
@@ -21,5 +28,5 @@ export declare function shouldContinueProgressOnlyTurn(input: {
     emittedHostTools: number;
     continuationAttempts: number;
     pendingExecs: number;
-}): boolean;
+}, env?: Readonly<Record<string, string | undefined>>): boolean;
 export declare function progressOnlyContinuationPrompt(workspaceRoot?: string): string;

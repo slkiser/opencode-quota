@@ -1,6 +1,6 @@
 /**
  * Xiaomi MiMo: the token plan's monthly tokens and the account balance, scraped from the
- * platform.xiaomimimo.com dashboard with the user's session cookie (see `mimo-config.ts`).
+ * mimo.mi.com/platform dashboard with the user's session cookie (see `mimo-config.ts`).
  * Its usage, plan and balance endpoints are read at once; each one that fails is its own error.
  */
 
@@ -27,7 +27,8 @@ import {
 } from "./contract.js";
 import { configStatusDetails } from "./result-helpers.js";
 
-const MIMO_ORIGIN = "https://platform.xiaomimimo.com";
+const MIMO_ORIGIN = "https://mimo.mi.com";
+const MIMO_PLATFORM = `${MIMO_ORIGIN}/platform`;
 const MIMO_REQUEST_TIMEOUT_MS = 10_000;
 const MIMO_RESPONSE_MAX_BYTES = 256 * 1024;
 const MIMO_USER_AGENT =
@@ -159,7 +160,7 @@ async function fetchMimoEndpoint<T>(
     ...(facts ? { facts } : {}),
   });
 
-  const reply = await requestJson(`${MIMO_ORIGIN}/api/v1${path}`, {
+  const reply = await requestJson(`${MIMO_PLATFORM}/api/v1${path}`, {
     method: "GET",
     redirect: "manual",
     headers: {
@@ -167,7 +168,7 @@ async function fetchMimoEndpoint<T>(
       "Accept-Language": "en-US,en;q=0.9",
       Cookie: context.cookie,
       Origin: MIMO_ORIGIN,
-      Referer: `${MIMO_ORIGIN}/#/console/balance`,
+      Referer: `${MIMO_PLATFORM}/#/console/balance`,
       "User-Agent": MIMO_USER_AGENT,
       "x-timeZone": context.timeZone,
     },

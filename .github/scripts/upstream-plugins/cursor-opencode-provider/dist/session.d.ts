@@ -144,6 +144,8 @@ export type CursorSession = {
     checkpointRevoked?: boolean;
     /** Only a delivered host result, rather than an unrepresented follow-up, revoked it. */
     checkpointRevokedByHostResult?: boolean;
+    /** A delivered host result still needs a checkpoint, even if a follow-up also revoked it. */
+    checkpointMissingToolResults?: boolean;
     /** Ignore queued checkpoints received before the latest message/result delivery. */
     resumeCheckpointAfterFrame?: number;
     /** Results sent locally but not yet acknowledged by a matching server completion. */
@@ -157,6 +159,12 @@ export type CursorSession = {
     injections?: RunInjection[];
     /** A delivered plan result refused execution; terminate this Run without continuing. */
     planReviewDeclined?: boolean;
+    /** The host completed the CreatePlan write during this turn. */
+    planSaved?: boolean;
+    /** Execs delivered by the host, promoted only on a terminal finish. */
+    deliveredExecIds?: Set<number>;
+    /** Fingerprints of host notes already handled beside this Run's tool results. */
+    continuationNoteHashes?: Set<string>;
     /**
      * CreatePlan follow-up after a successful host plan write: emit the review
      * tool, or acknowledge without asking, before reading further Cursor frames.
@@ -362,6 +370,12 @@ export type CursorSession = {
     resendRunRequest?: (signal?: AbortSignal) => Promise<void>;
 };
 export declare function stoppedWith(session: CursorSession): string | undefined;
+type SettledToolTurn = {
+    hostSessionId: string;
+    conversationId: string;
+    notice: string;
+    noteHashes: Set<string>;
+};
 type SessionManagerOptions = {
     now?: () => number;
     setTimer?: (callback: () => void, delayMs: number) => ReturnType<typeof setTimeout>;
@@ -389,6 +403,8 @@ export declare class SessionManager {
     private readonly maxOpenSessions;
     constructor(options?: SessionManagerOptions);
     registerSession(session: CursorSession): void;
+    /** Whether another copy of this package holds an open Run for this OpenCode session. */
+    hasOpenRunElsewhere(openCodeSessionId: string | undefined): boolean;
     /** Live open Run for this OpenCode session id, if any. */
     findOpenByOpenCodeSessionId(openCodeSessionId: string | undefined): CursorSession | undefined;
     isActivelyPumping(session: CursorSession): boolean;
@@ -443,6 +459,12 @@ export declare class SessionManager {
     options?: {
         replyDeferred: boolean;
     }): Promise<DeliveryOutcome>;
+    /** Only a terminal Cursor finish proves a locally delivered result is settled. */
+    settleTurn(session: CursorSession, notice: string): void;
+    settledResult(hostSessionId: string | undefined, result: {
+        sessionId: string;
+        execId: number;
+    }): SettledToolTurn | undefined;
     /** Find the live session awaiting one of the given exec ids. */
     findByExecIds(sessionId: string, execIds: number[]): CursorSession | undefined;
     /** Mark an exec id as resolved (its result has been delivered). */

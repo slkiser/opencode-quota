@@ -368,7 +368,7 @@ Organization example (for an enterprise, use `"tier": "enterprise"`, add `"enter
 
 ### Anthropic (Claude)
 
-OpenCode's Anthropic login is enough: each `anthropic` login is asked at Anthropic's OAuth usage endpoint (a good reply is reused for up to a minute), and an expired one shows "Sign in again". Claude Code is optional. A placeholder login from an auth plugin such as `@cortexkit/opencode-anthropic-auth` is skipped; quota then needs a Claude Code login. Without an OpenCode Anthropic login, quota comes from Claude Code itself or from Anthropic's usage endpoint with Claude Code's credentials (macOS Keychain, then `~/.claude/.credentials.json`). When Anthropic rejects an OpenCode login, `/quota_status` shows whether Claude Code and its credentials still work. With openchamber's `claude-code` provider or OpenCode's Claude Agent provider (`claude-agent`), quota uses Claude Code's login. To use Claude Code, install it and sign in:
+OpenCode's Anthropic login is enough: each `anthropic` login is asked at Anthropic's OAuth usage endpoint (a good reply is reused for up to a minute), and an expired one shows "Sign in again". Claude Code is optional. A placeholder login from an auth plugin such as `@cortexkit/opencode-anthropic-auth` is skipped; quota then needs a Claude Code login. Without an OpenCode Anthropic login, quota comes from Claude Code itself or from Anthropic's usage endpoint with Claude Code's credentials (macOS Keychain, then `.credentials.json` in `CLAUDE_CONFIG_DIR`, or else in `~/.claude`). When Anthropic rejects an OpenCode login, `/quota_status` shows whether Claude Code and its credentials still work. With openchamber's `claude-code` provider or OpenCode's Claude Agent provider (`claude-agent`), quota uses Claude Code's login. To use Claude Code, install it and sign in:
 
 ```bash
 claude auth login
@@ -393,7 +393,9 @@ Use companion plugin [`cursor-opencode-provider`](https://github.com/oakimov/cur
 
 Restart OpenCode, run `/connect`, choose **Cursor**, then sign in with **Cursor account (browser login)** or paste an **API key** from [cursor.com/settings](https://cursor.com/settings). A `CURSOR_API_KEY` environment variable also works. OpenCode 1 plugins such as `@playwo/opencode-cursor-oauth` and `@rama_nigg/open-cursor` do not run on OpenCode 2; replace them with this entry.
 
-Cursor estimates the current billing cycle from your local OpenCode history, priced like the Usage tab: Auto, Composer, Grok 4.5–4.7, Claude Fable 5.2 and DeepSeek V4.1 Flash at Cursor's own prices, every other model at its models.dev price. These have no price: a request whose prompt passes 200k tokens on Claude Sonnet 4 or Grok 4.7 (Cursor bills those at a higher rate), Gemini 3.6 Flash, GLM 5.3 Flash and the Muse models (Cursor's price is not models.dev's), and any request on `claude-sonnet-4-1m` or the `grok-4.7-1m` and `grok-4.7-500k` models. A cache write costs nothing unless Cursor publishes a cache-write rate for the model, as cursor-opencode-provider bills it.
+Cursor estimates the current billing cycle from local OpenCode history using the same prices as the Usage tab. It uses Cursor's own rates for Auto, Composer, Grok 4.5–4.7, Claude Fable 5.2, DeepSeek V4.1 Flash, GPT-5.6 Sol and supported Fast models. Other supported models use models.dev prices. Cache writes cost nothing unless Cursor publishes a rate.
+
+Requests above a model's base pricing limit have no price. The limit counts input and cached tokens and varies by model (100k for Claude Haiku 5.5, 200k for Claude Sonnet 4 and Gemini 3.1 Pro, 256k for Grok 4.7, 272k for tiered GPT models). Gemini 3.6 Flash, GLM 5.3 Flash, Muse, `claude-sonnet-4-1m`, `grok-4.7-1m` and `grok-4.7-500k` also have no price.
 
 - With every request priced and a **Plan** or **Included API budget** set under Cursor on the Providers tab, it shows an **API budget** percentage; without one, **API spend**. With any unpriced request, it shows only **Known API spend**, never a percentage or a total.
 - **Billing day** sets the cycle's first day; unset, the cycle is the local calendar month.
@@ -500,25 +502,26 @@ Reads the signed-in dashboard API: a **Monthly quota** of tokens and the account
 Use exactly one trusted credential source. The environment variable wins:
 
 ```bash
-export MIMO_USAGE_COOKIE='api-platform_serviceToken=...; userId=...'
+export MIMO_USAGE_COOKIE='mimo-mi-st_serviceToken=...; userId=...'
 ```
 
 Or create the user/global file `opencode-quota/mimo.json` (usually `~/.config/opencode/opencode-quota/mimo.json`), never in a repository:
 
 ```json
 {
-  "cookie": "api-platform_serviceToken=...; userId=..."
+  "cookie": "mimo-mi-st_serviceToken=...; userId=..."
 }
 ```
 
 To copy the cookie:
 
-1. Sign in at `platform.xiaomimimo.com`.
+1. Sign in at [Xiaomi MiMo](https://mimo.mi.com/platform).
 2. Open the browser Developer Tools, then **Network**.
-3. Refresh the dashboard and select the `/api/v1/balance` request.
+3. Refresh the dashboard and select the `/platform/api/v1/balance` request.
 4. Copy its **Request Headers → Cookie** value into the variable or file above.
 
-- `api-platform_serviceToken` and `userId` are required; every cookie but those and `api-platform_ph` and `api-platform_slh` is removed before requests. The value may start with `Cookie:`; line breaks are rejected.
+- Include `userId` and `mimo-mi-st_serviceToken`. Only these and the optional `mimo-mi-st_ph` and `mimo-mi-st_slh` cookies are sent. Older sessions can use the `api-platform_` prefix for all three session cookies.
+- The value may start with `Cookie:`. Line breaks, duplicate session cookies and mixed prefixes are rejected.
 - An invalid variable or a higher-priority `mimo.json` blocks lower-priority sources instead of falling back.
 
 <a id="ollama-cloud"></a>

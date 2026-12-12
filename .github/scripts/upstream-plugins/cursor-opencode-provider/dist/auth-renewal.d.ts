@@ -51,7 +51,7 @@ export type ApiKeyToken = {
     renewed: boolean;
 };
 /**
- * JWT for a raw `crsr_` API key: the cached or `seed` JWT while it is not
+ * JWT for a raw `crsr_` or `grok_` API key: the cached or `seed` JWT while it is not
  * within five minutes of expiry, otherwise a fresh exchange. Cached per API
  * base URL and key. Never returns the raw key itself.
  */
@@ -71,7 +71,7 @@ export type AccessTokenProvider = (request?: AccessTokenRequest) => Promise<stri
  *
  * 1. `getAccessToken` — the host resolves (and renews) the token per request.
  * 2. `accessToken` — sent as-is.
- * 3. `apiKey` — a raw `crsr_` key is exchanged and renewed; any other value is
+ * 3. `apiKey` — a raw `crsr_` or `grok_` key is exchanged and renewed; any other value is
  *    a token a host forwarded through the generic API-key slot, sent as-is.
  */
 export declare function resolveBearerToken(input: {

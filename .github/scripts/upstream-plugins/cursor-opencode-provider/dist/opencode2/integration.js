@@ -106,7 +106,7 @@ export function applyCursorIntegration(draft) {
  * - `oauth`: the session token, renewed in memory once it is due by Cursor's
  *   IDE window (the host itself refreshes only in the last five minutes; it
  *   then persists the renewal through `refreshOAuth`).
- * - `key`: a raw `crsr_…` API key (from /connect or `CURSOR_API_KEY`),
+ * - `key`: a raw `crsr_…` or `grok_…` API key (from /connect or `CURSOR_API_KEY`),
  *   exchanged for a short-lived JWT and re-exchanged near its expiry. Any
  *   other value is an already-issued token and is used as-is.
  *

@@ -11,22 +11,27 @@ import type { ConnectionInfo, ModelVariantInfo, ProviderEditor } from "./types.j
  */
 /** Integration id owning Cursor credentials. Matches the provider id. */
 export declare const CURSOR_INTEGRATION_ID = "cursor";
+/** The published package, which the host installs from the registry. */
+export declare const CURSOR_AISDK_REGISTRY_PACKAGE = "aisdk:cursor-opencode-provider";
 /**
- * `aisdk:` selects OpenCode 2.0's AI SDK path, which is what surfaces the
- * `aisdk.hook("sdk")` / `("language")` extension points we supply the provider
- * through. The suffix is this package's npm name so the host's built-in
- * fallback can still resolve it if our own hook is ever bypassed — that
- * fallback runs `npm.add(pkg)` against the *published* registry into
- * `<host-cache>/packages/<pkg>/node_modules/<pkg>`, ignoring any local
- * `file://` plugin path this process was loaded from.
+ * The AI SDK package published in the provider inventory.
  *
- * `CURSOR_OPENCODE2_DEV_ENTRY` overrides the suffix with an `aisdk:file://…`
- * spec instead, pointed at a local built entry file (e.g. `dist/index.js`,
- * which exports `createCursor`). The host's fallback recognizes `file://`
- * specs and imports them directly, skipping `npm.add` — the only way to
- * exercise a local build through that fallback path short of publishing.
- * Unset in production; only meant for local `opencode2 run` testing.
+ * `aisdk:` selects OpenCode 2.x's AI SDK path, which surfaces the
+ * `aisdk.hook("sdk")` / `("language")` extension points we supply the provider
+ * through. When our `sdk` hook does not claim the event, the host's own loader
+ * resolves this package instead: it imports an `aisdk:file://…` entry directly
+ * and installs any other name from the registry into its cache.
+ *
+ * In priority order:
+ * 1. `CURSOR_OPENCODE2_DEV_ENTRY`, an explicit entry file (e.g. `dist/index.js`).
+ * 2. `CURSOR_OPENCODE2_USE_LOCAL_DIST=0` selects the published package.
+ * 3. A verified local build's own `dist/index.js` (`verifiedLocalEntry`), so a
+ *    fallback runs the same build as the plugin rather than the published one.
+ * 4. The published package: registry installs, source runs, and missing or
+ *    unverified local entries.
  */
+export declare function resolveAiSdkPackageSpec(moduleUrl?: string, env?: Readonly<Record<string, string | undefined>>): string;
+/** Resolved once per module copy, from the environment the host started with. */
 export declare const CURSOR_AISDK_PACKAGE: string;
 /**
  * Plain-object `Model.Info` equivalent used by `ctx.provider.transform`.
@@ -55,6 +60,8 @@ export type CatalogModelInfo = {
     cost: OpenCode2ModelCost[];
     settings?: Record<string, unknown>;
 };
+/** Map unambiguous short IDs to the existing visible labels. */
+export declare function shortVariantAliases(variants: readonly ModelVariantInfo[], baseContext: number): Map<string, string>;
 /** Translate one `modelsToConfig` entry into the 2.0 `Model.Info` shape. */
 export declare function modelConfigEntryToInfo(id: string, entry: Record<string, any>): CatalogModelInfo;
 /** Full model map for the in-memory provider inventory. */

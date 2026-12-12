@@ -319,6 +319,37 @@ describe("queryOpenAIQuota", () => {
       windows: { monthly: BUSINESS_MONTHLY },
     },
     {
+      name: "classifies an exact 30-day window as monthly and ignores a near miss",
+      usage: {
+        plan_type: "pro",
+        rate_limit: {
+          primary_window: rateWindow(25, 2_592_000, { reset_after_seconds: 60 }),
+          secondary_window: rateWindow(10, 2_592_001, { reset_after_seconds: 60 }),
+        },
+      },
+      label: "OpenAI (Pro)",
+      windows: {
+        monthly: {
+          percentRemaining: 75,
+          resetTimeIso: "2026-01-01T00:01:00.000Z",
+          fixedWindow: { startedAtIso: "2025-12-02T00:01:00.000Z" },
+        },
+      },
+    },
+    {
+      name: "omits conflicting monthly windows of different supported durations",
+      usage: {
+        plan_type: "pro",
+        rate_limit: {
+          primary_window: rateWindow(25, 2_592_000, { reset_after_seconds: 60 }),
+          secondary_window: rateWindow(10, 2_628_000, { reset_after_seconds: 60 }),
+        },
+        code_review_rate_limit: { primary_window: { used_percent: 5, reset_after_seconds: 60 } },
+      },
+      label: "OpenAI (Pro)",
+      windows: { codeReview: { percentRemaining: 95, resetTimeIso: "2026-01-01T00:01:00.000Z" } },
+    },
+    {
       name: "parses the sanitized Business individual spend limit as monthly quota",
       usage: businessIndividualLimitUsage,
       label: "OpenAI (Business)",

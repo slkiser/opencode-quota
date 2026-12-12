@@ -1,14 +1,14 @@
-import { CURSOR_PROVIDER_ID, CURSOR_COMPACTION_OPTION, CURSOR_HOST_AGENT_OPTION, CURSOR_SESSION_EDITS_DENIED_OPTION, CURSOR_SESSION_PERMISSIONS_UNAVAILABLE_OPTION, } from "./shared.js";
+import { CURSOR_PROVIDER_ID, CURSOR_COMPACTION_HOOK_OPTION, CURSOR_COMPACTION_OPTION, CURSOR_HOST_AGENT_OPTION, CURSOR_SESSION_EDITS_DENIED_OPTION, CURSOR_SESSION_PERMISSIONS_UNAVAILABLE_OPTION, } from "./shared.js";
 import { createSdk, cursorApiBaseURL, cursorGetServerConfigTelemetryEnabled, isCursorPackage } from "./plugin-core.js";
 import { opencode2PlanDir, opencodeGlobalCacheDir, setNativePlansDir } from "./context/paths.js";
-import { discoverModels, isCacheFresh, readCache } from "./models.js";
+import { discoverModelCache, isCacheFresh, readCache, } from "./models.js";
 import { resolveAgentUrl } from "./agent-url.js";
 import { applyHostPromptEvent, applyHostToolEvent, sessionActivity } from "./activity.js";
 import { notifyHostInterrupt } from "./host-interrupt.js";
 import { announceHostSteer, forgetEarlySteerOfInbox, forgetEarlySteers, rememberQueuedSteer, takeQueuedSteer, } from "./host-steer.js";
 import { fetchOpenCodeWebSearchText, parseExaWebSearchResults, } from "./web-tools.js";
 import { armCursorShellCreate, captureCursorShellResult, captureCursorShellFailure, prepareCursorShellCreate, prepareCursorShellArgs, releaseCursorShellEnv, sanitizeRegisteredCursorShellOutput, } from "./shell-timeout.js";
-import { applyCursorProviderInventory, CURSOR_INTEGRATION_ID } from "./opencode2/catalog.js";
+import { applyCursorProviderInventory, CURSOR_INTEGRATION_ID, shortVariantAliases } from "./opencode2/catalog.js";
 import { applyCursorIntegration, requireCursorAccessToken, } from "./opencode2/integration.js";
 import { exposeDirectMcpTools, rememberDirectMcpNamespaces } from "./opencode2/mcp-direct.js";
 import { registerTodoTools } from "./opencode2/todo-tools.js";
@@ -16,12 +16,13 @@ import { registerCursorImageSaveTool } from "./opencode2/image-save-tool.js";
 import { OPENCODE_2_TOOL_DIALECT } from "./protocol/tools.js";
 import { clearSessionTodos } from "./todo-store.js";
 import { markCompactionSession } from "./compaction-marker.js";
+import { hookPrompt, isBackgroundCompaction, modelRequestSettings, summarizeThroughModel } from "./opencode2/compaction-hook.js";
 import { awaitHostHistoryRewrite, noteHostHistoryRewrite } from "./host-history-rewrite.js";
 import { getSessionDirectory, markSessionDirectory } from "./session-directory.js";
 import { rememberHostSkillFiles } from "./context/skills.js";
 import { trace } from "./debug.js";
 import { withAbortDeadline } from "./deadline.js";
-import { CursorAuthError, CursorProtocolError, CursorTransportError } from "./errors.js";
+import { CursorAuthError, CursorTransportError } from "./errors.js";
 import { processShared } from "./process-shared.js";
 import { loadSessionForPermissions, sessionRulesDenyEdits } from "./protocol/session-edits.js";
 import { cancelHostAgentModeSwitch, hostAgentSwitchPromptText, setHostAgentModeSwitch, } from "./host-agent-mode.js";
@@ -50,10 +51,10 @@ import { nativeToolRefusal, preserveNativeToolResults } from "./opencode2/tool-r
  * not a .js path).
  */
 async function loadModels(cacheDir, accessToken, forceRefresh = false) {
-    const cached = await readCache(cacheDir);
-    if (!forceRefresh && cached?.models.length && isCacheFresh(cached))
-        return cached.models;
-    return discoverModels(accessToken, cacheDir, {
+    const cached = forceRefresh ? null : await readCache(cacheDir);
+    if (cached?.models.length && isCacheFresh(cached))
+        return cached;
+    return discoverModelCache(accessToken, cacheDir, {
         baseURL: cursorApiBaseURL(),
         // An empty response can be cached; it must not pin later retries to [].
         forceRefresh: forceRefresh || cached?.models.length === 0,
@@ -96,6 +97,8 @@ const plugin = {
     server: CursorPlugin,
     setup: async (ctx) => {
         const cacheDir = opencodeGlobalCacheDir();
+        // Language models this copy built, by OpenCode model id and Cursor wire id.
+        const compactionLanguages = new Map();
         const workspaceRoot = ctx.location?.directory || process.cwd();
         // CreatePlan writes where OpenCode 2.0's Plan agent keeps plan files.
         // OpenCode 2.0 sets a plugin up once per location instance and again on a
@@ -229,6 +232,32 @@ const plugin = {
         let candidateInventory;
         // ── Credentials ─────────────────────────────────────────
         await track(ctx.integration.transform(applyCursorIntegration));
+        // Keep the picker and saved labels unchanged. Resolve aliases against the
+        // host's effective catalog so an explicit variant in config takes priority.
+        const hostModels = ctx.model;
+        if (hostModels) {
+            try {
+                await track(ctx.session.hook("experimental.model.resolve", async (event) => {
+                    const ref = event.model;
+                    if (ref.providerID !== CURSOR_PROVIDER_ID || !ref.variant || !/^[a-z][a-z0-9.-]*$/.test(ref.variant))
+                        return;
+                    const listed = await hostModels.list().catch((error) => {
+                        trace(`opencode2 variants: model lookup failed: ${String(error)}`);
+                        return undefined;
+                    });
+                    const model = listed?.data.find(({ providerID, id }) => providerID === ref.providerID && id === ref.id);
+                    if (!model)
+                        return;
+                    const variant = shortVariantAliases(model.variants, model.limit.context).get(ref.variant);
+                    if (variant)
+                        event.model = { ...ref, variant };
+                }, { providerID: CURSOR_PROVIDER_ID }));
+            }
+            catch (error) {
+                // Earlier hosts can still select the display IDs.
+                trace(`opencode2 variants: model resolve hook unavailable: ${String(error)}`);
+            }
+        }
         // ── Provider inventory (in-memory `editor.add`) ─────────────────────
         // Transform replays on provider.reload(). Skip while `models` is empty so
         // the first registration is a no-op; discovery/cache then reload.
@@ -302,14 +331,19 @@ const plugin = {
             });
         }));
         await track(ctx.aisdk.hook("language", (event) => {
-            if (event.language)
-                return;
             if (event.model.providerID !== CURSOR_PROVIDER_ID)
                 return;
-            if (typeof event.sdk?.languageModel !== "function")
-                return;
-            // `modelID` is the Cursor wire id; `id` may be a synthetic long-context entry.
-            event.language = event.sdk.languageModel(event.model.modelID || event.model.id);
+            if (!event.language && typeof event.sdk?.languageModel === "function") {
+                // `modelID` is the Cursor wire id; `id` may be a synthetic long-context entry.
+                event.language = event.sdk.languageModel(event.model.modelID || event.model.id);
+            }
+            // The compaction hook asks the same language model for Cursor's summary.
+            const language = event.language;
+            if (typeof language?.doStream === "function") {
+                compactionLanguages.set(event.model.id, language);
+                if (event.model.modelID)
+                    compactionLanguages.set(event.model.modelID, language);
+            }
         }));
         // ── Web search ───────────────────────────────────────────
         // Publish an OpenCode 2.0 `websearch` provider (`{url,title,content,time}`).
@@ -438,7 +472,66 @@ const plugin = {
                 trace(`session directory: session.get failed sessionID=${sessionID}: ${String(error)}`);
             }
         };
+        /**
+         * Cursor's own summary for an OpenCode 2 compaction (`summarize_action`).
+         * Never throws (a rejected hook is a defect in OpenCode); a declined or
+         * failed call marks the request so the host's model call fails at once.
+         */
+        const answerCursorCompaction = async (event) => {
+            event.options ??= {};
+            const decline = (reason) => {
+                trace(`compaction hook: ${reason} sessionID=${event.sessionID}`);
+                event.options[CURSOR_COMPACTION_HOOK_OPTION] = reason;
+            };
+            try {
+                const context = ctx.session.context
+                    ? await ctx.session.context({ sessionID: event.sessionID }).catch(() => undefined)
+                    : undefined;
+                if (isBackgroundCompaction(event.messages, context, CURSOR_PROVIDER_ID)) {
+                    // A background precompute runs beside the live step; Cursor summarizes
+                    // in the background itself, as for Cursor CLI. OpenCode stops asking
+                    // after two declines until the next compaction.
+                    return decline("declined");
+                }
+                const language = compactionLanguages.get(event.model.id);
+                if (!language)
+                    return decline("unavailable");
+                const { [CURSOR_COMPACTION_HOOK_OPTION]: _ignored, ...providerOptions } = event.options;
+                const directory = getSessionDirectory(event.sessionID);
+                // The host's own call would carry the model's and its variant's settings
+                // through the AI SDK route; this direct call adds them itself.
+                const listed = hostModels ? await hostModels.list().catch(() => undefined) : undefined;
+                const model = listed?.data.find(({ providerID, id }) => providerID === event.model.providerID && id === event.model.id);
+                const { summary } = await summarizeThroughModel(language, {
+                    prompt: hookPrompt(event.system, event.messages),
+                    headers: {
+                        "x-opencode-session-id": event.sessionID,
+                        ...(directory ? { "x-opencode-directory": encodeURIComponent(directory) } : {}),
+                    },
+                    providerOptions: {
+                        cursor: {
+                            ...modelRequestSettings(model, event.model.variant),
+                            ...providerOptions,
+                            [CURSOR_COMPACTION_OPTION]: true,
+                            [CURSOR_COMPACTION_HOOK_OPTION]: "hook",
+                        },
+                    },
+                });
+                // No `keepID`: Cursor summarized the whole conversation, and OpenCode
+                // keeps its own verbatim tail for every other model.
+                event.result = { summary };
+                trace(`compaction hook: answered sessionID=${event.sessionID} variant=${event.model.variant ?? "-"} ` +
+                    `chars=${summary.length}`);
+            }
+            catch (error) {
+                decline("failed");
+                trace(`compaction hook: summary failed sessionID=${event.sessionID}: ${error instanceof Error ? error.message : String(error)}`);
+            }
+        };
+        let refreshModelsOnContext;
         await track(ctx.session.hook("context", async (event) => {
+            // Count turns as activity even when the event stream is unavailable.
+            refreshModelsOnContext?.();
             event.messages = preserveNativeToolResults(event.messages, refusals);
             markCompactionAndOptions(event, event.agent === "compaction");
             event.options ??= {};
@@ -506,6 +599,9 @@ const plugin = {
             event.messages = preserveNativeToolResults(event.messages, refusals);
             markCompactionAndOptions(event, true);
             await rememberSessionDirectory(event.sessionID);
+            if (event.model?.providerID !== CURSOR_PROVIDER_ID)
+                return;
+            await answerCursorCompaction(event);
         }));
         await track(ctx.session.hook("generate", async (event) => {
             event.messages = preserveNativeToolResults(event.messages, refusals);
@@ -518,52 +614,64 @@ const plugin = {
             await rememberSessionDirectory(event.sessionID);
         }));
         // ── Model discovery ────────────────────────────────────────
-        let modelsLoaded = false;
         let credentialGeneration = 0;
         let loadedCredentialGeneration = 0;
+        // Keep the published catalog's original age, even when it came from disk.
+        let loadedCatalog;
+        let refreshRetryAt = 0;
+        let refreshRetryDelayMs = 0;
         let ensureInflight;
+        const resetRefreshBackoff = () => {
+            refreshRetryAt = 0;
+            refreshRetryDelayMs = 0;
+        };
+        const noteRefreshFailure = () => {
+            if (!loadedCatalog)
+                return;
+            refreshRetryDelayMs = Math.min(Math.max(refreshRetryDelayMs * 2, MODEL_REFRESH_RETRY_MIN_MS), MODEL_REFRESH_RETRY_MAX_MS);
+            refreshRetryAt = Date.now() + refreshRetryDelayMs;
+        };
         const ensureModels = (timeoutMs = MODEL_READINESS_TIMEOUT_MS) => {
             if (disposed)
                 return Promise.resolve();
-            if (modelsLoaded && loadedCredentialGeneration === credentialGeneration) {
+            if (loadedCatalog && (isCacheFresh(loadedCatalog) || Date.now() < refreshRetryAt))
                 return Promise.resolve();
-            }
             // If credentials change during an existing discovery, wait for that
             // attempt and immediately run again. The generation check prevents the
             // older attempt from suppressing the account-scoped refresh.
             if (ensureInflight)
                 return ensureInflight;
+            let attemptGeneration = credentialGeneration;
             ensureInflight = withAbortDeadline(timeoutMs, modelReadinessTimeout, async (signal) => {
                 while (!disposed && !signal.aborted) {
-                    const attemptGeneration = credentialGeneration;
-                    const current = () => !disposed && !signal.aborted && credentialGeneration === attemptGeneration;
-                    const forceRefresh = loadedCredentialGeneration !== attemptGeneration;
+                    const generation = attemptGeneration = credentialGeneration;
+                    const current = () => !disposed && !signal.aborted && credentialGeneration === generation;
+                    // Once loaded, only an authoritative response can replace the catalog:
+                    // another Location may have since written to the shared cache.
+                    const forceRefresh = !!loadedCatalog || loadedCredentialGeneration !== generation;
                     let token;
-                    let discovered;
+                    let loaded;
                     try {
                         // Preserve auth failures; only a missing connection is normal startup.
                         token = await requireCursorAccessToken(ctx.integration);
                         if (!current())
                             continue;
-                        discovered = await loadModels(cacheDir, token, forceRefresh);
+                        loaded = await loadModels(cacheDir, token, forceRefresh);
                     }
                     catch (error) {
                         if (!current())
                             continue;
                         if (error instanceof CursorAuthError && error.code === "no_credential") {
                             trace("opencode2 models: no Cursor credential; connect Cursor first");
+                            noteRefreshFailure();
                             return;
                         }
                         throw error;
                     }
                     if (!current())
                         continue;
-                    if (!discovered.length)
-                        throw new CursorProtocolError("Cursor returned an empty model catalog", {
-                            code: "CURSOR_EMPTY_MODEL_CATALOG",
-                        });
                     try {
-                        if (!await publishModels(discovered, current))
+                        if (!await publishModels(loaded.models, current))
                             continue;
                     }
                     catch (error) {
@@ -575,15 +683,29 @@ const plugin = {
                     // Keep the state dirty so the loop uses the latest token.
                     if (!current())
                         continue;
-                    modelsLoaded = true;
-                    loadedCredentialGeneration = attemptGeneration;
+                    loadedCredentialGeneration = generation;
+                    loadedCatalog = loaded;
+                    if (isCacheFresh(loaded)) {
+                        resetRefreshBackoff();
+                    }
+                    else {
+                        // Startup can fall back to an expired disk snapshot.
+                        noteRefreshFailure();
+                        trace(`opencode2 models: using an expired catalog count=${loaded.models.length}`);
+                    }
                     void resolveAgentUrl(token, {
                         apiBaseURL: cursorApiBaseURL(),
                         telemetryEnabled: cursorGetServerConfigTelemetryEnabled(),
                     }).catch(() => { });
-                    trace(`opencode2 models: ready count=${discovered.length}`);
+                    trace(`opencode2 models: ready count=${loaded.models.length}`);
                     return;
                 }
+            }).catch((error) => {
+                // The deadline rejects outside the loop; a superseded attempt must
+                // not back off discovery for the new credential.
+                if (!disposed && credentialGeneration === attemptGeneration)
+                    noteRefreshFailure();
+                throw error;
             }).finally(() => { ensureInflight = undefined; });
             return ensureInflight;
         };
@@ -592,11 +714,12 @@ const plugin = {
                 trace(`opencode2 models: discovery/publication failed: ${String(error)}`);
             });
         };
+        refreshModelsOnContext = refreshModels;
         const RETRY_INTERVAL_MS = 3_000;
         const RETRY_WINDOW_MS = 300_000;
         const startedAt = Date.now();
         const retry = setInterval(() => {
-            if (modelsLoaded || Date.now() - startedAt > RETRY_WINDOW_MS) {
+            if (loadedCatalog || Date.now() - startedAt > RETRY_WINDOW_MS) {
                 clearInterval(retry);
                 return;
             }
@@ -604,7 +727,8 @@ const plugin = {
         }, RETRY_INTERVAL_MS);
         retry.unref?.();
         const onCredentialSwitch = () => {
-            modelsLoaded = false;
+            loadedCatalog = undefined;
+            resetRefreshBackoff();
             credentialGeneration++;
         };
         // Own the observer before iteration: an iterator can throw synchronously
@@ -645,6 +769,8 @@ const plugin = {
 };
 const SHUTDOWN_SAVE_TIMEOUT_MS = 2_000;
 const MODEL_READINESS_TIMEOUT_MS = 10_000;
+const MODEL_REFRESH_RETRY_MIN_MS = 60_000;
+const MODEL_REFRESH_RETRY_MAX_MS = 15 * 60_000;
 function modelReadinessTimeout() {
     return new CursorTransportError(`Cursor model discovery/publication timed out after ${MODEL_READINESS_TIMEOUT_MS}ms`, { code: "CURSOR_MODEL_READINESS_TIMEOUT", transient: true, replaySafe: true });
 }

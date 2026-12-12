@@ -3,6 +3,14 @@ import { releaseUnstartedTerminal } from "./terminal-runner.js";
 import { CursorProtocolError } from "./errors.js";
 import { StreamWriteDrainError, writeStreamMessage } from "./stream-write.js";
 import { RUNNING_TOOL_CAP_MS, sessionActivity } from "./activity.js";
+import { processShared } from "./process-shared.js";
+/**
+ * Open Runs of every copy of this package in the process, by OpenCode session
+ * id (OpenCode 2 loads one module graph per Location). A copy that does not own
+ * a session's Run sees here that one is open, so it never summarizes that
+ * conversation in place beside it. Plain data: Run session ids only.
+ */
+const openRunsBySession = processShared("open-runs-by-session.v1", () => new Map());
 export const DEFAULT_CONTINUATION_POLICY = {
     // Cursor CLI aborts an active attempt after 30 s without an inbound frame.
     semanticIdleMs: 30_000,
@@ -144,9 +152,19 @@ export class SessionManager {
                 }
             }
             this.byOpenCodeSessionId.set(session.openCodeSessionId, session);
+            const runs = openRunsBySession.get(session.openCodeSessionId) ?? new Set();
+            runs.add(session.sessionId);
+            openRunsBySession.set(session.openCodeSessionId, runs);
         }
         this.enforceOpenSessionCap(session);
         this.subscribeTerminal(session);
+    }
+    /** Whether another copy of this package holds an open Run for this OpenCode session. */
+    hasOpenRunElsewhere(openCodeSessionId) {
+        if (!openCodeSessionId)
+            return false;
+        const mine = new Set([...this.sessions].map((session) => session.sessionId));
+        return [...openRunsBySession.get(openCodeSessionId) ?? []].some((id) => !mine.has(id));
     }
     /** Live open Run for this OpenCode session id, if any. */
     findOpenByOpenCodeSessionId(openCodeSessionId) {
@@ -181,6 +199,7 @@ export class SessionManager {
             this.putTombstone(key, "host-interrupted");
         }
         session.pending.clear();
+        session.deliveredExecIds = undefined;
         this.scheduleHardDeadline(session);
         return dropped;
     }
@@ -431,12 +450,36 @@ export class SessionManager {
         if (pending.answered)
             session.answeredContinuation = true;
         this.putTombstone(key, "delivered");
+        (session.deliveredExecIds ??= new Set()).add(execId);
         session.pending.delete(execId);
         this.byExecId.delete(key);
         if (session.pending.size === 0)
             this.recordSemanticProgress(session);
         this.scheduleHardDeadline(session);
         return { kind: "delivered", framesWritten };
+    }
+    /** Only a terminal Cursor finish proves a locally delivered result is settled. */
+    settleTurn(session, notice) {
+        const hostSessionId = session.openCodeSessionId;
+        if (!hostSessionId || session.pending.size !== 0 || !session.deliveredExecIds?.size)
+            return;
+        const settled = {
+            hostSessionId,
+            conversationId: session.conversationId,
+            notice,
+            noteHashes: session.continuationNoteHashes ?? new Set(),
+        };
+        for (const execId of session.deliveredExecIds) {
+            const key = this.key(session.sessionId, execId);
+            if (this.getTombstone(key)?.reason === "delivered") {
+                this.putTombstone(key, "delivered", settled);
+            }
+        }
+        session.deliveredExecIds = undefined;
+    }
+    settledResult(hostSessionId, result) {
+        const settled = this.getTombstone(this.key(result.sessionId, result.execId))?.settled;
+        return settled && settled.hostSessionId === hostSessionId ? settled : undefined;
     }
     /** Find the live session awaiting one of the given exec ids. */
     findByExecIds(sessionId, execIds) {
@@ -591,6 +634,7 @@ export class SessionManager {
                 this.putTombstone(key, reason);
         }
         session.pending.clear();
+        session.deliveredExecIds = undefined;
         session.pendingFrameRead = undefined;
         session.pushbackFrame = undefined;
         session.heldFrames = undefined;
@@ -603,6 +647,12 @@ export class SessionManager {
         session.mirroredTodos = undefined;
         session.blobs?.clear();
         this.sessions.delete(session);
+        if (session.openCodeSessionId) {
+            const runs = openRunsBySession.get(session.openCodeSessionId);
+            runs?.delete(session.sessionId);
+            if (runs && runs.size === 0)
+                openRunsBySession.delete(session.openCodeSessionId);
+        }
         if (session.openCodeSessionId &&
             this.byOpenCodeSessionId.get(session.openCodeSessionId) === session) {
             this.byOpenCodeSessionId.delete(session.openCodeSessionId);
@@ -744,10 +794,11 @@ export class SessionManager {
         }
         return tombstone;
     }
-    putTombstone(key, reason) {
+    putTombstone(key, reason, settled) {
         this.tombstones.delete(key);
         this.tombstones.set(key, {
             reason,
+            settled,
             expiresAt: this.now() + this.tombstoneTtlMs,
         });
         while (this.tombstones.size > this.tombstoneLimit) {

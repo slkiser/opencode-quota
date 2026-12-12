@@ -21,7 +21,11 @@ export function settleConversationStateWrites(cacheDir, sessionKey) {
     return (state.writes.get(keyFor(cacheDir, sessionKey)) ?? Promise.resolve()).then(() => { }, () => { });
 }
 export function hasHostHistoryRewrite(cacheDir, sessionKey) {
-    return state.rewrites.get(keyFor(cacheDir, sessionKey))?.pending === true;
+    return pendingHostHistoryRewrite(cacheDir, sessionKey) !== undefined;
+}
+export function pendingHostHistoryRewrite(cacheDir, sessionKey) {
+    const rewrite = state.rewrites.get(keyFor(cacheDir, sessionKey));
+    return rewrite?.pending ? rewrite.eventID : undefined;
 }
 function saveRewrite(cacheDir, sessionKey, rewrite) {
     if (rewrite.durable)

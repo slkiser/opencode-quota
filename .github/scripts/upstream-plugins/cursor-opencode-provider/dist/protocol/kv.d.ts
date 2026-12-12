@@ -14,7 +14,7 @@ import type { CursorSession } from "../session.js";
  * Returns the AgentClientMessage bytes to write back, or null if the message
  * carried no get/set blob request.
  */
-export declare function handleKvServerMessage(ksm: Record<string, unknown>, session: CursorSession): {
+export declare function handleKvServerMessage(ksm: Record<string, unknown>, session: Pick<CursorSession, "blobs" | "conversationId">): {
     reply: Uint8Array;
     replyBlobBytes: number;
     kind: "set" | "get";

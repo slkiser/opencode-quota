@@ -31,6 +31,11 @@ const CURSOR_LOCAL_PRICING = {
     cache_read: 0.2,
     cache_write: 10,
   },
+  "claude-fable-5-2-fast": { input: 16, output: 80, cache_read: 0.4, cache_write: 20 },
+  "claude-opus-4-7-fast": { input: 30, output: 150, cache_read: 3, cache_write: 37.5 },
+  "claude-opus-4-8-fast": { input: 10, output: 50, cache_read: 1, cache_write: 12.5 },
+  "claude-opus-5-5-fast": { input: 8, output: 40, cache_read: 0.4, cache_write: 10 },
+  "claude-opus-5-fast": { input: 10, output: 50, cache_read: 1, cache_write: 12.5 },
   "composer-1": { input: 1.25, output: 10, cache_read: 0.125 },
   "composer-1.5": { input: 3.5, output: 17.5, cache_read: 0.35 },
   "composer-2": { input: 0.5, output: 2.5, cache_read: 0.2 },
@@ -42,6 +47,21 @@ const CURSOR_LOCAL_PRICING = {
     output: 1.2,
     cache_read: 0.006,
   },
+  "gpt-5.2-fast": { input: 3.5, output: 28, cache_read: 0.35 },
+  "gpt-5.3-codex-fast": { input: 3.5, output: 28, cache_read: 0.35 },
+  "gpt-5.4-fast": { input: 5, output: 30, cache_read: 0.5 },
+  "gpt-5.5-fast": { input: 12.5, output: 75, cache_read: 1.25 },
+  "gpt-5.6-luna-fast": { input: 0.4, output: 2.4, cache_read: 0.04, cache_write: 0.5 },
+  "gpt-5.6-sol": { input: 4, output: 20, cache_read: 0.4, cache_write: 5 },
+  "gpt-5.6-sol-fast": { input: 8, output: 40, cache_read: 0.8, cache_write: 10 },
+  "gpt-5.6-terra-fast": { input: 4, output: 24, cache_read: 0.4, cache_write: 5 },
+  "gpt-6-astra-fast": { input: 20, output: 100, cache_read: 2, cache_write: 25 },
+  "gpt-6-luna-fast": { input: 0.2, output: 1, cache_read: 0.02, cache_write: 0.25 },
+  "gpt-6-sol-fast": { input: 4, output: 20, cache_read: 0.4, cache_write: 5 },
+  "gpt-6.1-sol-fast": { input: 4, output: 20, cache_read: 0.2, cache_write: 5 },
+  "gpt-6.1-terra-fast": { input: 2, output: 10, cache_read: 0.1, cache_write: 2.5 },
+  "gpt-6.2-astra-fast": { input: 16, output: 80, cache_read: 0.8, cache_write: 20 },
+  "gpt-6.2-sol-fast": { input: 4, output: 20, cache_read: 0.2, cache_write: 5 },
   "grok-4.5": { input: 2, output: 6, cache_read: 0.5 },
   "grok-4.5-fast": { input: 4, output: 18, cache_read: 1 },
   "grok-4.6": { input: 2, output: 6, cache_read: 0.5 },
@@ -52,25 +72,44 @@ const CURSOR_LOCAL_PRICING = {
 
 type CursorLocalPricingModel = keyof typeof CURSOR_LOCAL_PRICING;
 
-// Cursor bills a request of these models whose prompt passes 200k tokens at a long-context rate
-// that no price here holds, so such a request has no price.
-const CURSOR_LONG_CONTEXT_PROMPT_TOKENS = 200_000;
-const CURSOR_MODELS_WITH_LONG_CONTEXT_RATE = new Set([
-  "claude-sonnet-4",
-  "grok-4.7",
-  "grok-4.7-fast",
-]);
-
-// Third-party models in Cursor's own table: Cursor bills them to the API allowance.
-const CURSOR_LOCAL_API_POOL_MODELS: ReadonlySet<string> = new Set([
-  "claude-fable-5-2",
-  "deepseek-v41-flash-1017",
+// The price list holds only base rates. At the threshold itself the base rate still applies.
+const CURSOR_BASE_PROMPT_LIMITS = new Map([
+  ["claude-haiku-5-5", 100_000],
+  ["claude-sonnet-4", 200_000],
+  ["gemini-3.1-pro", 200_000],
+  ["gpt-5.4", 272_000],
+  ["gpt-5.4-high", 272_000],
+  ["gpt-5.4-medium", 272_000],
+  ["gpt-5.5", 272_000],
+  ["gpt-5.6-luna", 272_000],
+  ["gpt-5.6-luna-fast", 272_000],
+  ["gpt-5.6-sol", 272_000],
+  ["gpt-5.6-sol-fast", 272_000],
+  ["gpt-5.6-terra", 272_000],
+  ["gpt-5.6-terra-fast", 272_000],
+  ["gpt-6-astra", 272_000],
+  ["gpt-6-astra-fast", 272_000],
+  ["gpt-6-luna", 272_000],
+  ["gpt-6-luna-fast", 272_000],
+  ["gpt-6-sol", 272_000],
+  ["gpt-6-sol-fast", 272_000],
+  ["gpt-6.1-sol", 272_000],
+  ["gpt-6.1-sol-fast", 272_000],
+  ["gpt-6.1-terra", 272_000],
+  ["gpt-6.1-terra-fast", 272_000],
+  ["gpt-6.2-astra", 272_000],
+  ["gpt-6.2-astra-fast", 272_000],
+  ["gpt-6.2-sol", 272_000],
+  ["gpt-6.2-sol-fast", 272_000],
+  ["grok-4.7", 256_000],
+  ["grok-4.7-fast", 256_000],
 ]);
 
 // Cursor's price for these differs from models.dev's, or models.dev has none.
 const CURSOR_MODELS_WITH_OWN_PRICE = new Set([
   "gemini-3.6-flash",
   "glm-5.3-flash",
+  "glm-5p3-flash",
   "muse-spark-1.3",
   "muse-wonder-1.0",
 ]);
@@ -81,9 +120,7 @@ const CURSOR_MODELS_WITHOUT_CACHE_WRITE_RATE = new Set(["kimi-k3", "kimi-k3-1m"]
 export const CURSOR_OFFICIAL_MODEL_ALIASES: Readonly<
   Record<string, { providerHint: string; modelHint: string }>
 > = {
-  // `-1m` ids are the long-context entries of cursor-opencode-provider, which prices each at
-  // its base model's rate. Models Cursor bills at a higher rate over 200k tokens (Claude
-  // Sonnet 4, Grok 4.7) have no `-1m` alias here, so those ids stay unknown.
+  // Supported -1m entries share their base model's prices and context thresholds.
   "claude-4.5-sonnet": { providerHint: "anthropic", modelHint: "claude-sonnet-4-5" },
   "claude-4.6-opus-high": { providerHint: "anthropic", modelHint: "claude-opus-4-6" },
   "claude-4.6-opus": { providerHint: "anthropic", modelHint: "claude-opus-4-6" },
@@ -124,8 +161,12 @@ export const CURSOR_OFFICIAL_MODEL_ALIASES: Readonly<
   "gemini-3.7-flash": { providerHint: "google", modelHint: "gemini-3.7-flash" },
   "gemini-3.8-flash": { providerHint: "google", modelHint: "gemini-3.8-flash" },
   "gemini-4-argon": { providerHint: "google", modelHint: "gemini-4-argon" },
+  "gemini-4-carbon": { providerHint: "google", modelHint: "gemini-4-carbon" },
+  "gemini-4-hydrogen": { providerHint: "google", modelHint: "gemini-4-hydrogen" },
+  "gemini-4-neon": { providerHint: "google", modelHint: "gemini-4-neon" },
   "glm-5.2": { providerHint: "zai", modelHint: "glm-5.2" },
   "glm-5.3": { providerHint: "zai", modelHint: "glm-5.3" },
+  "glm-5p3": { providerHint: "zai", modelHint: "glm-5.3" },
   "gpt-5-mini": { providerHint: "openai", modelHint: "gpt-5-mini" },
   "gpt-5.1": { providerHint: "openai", modelHint: "gpt-5.1" },
   "gpt-5.2": { providerHint: "openai", modelHint: "gpt-5.2" },
@@ -142,10 +183,22 @@ export const CURSOR_OFFICIAL_MODEL_ALIASES: Readonly<
   "gpt-5.5-1m": { providerHint: "openai", modelHint: "gpt-5.5" },
   "gpt-5.6-luna": { providerHint: "openai", modelHint: "gpt-5.6-luna" },
   "gpt-5.6-luna-1m": { providerHint: "openai", modelHint: "gpt-5.6-luna" },
-  "gpt-5.6-sol": { providerHint: "openai", modelHint: "gpt-5.6-sol" },
-  "gpt-5.6-sol-1m": { providerHint: "openai", modelHint: "gpt-5.6-sol" },
   "gpt-5.6-terra": { providerHint: "openai", modelHint: "gpt-5.6-terra" },
   "gpt-5.6-terra-1m": { providerHint: "openai", modelHint: "gpt-5.6-terra" },
+  "gpt-6-astra": { providerHint: "openai", modelHint: "gpt-6-astra" },
+  "gpt-6-astra-1m": { providerHint: "openai", modelHint: "gpt-6-astra" },
+  "gpt-6-luna": { providerHint: "openai", modelHint: "gpt-6-luna" },
+  "gpt-6-luna-1m": { providerHint: "openai", modelHint: "gpt-6-luna" },
+  "gpt-6-sol": { providerHint: "openai", modelHint: "gpt-6-sol" },
+  "gpt-6-sol-1m": { providerHint: "openai", modelHint: "gpt-6-sol" },
+  "gpt-6.1-sol": { providerHint: "openai", modelHint: "gpt-6.1-sol" },
+  "gpt-6.1-sol-1m": { providerHint: "openai", modelHint: "gpt-6.1-sol" },
+  "gpt-6.1-terra": { providerHint: "openai", modelHint: "gpt-6.1-terra" },
+  "gpt-6.1-terra-1m": { providerHint: "openai", modelHint: "gpt-6.1-terra" },
+  "gpt-6.2-astra": { providerHint: "openai", modelHint: "gpt-6.2-astra" },
+  "gpt-6.2-astra-1m": { providerHint: "openai", modelHint: "gpt-6.2-astra" },
+  "gpt-6.2-sol": { providerHint: "openai", modelHint: "gpt-6.2-sol" },
+  "gpt-6.2-sol-1m": { providerHint: "openai", modelHint: "gpt-6.2-sol" },
   grok: { providerHint: "xai", modelHint: "grok-code-fast-1" },
   "grok-code-fast-1": { providerHint: "xai", modelHint: "grok-code-fast-1" },
   "kimi-k2.5": { providerHint: "moonshotai", modelHint: "kimi-k2.5" },
@@ -208,8 +261,10 @@ export function cursorBaseRatesCoverPrompt(
   rawModelId: string | undefined,
   promptTokens: number,
 ): boolean {
-  if (promptTokens <= CURSOR_LONG_CONTEXT_PROMPT_TOKENS) return true;
-  return !CURSOR_MODELS_WITH_LONG_CONTEXT_RATE.has(rawModelId ? cursorModelName(rawModelId) : "");
+  if (!rawModelId) return true;
+  const model = cursorModelName(rawModelId).replace(/-1m$/u, "");
+  const limit = CURSOR_BASE_PROMPT_LIMITS.get(model);
+  return limit === undefined || promptTokens <= limit;
 }
 
 /**
@@ -228,10 +283,15 @@ export function cursorBilledRates(rawModelId: string | undefined, rates: CostBuc
 /** Ids may carry a provider prefix (`cursor/auto`); the last segment names the model. */
 function cursorModelName(rawModelId: string): string {
   const trimmed = rawModelId.trim();
-  return trimmed
+  const model = trimmed
     .slice(trimmed.lastIndexOf("/") + 1)
     .trim()
     .toLowerCase();
+  // Cursor's generated long-context Fast ids use the corresponding Fast price.
+  if (model.startsWith("gpt-") || model.startsWith("claude-")) {
+    return model.replace(/-1m-fast$/u, "-fast");
+  }
+  return model;
 }
 
 export function resolveCursorModel(rawModelId?: string): CursorResolvedModel {
@@ -240,9 +300,13 @@ export function resolveCursorModel(rawModelId?: string): CursorResolvedModel {
   const model = cursorModelName(rawModelId);
 
   // `default[]` is another id for Cursor's Auto model.
-  const localModel = model === "default[]" ? "auto" : model;
+  let localModel = model === "default[]" ? "auto" : model;
+  if (model === "gpt-5.6-sol-1m") localModel = "gpt-5.6-sol";
+  if (model === "claude-fable-5-2-1m") localModel = "claude-fable-5-2";
   if (Object.hasOwn(CURSOR_LOCAL_PRICING, localModel)) {
-    const pool = CURSOR_LOCAL_API_POOL_MODELS.has(localModel) ? "api" : "auto_composer";
+    const autoComposer =
+      localModel === "auto" || localModel.startsWith("composer-") || localModel.startsWith("grok-");
+    const pool = autoComposer ? "auto_composer" : "api";
     return { kind: "local", model: localModel as CursorLocalPricingModel, pool };
   }
 

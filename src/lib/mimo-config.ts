@@ -18,13 +18,15 @@ interface MimoConfigDiagnostics {
 
 const MIMO_COOKIE_ENV = "MIMO_USAGE_COOKIE";
 const RETAINED_COOKIE_NAMES = [
+  "mimo-mi-st_serviceToken",
   "api-platform_serviceToken",
   "userId",
+  "mimo-mi-st_ph",
+  "mimo-mi-st_slh",
   "api-platform_ph",
   "api-platform_slh",
 ] as const;
 const RETAINED_COOKIE_NAME_SET = new Set<string>(RETAINED_COOKIE_NAMES);
-const REQUIRED_COOKIE_NAMES = ["api-platform_serviceToken", "userId"] as const;
 
 function getConfigPath(): string {
   return join(getOpencodeRuntimeDirs().configDir, "opencode-quota", "mimo.json");
@@ -53,7 +55,12 @@ function normalizeMimoCookieHeader(raw: string): string | null {
     retained.set(name, value);
   }
 
-  if (REQUIRED_COOKIE_NAMES.some((name) => !retained.has(name))) return null;
+  if (!retained.has("userId")) return null;
+  const prefix = retained.has("mimo-mi-st_serviceToken") ? "mimo-mi-st_" : "api-platform_";
+  if (!retained.has(`${prefix}serviceToken`)) return null;
+  for (const name of retained.keys()) {
+    if (name !== "userId" && !name.startsWith(prefix)) return null;
+  }
 
   return RETAINED_COOKIE_NAMES.flatMap((name) => {
     const value = retained.get(name);

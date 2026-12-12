@@ -138,7 +138,7 @@ describe("cursor provider", () => {
         ["cursor.auto_composer", "Pro", "Auto+Composer", "month", "0 USD", RESET],
       ],
       {
-        detail: "Cursor requests over 200k tokens on models with a long-context rate have no price",
+        detail: "Cursor requests above the model's long-context threshold have no price",
       },
     ],
   ])("shows %s", async (_name, config, spend, rows, error) => {

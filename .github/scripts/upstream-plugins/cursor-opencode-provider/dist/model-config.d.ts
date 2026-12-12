@@ -1,5 +1,9 @@
 import { type ModelInfo, type ModelVariant } from "./models.js";
+/** OpenCode's persisted "no explicit variant" sentinel (1.x and 2.x). */
+export declare const RESERVED_VARIANT_KEY = "default";
 type ContextTier = "base" | "long" | number;
+/** `1m`, `500k`, `272k` — the tier token shared by catalog ids and variant ids. */
+export declare function contextSuffix(context: number): string;
 /**
  * Display names shared by both a thinking and a non-thinking model. A thinking
  * model with such a name needs a "Thinking" tag to disambiguate it from its

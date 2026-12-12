@@ -176,7 +176,7 @@ export const cursorProvider: QuotaProvider = {
       accounts.push(
         failedAccount(
           "Cursor",
-          "Cursor requests over 200k tokens on models with a long-context rate have no price",
+          "Cursor requests above the model's long-context threshold have no price",
         ),
       );
     }

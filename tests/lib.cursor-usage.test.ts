@@ -94,7 +94,7 @@ describe("getCurrentCursorUsageSummary", () => {
         {
           providerID: "cursor",
           modelID: "gemini-4-argon",
-          tokens: { output: 1, cacheRead: 9_900, cacheWrite: 90_100 },
+          tokens: { output: 1, cacheRead: 4_900, cacheWrite: 95_100 },
         },
         {
           providerID: "cursor",
@@ -110,15 +110,15 @@ describe("getCurrentCursorUsageSummary", () => {
       { auto: [1, 0.001], api: [2, 0.002], total: 3, unknown: [], unpriced: 0 },
     ],
     [
-      "prompts over 200k tokens on models Cursor bills at a long-context rate there, without a price",
+      "prompts above each model’s long-context threshold, without a price",
       [
         message("cursor", "grok-4.7", 200_000, 0),
         {
           providerID: "cursor",
           modelID: "grok-4.7",
-          tokens: { input: 50_000, cacheRead: 150_001 },
+          tokens: { input: 50_000, cacheRead: 206_001 },
         },
-        message("cursor", "grok-4.7-fast", 250_000, 0),
+        message("cursor", "grok-4.7-fast", 256_001, 0),
         message("cursor", "claude-sonnet-4", 250_000, 1),
       ],
       { auto: [1, 0.4], api: [0, 0], total: 4, unknown: [], unpriced: 3 },
@@ -134,7 +134,7 @@ describe("getCurrentCursorUsageSummary", () => {
       { auto: [0, 0], api: [4, 2.50006], total: 4, unknown: [], unpriced: 0 },
     ],
     [
-      "prompts over 200k tokens on -1m ids of models Cursor bills at the base rate there, at that rate",
+      "prompts on -1m ids with each model’s own long-context threshold",
       [
         message("cursor", "claude-haiku-5-5-1m", 250_000, 1),
         message("cursor", "claude-fable-5-1m", 250_000, 1),
@@ -142,7 +142,16 @@ describe("getCurrentCursorUsageSummary", () => {
         message("cursor", "gpt-5.6-luna-1m", 250_000, 1),
         message("cursor", "gpt-5.6-terra-1m", 250_000, 1),
       ],
-      { auto: [0, 0], api: [5, 5.5751137], total: 5, unknown: [], unpriced: 0 },
+      { auto: [0, 0], api: [4, 5.5501132], total: 5, unknown: [], unpriced: 1 },
+    ],
+    [
+      "Cursor-specific GPT and Claude rates in the API pool",
+      [
+        message("cursor", "gpt-5.6-sol", 100_000, 0),
+        message("cursor", "gpt-6.2-astra-fast", 100_000, 0),
+        message("cursor", "claude-opus-5-5-fast", 100_000, 0),
+      ],
+      { auto: [0, 0], api: [3, 2.8], total: 3, unknown: [], unpriced: 0 },
     ],
     [
       "models Cursor prices on its own, without models.dev's different price",

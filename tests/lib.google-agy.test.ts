@@ -453,7 +453,13 @@ describe.each(FLAVORS)("$name OAuth quota flow", (flavor) => {
     ],
     ["non-JSON error", notJsonResponse(500), "HTTP 500", { code: "provider_error", status: 500 }],
     ["timeout", NO_REPLY, "Token refresh timeout", { code: "timeout" }],
-    ["network error", new Error("socket hang up"), "Token refresh failed", undefined],
+    ["network error", new Error("socket hang up"), "Token refresh failed", { code: "network" }],
+    [
+      "too_large",
+      new Response("", { headers: { "Content-Length": "8388609" } }),
+      "Token refresh failed",
+      undefined,
+    ],
   ])(
     "reports a failed token refresh (%s) as an account error",
     async (_case, outcome, error, facts) => {

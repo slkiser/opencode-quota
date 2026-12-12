@@ -113,11 +113,14 @@ export declare function releaseCursorShellEnv(toolCallId: string): void;
 export declare function cursorShellEnvForCall(toolCallId: string | undefined): Record<string, string> | undefined;
 /**
  * OpenCode 2.0.27 calls create.before before its permission scanner, then
- * spawns the selected executable with [-c, command]. Preserve that command
+ * spawns the selected executable with [-c, command]; since 2.2.7 zsh gets
+ * [+o, nomatch, -c, command] (`ShellSelect.args`). Preserve that command
  * and the shell basename the scanner uses. The adapter runs only after host
- * approval, and uses the host's selected executable for the actual payload.
+ * approval, and uses the host's selected executable and options for the
+ * actual payload.
  * Sources: upstream packages/core/src/shell.ts:274-305 and
- * packages/core/src/tool/plugin/shell.ts:125-145 at v2.0.27.
+ * packages/core/src/tool/plugin/shell.ts:125-145 at v2.0.27;
+ * packages/core/src/shell/select.ts `args` at v2.2.7.
  */
 export declare function prepareCursorShellCreate(event: {
     command: string;

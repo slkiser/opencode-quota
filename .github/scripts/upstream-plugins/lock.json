@@ -1,12 +1,12 @@
 {
   "plugins": {
     "cursor-opencode-provider": {
-      "npmUrl": "https://www.npmjs.com/package/cursor-opencode-provider/v/0.8.7",
+      "npmUrl": "https://www.npmjs.com/package/cursor-opencode-provider/v/0.9.1",
       "packageName": "cursor-opencode-provider",
-      "publishedAt": "2026-11-09T20:40:54.077Z",
+      "publishedAt": "2026-12-05T14:20:38.654Z",
       "referenceDir": ".github/scripts/upstream-plugins/cursor-opencode-provider",
       "repo": "oakimov/cursor-opencode-provider",
-      "version": "0.8.7"
+      "version": "0.9.1"
     },
     "opencode-agy-auth": {
       "npmUrl": "https://www.npmjs.com/package/%40anthonyhaussman/opencode-agy-auth/v/1.5.8-alpha.0",

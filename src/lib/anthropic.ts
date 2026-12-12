@@ -39,7 +39,6 @@ const ANTHROPIC_OAUTH_REUSE_MS = 60_000;
 const ANTHROPIC_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 const ANTHROPIC_BETA_HEADER = "oauth-2025-04-20";
 const CLAUDE_CODE_CREDENTIALS_SERVICE = "Claude Code-credentials";
-const CLAUDE_KEYCHAIN_LOCATION = `macOS Keychain service ${CLAUDE_CODE_CREDENTIALS_SERVICE}`;
 const CLAUDE_NOT_AUTHENTICATED_MESSAGE =
   "Claude is not authenticated. Run `claude auth login` and try again.";
 const CLAUDE_NO_LOCAL_QUOTA_MESSAGE =
@@ -547,23 +546,53 @@ async function runCommand(
 async function readClaudeCredentialsFromMacOSKeychain(): Promise<ClaudeCredentialSourceResult | null> {
   if (process.platform !== "darwin") return null;
 
-  const result = await runCommand("security", [
-    "find-generic-password",
-    "-s",
-    CLAUDE_CODE_CREDENTIALS_SERVICE,
-    "-w",
-  ]);
-  if (result.code !== 0) return { state: "not-found", location: CLAUDE_KEYCHAIN_LOCATION };
+  const service = claudeKeychainCredentialsService();
+  const location = `macOS Keychain service ${service}`;
+  const result = await runCommand("security", ["find-generic-password", "-s", service, "-w"]);
+  if (result.code !== 0) return { state: "not-found", location };
 
   return parseClaudeCredentials(result.stdout, {
-    location: CLAUDE_KEYCHAIN_LOCATION,
-    parseFailureLabel: `Claude OAuth credentials from ${CLAUDE_KEYCHAIN_LOCATION}`,
+    location,
+    parseFailureLabel: `Claude OAuth credentials from ${location}`,
     allowPlainText: true,
   });
 }
 
+/** Claude Code preserves an explicitly empty config directory and normalizes Unicode only. */
+function claudeConfigDir(): string {
+  return (process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude")).normalize("NFC");
+}
+
+function claudeCredentialsPath(): string {
+  return join(claudeConfigDir(), ".credentials.json");
+}
+
+/** Match Claude Code's storage identity, hashing before path joining can change the value. */
+function claudeKeychainCredentialsService(): string {
+  const secureStorageConfigDir = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+  // An empty secure-storage override selects the default item even with a custom config dir.
+  if (secureStorageConfigDir === "") {
+    return CLAUDE_CODE_CREDENTIALS_SERVICE;
+  }
+  if (secureStorageConfigDir === undefined && !process.env.CLAUDE_CONFIG_DIR) {
+    return CLAUDE_CODE_CREDENTIALS_SERVICE;
+  }
+
+  const directory =
+    secureStorageConfigDir === undefined
+      ? claudeConfigDir()
+      : secureStorageConfigDir.normalize("NFC");
+  const suffix = createHash("sha256").update(directory).digest("hex").slice(0, 8);
+  return `${CLAUDE_CODE_CREDENTIALS_SERVICE}-${suffix}`;
+}
+
+function claudeProbeCacheKey(binaryPath: string): string {
+  // Secure storage can switch accounts without changing the config directory or file path.
+  return JSON.stringify([binaryPath, claudeCredentialsPath(), claudeKeychainCredentialsService()]);
+}
+
 async function readClaudeCredentialsFromFile(): Promise<ClaudeCredentialSourceResult> {
-  const credentialsPath = join(homedir(), ".claude", ".credentials.json");
+  const credentialsPath = claudeCredentialsPath();
   const location = sanitizeDisplayText(credentialsPath);
 
   let content: string;
@@ -971,9 +1000,13 @@ async function getCachedAnthropicLocalDiagnostics(
   binaryPath?: string,
 ): Promise<AnthropicLocalDiagnostics> {
   const resolvedBinaryPath = resolveAnthropicBinaryPath(binaryPath);
-  return await getCachedProbe(localDiagnosticsCache, resolvedBinaryPath, async () => ({
-    value: await probeAnthropicLocalDiagnostics(resolvedBinaryPath),
-  }));
+  return await getCachedProbe(
+    localDiagnosticsCache,
+    claudeProbeCacheKey(resolvedBinaryPath),
+    async () => ({
+      value: await probeAnthropicLocalDiagnostics(resolvedBinaryPath),
+    }),
+  );
 }
 
 function buildDiagnostics(
@@ -1058,7 +1091,7 @@ export async function getAnthropicDiagnostics(
   options: AnthropicProbeOptions = {},
 ): Promise<AnthropicDiagnostics> {
   const binaryPath = resolveAnthropicBinaryPath(options.binaryPath);
-  return await getCachedProbe(diagnosticsCache, binaryPath, () =>
+  return await getCachedProbe(diagnosticsCache, claudeProbeCacheKey(binaryPath), () =>
     probeAnthropicDiagnostics(binaryPath, options.requestTimeoutMs),
   );
 }

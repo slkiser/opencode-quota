@@ -32,6 +32,7 @@ export declare function rememberLostRequest(input: {
 }): void;
 /** A checkpoint other than the one this turn was sent on means Cursor kept the turn. */
 export declare function noteCheckpoint(sessionKey: string | undefined, bytes: Uint8Array): void;
+export declare function peekLostRequest(sessionKey: string): Readonly<LostRequest> | undefined;
 export declare function hasLostRequest(sessionKey: string | undefined): boolean;
 export declare function dropLostRequest(sessionKey: string | undefined): void;
 export declare function serializeLostRequest(sessionKey: string | undefined): string | undefined;

@@ -59,6 +59,7 @@ type OpenAIWindows = Partial<Record<OpenAIWindowKind | "codeReview", OpenAIWindo
 const WINDOW_KIND_BY_DURATION: Readonly<Record<number, OpenAIWindowKind>> = {
   18000: "hourly",
   604800: "weekly",
+  2592000: "monthly",
   2628000: "monthly",
 };
 
@@ -285,7 +286,8 @@ function parseUsageResponse(data: OpenAIUsageResponse): OpenAIResult {
       windows[parsed.kind] = parsed.value;
     } else if (
       existing.percentRemaining !== parsed.value.percentRemaining ||
-      existing.resetTimeIso !== parsed.value.resetTimeIso
+      existing.resetTimeIso !== parsed.value.resetTimeIso ||
+      existing.fixedWindow?.startedAtIso !== parsed.value.fixedWindow?.startedAtIso
     ) {
       delete windows[parsed.kind];
       conflictingKinds.add(parsed.kind);
