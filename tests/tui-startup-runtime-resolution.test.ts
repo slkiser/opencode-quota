@@ -38,6 +38,7 @@ const instrumentation = vi.hoisted(() => ({
   homeFirstStartMs: undefined as number | undefined,
   eventTriggerTimes: new Set<number>(),
   cleanupFns: [] as Array<() => void>,
+  inFlightActualLoads: new Set<Promise<unknown>>(),
 }));
 
 function configGeneration(config: unknown): number | undefined {
@@ -72,7 +73,14 @@ vi.mock("../src/lib/config.js", async (importOriginal) => {
       await new Promise<void>((resolve) => {
         setTimeout(resolve, instrumentation.controlledDelayMs);
       });
-      const config = await actual.loadConfig(...args);
+      const pending = actual.loadConfig(...args);
+      instrumentation.inFlightActualLoads.add(pending);
+      let config;
+      try {
+        config = await pending;
+      } finally {
+        instrumentation.inFlightActualLoads.delete(pending);
+      }
       pushTrace(phase, "config-load", "complete", configGeneration(config));
       return config;
     },
@@ -351,7 +359,7 @@ function createApi(worktreeDir: string) {
     },
     keymap: { registerLayer: vi.fn(() => vi.fn()) },
     client: {
-      app: { log: vi.fn().mockResolvedValue(undefined) },
+      app: { log: vi.fn().mockResolvedValue() },
       config: { get: vi.fn().mockResolvedValue({ data: {} }) },
       session: { prompt: vi.fn(), command: vi.fn() },
     },
@@ -371,10 +379,14 @@ function containsText(value: unknown, expected: string, seen = new Set<unknown>(
 }
 
 async function flushAsyncWork(configPath: string): Promise<void> {
-  for (let index = 0; index < 4; index += 1) {
+  for (let index = 0; index < 8; index += 1) {
+    if (instrumentation.inFlightActualLoads.size > 0) {
+      await Promise.allSettled(instrumentation.inFlightActualLoads);
+    }
     await readFile(configPath, "utf8");
     await Promise.resolve();
     await Promise.resolve();
+    if (instrumentation.inFlightActualLoads.size === 0 && index >= 3) break;
   }
 }
 
@@ -390,6 +402,7 @@ function resetInstrumentation(controlledDelayMs: number): void {
   instrumentation.homeFirstStartMs = undefined;
   instrumentation.eventTriggerTimes.clear();
   instrumentation.cleanupFns.length = 0;
+  instrumentation.inFlightActualLoads.clear();
 }
 
 type StartedScenario = {
