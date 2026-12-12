@@ -4,10 +4,9 @@
  */
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
-import type { Node } from "jsonc-parser";
-import { getNodeValue } from "jsonc-parser";
 import { ALL_PROVIDERS } from "../core/windows.js";
 import { isRecord } from "../lib/json-guards.js";
+import { getNodeValue, type Node } from "../lib/jsonc.js";
 import { normalizeQuotaProviderId, QUOTA_PROVIDER_CATALOG } from "../lib/provider-metadata.js";
 import {
   describeQuotaProviderRequest,
