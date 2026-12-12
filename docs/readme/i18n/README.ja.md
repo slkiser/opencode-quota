@@ -39,7 +39,7 @@ opencode plugin add @slkiser/opencode-quota
 OpenCode を再起動して `/quota` と入力します。上限を表示するウィンドウが開きます。Usage（使用量）、Limits（上限）、Plugin（プラグイン）、または Settings（設定）内のタブをクリックするか、`tab` を押してタブを切り替えます。閉じるには、クリックするか `esc` を押します。
 
 > [!IMPORTANT]
-> OpenCode `2.0.26+` が必要です。ターミナルのコマンドには Node.js `22.13+` または `23.4+` も必要です。
+> OpenCode 2.x（`2.0.28+`）には v6（`@latest`）をお使いください。v4.x（`@4`）は OpenCode 1.x 専用です。ターミナルのコマンドには Node.js `22.13+` または `23.4+` も必要です。
 
 > [!NOTE]
 > まだ OpenCode 1 を使っている場合は、代わりに `npx @slkiser/opencode-quota@4 init` を実行し、[OpenCode 1 の README](https://github.com/slkiser/opencode-quota/blob/release/4.x/README.md) も参照してください。

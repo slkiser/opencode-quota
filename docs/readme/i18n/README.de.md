@@ -39,7 +39,7 @@ opencode plugin add @slkiser/opencode-quota
 Starte OpenCode neu und gib `/quota` ein. Ein Fenster mit deinen Limits öffnet sich. Klicke auf einen Tab (Usage, Limits, Plugin oder einen der Settings-Tabs) oder drücke `tab`, um zwischen ihnen zu wechseln; klicke oder drücke `esc`, um es zu schließen.
 
 > [!IMPORTANT]
-> Du brauchst OpenCode `2.0.26+`; die Terminal-Befehle brauchen außerdem Node.js `22.13+` oder `23.4+`.
+> Verwende für OpenCode 2.x (`2.0.28+`) v6 (`@latest`). v4.x (`@4`) ist nur für OpenCode 1.x geeignet. Die Terminal-Befehle benötigen außerdem Node.js `22.13+` oder `23.4+`.
 
 > [!NOTE]
 > Noch auf OpenCode 1? Führe stattdessen `npx @slkiser/opencode-quota@4 init` aus und sieh dir die [README für OpenCode 1](https://github.com/slkiser/opencode-quota/blob/release/4.x/README.md) an.
