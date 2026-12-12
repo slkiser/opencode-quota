@@ -40,13 +40,17 @@ const USAGE_ROWS = [
   ["opencode-go.monthly", null, "Monthly", "month", 20, "2026-11-01T04:00:00.000Z"],
 ];
 
+const CONSOLE_ACCESS_START = "2026-10-01T00:00:00.000Z";
+const CONSOLE_WEEK_START = "2026-10-26T12:00:00.000Z";
+
 /** The Console's Go meters: string microcents, a spent zero limit, the plan end as fallback reset. */
 const CONSOLE_REPLY = {
   access: {
+    startsAt: CONSOLE_ACCESS_START,
     endsAt: "2026-11-02T12:00:00Z",
     meters: {
       fiveHour: { limitMicroCents: 1000, usedMicroCents: "250", resetsAt: "2026-10-10T15:00:00Z" },
-      week: { limitMicroCents: 0, usedMicroCents: 5 },
+      week: { limitMicroCents: 0, usedMicroCents: 5, startsAt: CONSOLE_WEEK_START },
       month: { limitMicroCents: 1000, usedMicroCents: 500, resetsAt: "2026-11-01T00:00:00Z" },
     },
   },
@@ -102,7 +106,61 @@ describe("OpenCode Go with the Console sign-in", () => {
     expect(requestHeader(init, "x-org-id")).toBe("wrk_1");
     expect(fetched.error).toBeUndefined();
     expect(rowSummary(fetched.rows)).toEqual(CONSOLE_ROWS);
+    expect(fetched.rows[0]).not.toHaveProperty("windowStartedAt");
+    expect(fetched.rows[1]?.windowStartedAt).toBe(CONSOLE_WEEK_START);
+    expect(fetched.rows[2]?.windowStartedAt).toBe(CONSOLE_ACCESS_START);
     expect(fetched.rowLogins).toEqual(["console:go", "console:go", "console:go"]);
+  });
+
+  it("prefers the monthly meter's start over the plan start", async () => {
+    world.storeLogins([consoleLogin()]);
+    const monthStart = "2026-10-15T00:00:00.000Z";
+    fakeHttp(() => ({
+      ...CONSOLE_REPLY,
+      access: {
+        ...CONSOLE_REPLY.access,
+        meters: {
+          ...CONSOLE_REPLY.access.meters,
+          month: { ...CONSOLE_REPLY.access.meters.month, startsAt: monthStart },
+        },
+      },
+    }));
+
+    const fetched = await fetchRows(opencodeGoProvider);
+
+    expect(fetched.rows[2]?.windowStartedAt).toBe(monthStart);
+  });
+
+  it("ignores an invalid start and still falls back for the month", async () => {
+    world.storeLogins([consoleLogin()]);
+    fakeHttp(() => ({
+      ...CONSOLE_REPLY,
+      access: {
+        ...CONSOLE_REPLY.access,
+        meters: {
+          ...CONSOLE_REPLY.access.meters,
+          week: { ...CONSOLE_REPLY.access.meters.week, startsAt: "not-a-date" },
+          month: { ...CONSOLE_REPLY.access.meters.month, startsAt: "not-a-date" },
+        },
+      },
+    }));
+
+    const fetched = await fetchRows(opencodeGoProvider);
+
+    expect(fetched.rows[1]).not.toHaveProperty("windowStartedAt");
+    expect(fetched.rows[2]?.windowStartedAt).toBe(CONSOLE_ACCESS_START);
+  });
+
+  it("ignores an invalid plan start when the month has none", async () => {
+    world.storeLogins([consoleLogin()]);
+    fakeHttp(() => ({
+      ...CONSOLE_REPLY,
+      access: { ...CONSOLE_REPLY.access, startsAt: "not-a-date" },
+    }));
+
+    const fetched = await fetchRows(opencodeGoProvider);
+
+    expect(fetched.rows[2]).not.toHaveProperty("windowStartedAt");
   });
 
   it("reads a null Console body as no Go plan without asking the API key", async () => {
