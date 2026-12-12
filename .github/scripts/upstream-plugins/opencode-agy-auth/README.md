@@ -1,4 +1,4 @@
-# OpenCode Antigravity CLI Auth Plugin
+# OpenCode Antigravity CLI Plugin
 
 [![npm version](https://img.shields.io/npm/v/@anthonyhaussman/opencode-agy-auth)](https://www.npmjs.com/package/@anthonyhaussman/opencode-agy-auth)
 [![npm downloads](https://img.shields.io/npm/dw/@anthonyhaussman/opencode-agy-auth)](https://www.npmjs.com/package/@anthonyhaussman/opencode-agy-auth)
@@ -6,120 +6,108 @@
 [![License](https://img.shields.io/github/license/anthonyhaussman/opencode-agy-auth)](https://github.com/anthonyhaussman/opencode-agy-auth/blob/main/LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/anthonyhaussman/opencode-agy-auth?style=social)](https://github.com/anthonyhaussman/opencode-agy-auth)
 
-An [OpenCode](https://opencode.ai/) authentication plugin that enables seamless interaction with the Antigravity CLI (`agy`) by hooking into its authentication, quota retrieval, and dynamic model fetching layers.
-
-## Features
-
-- **OAuth 2.0 Integration**: Uses Antigravity's OAuth flows for authentication.
-- **Dynamic Model Retrieval**: Fetches available models based on user tier and current allocations.
-- **Quota Tracking**: Injects the `agy_quota` tool into OpenCode to check usage limits directly.
-- **Traffic Simulation**: Maintains background heartbeat with `agy` servers.
-- **Dual OpenCode Compatibility**: Natively supports both OpenCode v1 (>= 1.18.29) and OpenCode v2 out of the box without breaking changes.
+An [OpenCode](https://opencode.ai/) plugin for the Antigravity CLI (`agy`). It ships one provider, **`google-agy-acp`**, which drives your local `agy` binary over the Agent Client Protocol (`agy acp`).
 
 ## Installation
 
-Install the plugin from npm (or directly using local file configurations if developing):
+1. **Install the plugin**:
+   Run the OpenCode CLI to install the package and add it to your global configuration:
+   ```bash
+   opencode plugin add @anthonyhaussman/opencode-agy-auth
+   ```
+   A bare package name stays on the installed version until you run `opencode plugin update`. To enable automatic updates on startup and every 24 hours, install `@anthonyhaussman/opencode-agy-auth@latest` instead.
 
-```bash
-npm install @anthonyhaussman/opencode-agy-auth
-```
+   Verify that `google-agy` appears in `opencode plugin list`. If an older cached version or a previously removed provider persists, run `opencode service restart`.
 
-## Configuration
+   To configure the plugin manually instead of using the CLI, add it to `opencode.json` in your project or to `~/.config/opencode/opencode.json`:
+   ```json
+   {
+     "$schema": "https://opencode.ai/config.json",
+     "plugins": ["@anthonyhaussman/opencode-agy-auth"]
+   }
+   ```
 
-Update your OpenCode configuration file (typically `opencode.json` at the root of your project or globally at `~/.config/opencode/opencode.json`) to register the plugin and specify your Google Cloud Project ID.
+2. **Verify the `agy` CLI**:
+   Run `agy --version` and confirm version `1.5.10` or newer. If `agy` is not on your `PATH`, configure `OPENCODE_AGY_PATH` on OpenCode's background service:
+   ```bash
+   opencode service set env OPENCODE_AGY_PATH /path/to/agy
+   ```
+   When running without the shared background service, pass `OPENCODE_AGY_PATH=/path/to/agy` directly with `opencode --standalone`.
 
-```json
+3. **Connect the provider**:
+   From the CLI, run:
+   ```bash
+   opencode auth login google-agy-acp
+   ```
+   You can also run `opencode auth login` without arguments and select **Antigravity CLI (ACP)**, or run `/connect` in the OpenCode TUI and select **Antigravity CLI (ACP)**. Next, pick an authentication method (see [Authentication](#authentication)).
+
+4. **Choose a model**:
+   Run `/models` in the TUI and select a model under **Antigravity CLI (ACP)**. From the CLI, run `opencode models` to list available `google-agy-acp/<model>` IDs, then pass one with `opencode run --model google-agy-acp/<model>` or set `"model"` in `opencode.json`.
+
+## Requirements
+
+- OpenCode >= 2.4.0, required by `google-agy-acp` (this package supports the v2 plugin API only; older OpenCode versions cannot load the provider). OpenCode 2.2.3 to 2.3.2 can load the provider, but their system prompt names the Code Mode tool `tools.opencode.session_move`, and agy answers every prompt that contains this string with `RESOURCE_EXHAUSTED (code 429)` ([antigravity-cli#1684](https://github.com/google-antigravity/antigravity-cli/issues/1684)). OpenCode 2.4.0 renamed the tool to `tools.opencode.session.move`.
+- agy >= 1.5.10 for `google-agy-acp`. The binary is `agy` on your `PATH`, or the path in `OPENCODE_AGY_PATH`.
+
+## google-agy-acp provider
+
+The provider starts `agy acp --agent opencode` (one process per OpenCode session, no shell) and exposes agy's models in OpenCode. OpenCode keeps ownership of tools: they are presented to agy through a local MCP bridge (127.0.0.1, random port, per-process bearer token) served by an agy plugin named `opencode-bridge`, so file edits and commands still run inside OpenCode with OpenCode's permission prompts. Model ids carry the thinking level (for example `gemini-4-neon-low`), so models have no variants. The model list comes from `agy models` shortly after startup and refreshes when agy reports a different list at session start. If `agy models` fails later, the provider keeps the last list that worked for the current account; if agy is missing, too old, or has never answered for that account, the provider lists no models.
+
+Attachments: images, audio, video and PDF files are sent to agy inline. agy advertises which of them it accepts at startup; an attachment agy does not accept, a URL attachment or another file type is replaced by a short text note. agy rejects malformed or oversized media; the provider reports this as an error and does not retry.
+
+Session forks and compaction: on agy >= 1.5.26, compaction, `ctx.session.generate`, and tip-forked OpenCode sessions use `session/fork` to inherit agy's structured history without checkpoint truncation (falling back to checkpoint replay on older agy versions or mid-conversation forks). Provider cache warming defaults to off (`settings.cache.warming = false`) because agy assigns each forked session a new Conversation ID that cannot warm the parent's prompt cache; explicit provider settings in OpenCode config still override this default.
+
+### Authentication
+
+Pick a method when connecting the `google-agy-acp` provider:
+
+- **Gemini API key** (recommended): stored by OpenCode, passed to agy as `GEMINI_API_KEY` in the child environment.
+- **Vertex AI / Agent Platform** (recommended): uses your Application Default Credentials. Nothing is stored by OpenCode.
+- **Google login (personal or Gemini Enterprise / Workspace)**: when `agy` is available, OpenCode runs `agy acp --login` directly (falling back to manual terminal instructions if `agy` is unavailable); the plugin never reads, refreshes or forwards agy's OAuth tokens and never reads the OS keyring.
+
+### What this provider changes on your machine
+
+- **Global agy plugin.** On first use the provider runs `agy plugin install` and adds the `opencode-bridge` plugin to agy's global plugins in `~/.gemini/config/plugins/`. A one-time notice is shown. Remove it at any time with `agy plugin uninstall opencode-bridge`. The plugin never edits `~/.gemini/config/*` by hand.
+- **File reads go through OpenCode.** agy's built-in `read_file` is disabled. The model reads files with the OpenCode `read` tool, so OpenCode permission rules (`permission.read`, `external_directory`) apply, including `ask` prompts for patterns such as `*.env`. Other agy built-ins (`write_file`, `run_command` and so on) are rejected. The `opencode-bridge` agy plugin is installed once per user and shared, so run the same version of this plugin in every OpenCode instance (including a background `opencode serve`): an older version reinstalls its own agy plugin, which still exposes `read_file`.
+- **Shared schema cache.** agy caches tool schemas in `~/.gemini/antigravity-cli/mcp/opencode-bridge_bridge/`, shared by all sessions. Concurrent sessions with different tool sets can see each other's schemas; calls to a tool the session does not have are rejected by the bridge.
+- **Other MCP servers are blocked.** MCP servers from other agy plugins are blocked by permission rejection.
+- **Long tool runs.** agy times MCP calls out at 180 s. OpenCode tools that run longer than 170 s return "still running" to agy, and the result is delivered with the next message. To hand control back sooner, set `toolTimeout` (ms) on the provider (see [Tool timeout](#tool-timeout)).
+- **Process lifetime.** The plugin setup returns a cleanup disposer that terminates active agy child processes when the plugin unloads. Idle processes also exit after 5 minutes or when OpenCode exits.
+
+### Environment variables
+
+- `OPENCODE_AGY_PATH`: path to the agy binary (default: `agy` on `PATH`).
+- `AGY_ACP_DEBUG=1`: write a debug log of each agy child process (spawn, ACP JSON-RPC traffic, stderr, exit). The bridge token and the Gemini API key are redacted; prompts and tool output are logged as-is. Off by default.
+- `AGY_ACP_DEBUG_FILE`: debug log path (default: `$XDG_DATA_HOME/opencode/agy-acp/debug.log`, or `~/.local/share/opencode/agy-acp/debug.log`). Created with mode 0600.
+- `OPENCODE_AGY_TOOL_TIMEOUT_MS`: fallback for the `toolTimeout` provider option below.
+
+### Tool timeout
+
+The provider option `toolTimeout` sets how long (in ms) an OpenCode tool call may run before the bridge answers agy with "still running" (default 170000):
+
+```jsonc
+// opencode.json
 {
-  "$schema": "https://opencode.ai/config.json",
-  "plugin": ["@anthonyhaussman/opencode-agy-auth"],
-  "provider": {
-    "google-agy": {
-      "options": {
-        "projectId": "your-google-cloud-project-id"
-      }
-    }
+  "providers": {
+    "google-agy-acp": { "request": { "body": { "toolTimeout": 120000 } } }
   }
 }
 ```
 
-By default, the plugin registers a specialized provider ID to interface with `agy`.
-You can switch your active OpenCode provider to `agy` or let the plugin inject authentication into your existing sessions.
+The v1 form `"provider": { "google-agy-acp": { "options": { "toolTimeout": 120000 } } }` works too. The option wins over `OPENCODE_AGY_TOOL_TIMEOUT_MS`. Values are clamped to 1-170 s: agy's 180 s MCP limit is fixed and has no config key, so the timeout can only be lowered. Invalid values are ignored.
 
-### Environment Variables
+## Migrating from the `google-agy` provider
 
-If you are running OpenCode in environments with specific requirements for Antigravity, you can use the following environment variables:
+The direct Code Assist provider `google-agy`, its `agy_quota` and `agy_quota_summary` tools and the `/agyquota` and `/agyquotasummary` commands were removed. To migrate:
 
-- `OPENCODE_AGY_PROJECT_ID`: Specify your Google Cloud Project ID manually.
-- `OPENCODE_AGY_AUTH_PROXY`: Define a proxy if accessing authentication endpoints behind a corporate firewall.
-- `OPENCODE_AGY_ENDPOINT`: Override the default internal `daily-cloudcode-pa.googleapis.com` API endpoint.
-- `OPENCODE_AGY_VERBOSE_LOGS`: Set to `"1"` to enable verbose diagnostic logs for API calls and responses.
+- Switch your models from `google-agy/<model>` to `google-agy-acp/<model>`.
+- Delete any `provider.google-agy` block (for example `options.projectId`) from `opencode.json`. `OPENCODE_AGY_PROJECT_ID`, `OPENCODE_AGY_AUTH_PROXY`, `OPENCODE_AGY_ENDPOINT` and `OPENCODE_AGY_VERBOSE_LOGS` are no longer read.
+- The `google-agy` entry in `~/.local/share/opencode/auth.json` is no longer used and can be deleted.
+- The `antigravity-turn-states.json` file under `~/.config/opencode/` is no longer written and can be deleted.
 
-## Usage
+### Quota
 
-Once installed and configured, OpenCode will automatically authenticate against Antigravity CLI when interacting with eligible models. If no active session exists, you will be prompted to complete an OAuth login.
-
-Additionally, you can check your quota using slash commands directly in your OpenCode prompt:
-
-- `/agyquota` - Per-model detail view. Shows remaining tokens, progress bars, and reset timers for every model variant. Use when you need the full breakdown of individual buckets.
-- `/agyquotasummary` - High-level grouped view. Shows weekly and 5-hour limits aggregated by model family. Use when you want a quick overview of your allowance across all models.
-
-You can also ask naturally:
-> "What is my current agy quota?"
-> "Show me my quota summary"
-
-### Companion Plugin: `opencode-quota`
-
-This repository is compatible with [`opencode-quota`](https://github.com/slkiser/opencode-quota), an OpenCode plugin for displaying quota information directly in your status bar or interface.
-
-Follow the [Google AGY Quick Setup Guide](https://github.com/slkiser/opencode-quota/blob/main/docs/readme/providers.md#google-agy-quick-setup) to set them up together.
-
-To use both plugins side by side, register them in your `opencode.json`:
-
-```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "plugin": [
-    "@anthonyhaussman/opencode-agy-auth",
-    "opencode-quota"
-  ],
-  "provider": {
-    "google-agy": {
-      "options": {
-        "projectId": "your-google-cloud-project-id"
-      }
-    }
-  }
-}
-```
-
-When used together, `opencode-quota` seamlessly visualizes rate limits and quotas for models authenticated through `google-agy`.
-
-### Disk Persistence
-
-The plugin persists turn-state and retry-cooldown data to disk so that it survives OpenCode restarts. Files are stored under `~/.config/opencode/` (or `%APPDATA%\opencode\` on Windows):
-
-- `antigravity-turn-states.json` - tracks thinking/reasoning state across request turns, with a 24-hour TTL and 5-second throttled writes using atomic tmp+rename.
-- Retry cooldowns are persisted via `CooldownStore` with the same atomic-write pattern.
-
-Both stores initialize lazily at runtime - no filesystem reads occur at import time.
-
-#### `diskEnabled` Parameter
-
-`TurnStateTracker` accepts a `diskEnabled` constructor parameter (defaults to `true`):
-
-```ts
-import { TurnStateTracker } from "@anthonyhaussman/opencode-agy-auth/sdk/request/turn-state-tracker";
-
-// Disk persistence enabled (default)
-const tracker = new TurnStateTracker(true);
-
-// Memory-only mode - no filesystem reads or writes
-const tracker = new TurnStateTracker(false);
-```
-
-When `diskEnabled` is `false`, the tracker operates entirely in memory. All state is lost when the process exits. This is useful in restricted environments (containers, read-only filesystems) where disk access is unavailable or undesirable.
-
-If disk initialization fails at runtime (permission error, corrupt file, etc.), the plugin automatically falls back to memory-only mode and logs a warning. No configuration is needed for normal use - disk persistence works out of the box.
+For quota in OpenCode, a `google-agy-acp` provider for [`opencode-quota`](https://github.com/slkiser/opencode-quota) is proposed in [anthonyhaussman/opencode-quota#2](https://github.com/anthonyhaussman/opencode-quota/pull/2). It reads `agy -p /usage --output-format json` and shows the weekly and five-hour windows for each model family. You can also run `/usage` in `agy` directly.
 
 ## Local Testing
 
@@ -137,7 +125,7 @@ To test and develop the plugin locally with OpenCode before publishing:
    ```json
    {
      "$schema": "https://opencode.ai/config.json",
-     "plugin": ["/absolute/path/to/opencode-agy-auth"]
+     "plugins": ["/absolute/path/to/opencode-agy-auth"]
    }
    ```
    *Note: OpenCode also supports dropping plugin files directly into the `.opencode/plugins/` folder in your project.*
@@ -145,28 +133,20 @@ To test and develop the plugin locally with OpenCode before publishing:
 3. **Verify the plugin**:
    Launch OpenCode in your target project. OpenCode will automatically resolve and load your local plugin directory. You can test your changes by running `npm run build` in the plugin directory and restarting your OpenCode session.
 
-## OpenCode Runtime Compatibility
-
-The plugin natively supports both OpenCode v1 (>= 1.18.29) and [OpenCode v2](https://opencode.ai/v2/docs) out of the box through a dual-compatibility architecture:
-
-- **OpenCode v1**: Loaded via the `server(options)` hook with custom OAuth flow and provider setup.
-- **OpenCode v2**: Loaded via `Plugin.define` / `setup(ctx)` with native catalog transformations, AI SDK hooks, session interception, and PKCE OAuth integration.
-
-No special flags or configurations are required - the plugin detects runtime automatically.
-
 ## Pre-release Channel
 
-To test bleeding-edge features or upcoming changes before official releases, configure the `@alpha` distribution tag:
+To test bleeding-edge features or upcoming changes before official releases, install the `@alpha` distribution tag:
 
 ```bash
-npm install @anthonyhaussman/opencode-agy-auth@alpha
+opencode plugin add @anthonyhaussman/opencode-agy-auth@alpha
 ```
 
 Or configure it directly in your `opencode.json`:
 
 ```json
 {
-  "plugin": ["@anthonyhaussman/opencode-agy-auth@alpha"]
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["@anthonyhaussman/opencode-agy-auth@alpha"]
 }
 ```
 

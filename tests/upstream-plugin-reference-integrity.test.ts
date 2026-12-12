@@ -73,10 +73,11 @@ describe("upstream plugin reference integrity", () => {
     const agyRoot = path.join(UPSTREAM_PLUGIN_REFERENCE_ROOT, "opencode-agy-auth");
     const agyCredentialText = await readSnapshotText(agyRoot);
 
+    expect(agyCredentialText).toContain('var AGY_ACP_PROVIDER_ID = "google-agy-acp";');
     expect(agyCredentialText).toContain(
-      "REDACTED_GOOGLE_OAUTH_CLIENT_ID.apps.googleusercontent.com",
+      'export declare const AGY_ACP_PROVIDER_ID = "google-agy-acp";',
     );
-    expect(agyCredentialText).toContain("REDACTED_GOOGLE_OAUTH_CLIENT_SECRET");
+    expect(agyCredentialText).not.toMatch(/AGY_CLIENT_(?:ID|SECRET)/);
     expect(agyCredentialText).not.toMatch(/\b\d{10,}-[a-z0-9]+\.apps\.googleusercontent\.com\b/i);
     expect(agyCredentialText).not.toMatch(/GOCSPX-[A-Za-z0-9_-]+/);
   });

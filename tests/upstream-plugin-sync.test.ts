@@ -218,7 +218,7 @@ describe("upstream-plugin-sync", () => {
     ).resolves.toContain("REDACTED_GOOGLE_OAUTH_CLIENT_SECRET");
     await expect(
       readFile(path.join(referenceRoot, "opencode-agy-auth", "dist", "index.js"), "utf8"),
-    ).resolves.toContain("REDACTED_GOOGLE_OAUTH_CLIENT_SECRET");
+    ).resolves.toContain('var AGY_ACP_PROVIDER_ID = "google-agy-acp";');
     await expect(
       readFile(path.join(referenceRoot, "opencode-agy-auth", "package.json"), "utf8"),
     ).resolves.toContain('"name": "@anthonyhaussman/opencode-agy-auth"');
@@ -231,6 +231,30 @@ describe("upstream-plugin-sync", () => {
     await expect(readFile(path.join(referenceRoot, "lock.json"), "utf8")).resolves.toContain(
       '"repo": "oakimov/cursor-opencode-provider"',
     );
+  });
+
+  it("still redacts a legacy AGY snapshot when staging an unchanged release", async () => {
+    const id = "opencode-agy-auth";
+    const referenceRoot = path.join(testState.repoRoot, ".github/scripts/upstream-plugins");
+    const lock = JSON.parse(await readFile(path.join(referenceRoot, "lock.json"), "utf8"));
+    testState.latestByPluginId.set(id, { pluginId: id, ...lock.plugins[id] });
+    const dist = path.join(referenceRoot, id, "dist");
+    await mkdir(path.join(dist, "src"), { recursive: true });
+    const constants = 'var AGY_CLIENT_ID = "TEST_ID";\nvar AGY_CLIENT_SECRET = "TEST_SECRET";';
+    await writeFile(path.join(dist, "index.js"), constants);
+    await writeFile(
+      path.join(dist, "src/constants.d.ts"),
+      constants.replaceAll("var ", "export declare const "),
+    );
+    const { syncUpstreamPluginReferences } =
+      await import("../.github/scripts/lib/upstream-plugin-sync.mjs");
+    await syncUpstreamPluginReferences();
+    const agyCredentialText = await readFile(path.join(dist, "index.js"), "utf8");
+    expect(agyCredentialText).toContain(
+      "REDACTED_GOOGLE_OAUTH_CLIENT_ID.apps.googleusercontent.com",
+    );
+    expect(agyCredentialText).toContain("REDACTED_GOOGLE_OAUTH_CLIENT_SECRET");
+    expect(agyCredentialText).not.toMatch(/TEST_ID|TEST_SECRET/);
   });
 
   it("sanitizes unchanged-version copies before swapping them into place", async () => {
