@@ -11,7 +11,7 @@ import {
   useProviderWorld,
 } from "./helpers/provider-fetch.js";
 
-const MIMO_API = "https://platform.xiaomimimo.com/api/v1";
+const MIMO_API = "https://mimo.mi.com/platform/api/v1";
 const COOKIE = "api-platform_serviceToken=service-secret; userId=user-secret";
 
 const USAGE = {
@@ -104,6 +104,24 @@ describe("Xiaomi MiMo provider", () => {
       JSON.stringify({ cookie: COOKIE }),
       "Invalid cookie header",
     ],
+    [
+      "duplicate service tokens",
+      `${COOKIE}; api-platform_serviceToken=secret`,
+      undefined,
+      "Invalid cookie header",
+    ],
+    [
+      "both service tokens",
+      `${COOKIE}; mimo-mi-st_serviceToken=secret`,
+      undefined,
+      "Invalid cookie header",
+    ],
+    [
+      "a mismatched session cookie",
+      `${COOKIE}; mimo-mi-st_ph=secret`,
+      undefined,
+      "Invalid cookie header",
+    ],
     ["a cookie variable with a line break", `${COOKIE}\nx=1`, undefined, "Invalid cookie header"],
     ["a config file that is not JSON", undefined, "{", "Failed to parse JSON"],
     [
@@ -145,8 +163,27 @@ describe("Xiaomi MiMo provider", () => {
       expect(requestHeader(init, "Cookie")).toBe(
         "api-platform_serviceToken=service; userId=user=part; api-platform_slh=slh",
       );
+      expect(requestHeader(init, "Origin")).toBe("https://mimo.mi.com");
+      expect(requestHeader(init, "Referer")).toBe("https://mimo.mi.com/platform/#/console/balance");
       expect(init?.redirect).toBe("manual");
     }
+  });
+
+  it("uses the new dashboard session from the config file without forwarding unrelated cookies", async () => {
+    const cookie =
+      "mimo-mi-st_serviceToken=service-secret; userId=user-secret; mimo-mi-st_ph=ph-secret; mimo-mi-st_slh=slh-secret";
+    world.writeConfigFile(
+      "opencode-quota/mimo.json",
+      JSON.stringify({ cookie: `other=drop; ${cookie}` }),
+    );
+    const http = mimoHttp();
+
+    const fetched = await fetchRows(xiaomiProvider);
+
+    expect(fetched.rows).toHaveLength(4);
+    expect(http).toHaveBeenCalledTimes(3);
+    for (const [, init] of http.mock.calls) expect(requestHeader(init, "Cookie")).toBe(cookie);
+    expect(JSON.stringify(fetched)).not.toContain("secret");
   });
 
   it("shows the monthly tokens and balances of the plan, with the cookie from the config file", async () => {
@@ -255,6 +292,8 @@ describe("Xiaomi MiMo provider", () => {
 
   it.each([
     ["a valid cookie", COOKIE, true],
+    ["a new service token and userId", "mimo-mi-st_serviceToken=secret; userId=user-secret", true],
+    ["a new service token without userId", "mimo-mi-st_serviceToken=secret", false],
     ["an invalid cookie", "userId=user-secret", false],
     ["no cookie", undefined, false],
   ])("is available with %s", async (_name, envCookie, expected) => {

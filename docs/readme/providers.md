@@ -500,25 +500,26 @@ Reads the signed-in dashboard API: a **Monthly quota** of tokens and the account
 Use exactly one trusted credential source. The environment variable wins:
 
 ```bash
-export MIMO_USAGE_COOKIE='api-platform_serviceToken=...; userId=...'
+export MIMO_USAGE_COOKIE='mimo-mi-st_serviceToken=...; userId=...'
 ```
 
 Or create the user/global file `opencode-quota/mimo.json` (usually `~/.config/opencode/opencode-quota/mimo.json`), never in a repository:
 
 ```json
 {
-  "cookie": "api-platform_serviceToken=...; userId=..."
+  "cookie": "mimo-mi-st_serviceToken=...; userId=..."
 }
 ```
 
 To copy the cookie:
 
-1. Sign in at `platform.xiaomimimo.com`.
+1. Sign in at [Xiaomi MiMo](https://mimo.mi.com/platform).
 2. Open the browser Developer Tools, then **Network**.
-3. Refresh the dashboard and select the `/api/v1/balance` request.
+3. Refresh the dashboard and select the `/platform/api/v1/balance` request.
 4. Copy its **Request Headers → Cookie** value into the variable or file above.
 
-- `api-platform_serviceToken` and `userId` are required; every cookie but those and `api-platform_ph` and `api-platform_slh` is removed before requests. The value may start with `Cookie:`; line breaks are rejected.
+- Include `userId` and `mimo-mi-st_serviceToken`. Only these and the optional `mimo-mi-st_ph` and `mimo-mi-st_slh` cookies are sent. Older sessions can use the `api-platform_` prefix for all three session cookies.
+- The value may start with `Cookie:`. Line breaks, duplicate session cookies and mixed prefixes are rejected.
 - An invalid variable or a higher-priority `mimo.json` blocks lower-priority sources instead of falling back.
 
 <a id="ollama-cloud"></a>
