@@ -113,6 +113,7 @@ Melde dich mit `/connect` an, und der Anbieter erscheint. Schalte Anbieter in `/
 | [Gemini CLI](../providers.md#gemini-cli)\* | Business |
 | GitHub Copilot | Privat · [Business](../providers.md#github-copilot)\* |
 | [Google AGY](../providers.md#google-agy-quick-setup)\* | Privat · Business |
+| [Google AGY (ACP)](../providers.md#google-agy-acp)\* | Privat · Business |
 | Ollama Cloud | Privat |
 | OpenAI | Privat · Business |
 | OpenCode Go | Privat |

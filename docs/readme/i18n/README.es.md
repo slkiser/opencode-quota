@@ -113,6 +113,7 @@ Inicia sesión con `/connect` y el proveedor aparece. Activa o desactiva proveed
 | [Gemini CLI](../providers.md#gemini-cli)\* | Empresa |
 | GitHub Copilot | Personal · [Empresa](../providers.md#github-copilot)\* |
 | [Google AGY](../providers.md#google-agy-quick-setup)\* | Personal · Empresa |
+| [Google AGY (ACP)](../providers.md#google-agy-acp)\* | Personal · Empresa |
 | Ollama Cloud | Personal |
 | OpenAI | Personal · Empresa |
 | OpenCode Go | Personal |

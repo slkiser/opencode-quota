@@ -18,7 +18,7 @@ import {
   remainingCount,
 } from "./google-oauth-provider.js";
 
-function formatFamilyLabel(family: string): string {
+export function agyFamilyLabel(family: string): string {
   if (family === "Gemini Models") return "Gemini";
   if (family === "Claude and GPT models") return "Claude/GPT";
   return family;
@@ -29,7 +29,7 @@ function formatFamilyLabel(family: string): string {
  * remaining count when AGY gives one (AGY does not name its unit).
  */
 function agyRow(bucket: GoogleAgyQuotaBucket): ProviderRow | undefined {
-  const family = formatFamilyLabel(bucket.family);
+  const family = agyFamilyLabel(bucket.family);
   const familyKey = keySlug(family);
   if (!familyKey) return undefined;
   const slot = bucket.window === "weekly" ? WEEKLY : FIVE_HOUR;

@@ -30,6 +30,15 @@ export interface QuotaProviderRegistrationSourceEntry {
     Partial<Pick<ApiKeyLoginSpec, "displayName" | "authKeys">>;
 }
 
+const AGY_ROW_KEYS = [
+  "gemini.weekly",
+  "gemini.five_hour",
+  "claude_gpt.weekly",
+  "claude_gpt.five_hour",
+  "*.weekly",
+  "*.five_hour",
+] as const;
+
 export const QUOTA_PROVIDER_REGISTRATION_SOURCE = [
   {
     id: "anthropic",
@@ -117,14 +126,14 @@ export const QUOTA_PROVIDER_REGISTRATION_SOURCE = [
     runtimeIds: ["google-agy", "opencode-agy-auth", "google-agy-auth", "agy"],
     synonyms: ["opencode-agy-auth", "google-agy-auth", "agy"],
     groupBrands: ["Google AGY", "AGY"],
-    rowKeys: [
-      "gemini.weekly",
-      "gemini.five_hour",
-      "claude_gpt.weekly",
-      "claude_gpt.five_hour",
-      "*.weekly",
-      "*.five_hour",
-    ],
+    rowKeys: AGY_ROW_KEYS,
+  },
+  {
+    id: "google-agy-acp",
+    label: "Google AGY (ACP)",
+    runtimeIds: ["google-agy-acp"],
+    synonyms: [],
+    rowKeys: AGY_ROW_KEYS,
   },
   {
     id: "zai",

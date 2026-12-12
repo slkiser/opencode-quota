@@ -75,6 +75,10 @@ function nameOf(item: VisibleRow, group: Pick<Group, "rows">, place: Place): str
   if (place.names === "label" || !window) return item.label;
   const short = WINDOWS[window].short;
   if (place.words.rowNames === "full" || item.named) return item.label;
+  // Both ACP families have the same windows. Their full labels would lose the
+  // window suffix in the default sidebar, even when only one family is visible.
+  if (item.row.id.startsWith("google-agy-acp.gemini.")) return `Gem ${short}`;
+  if (item.row.id.startsWith("google-agy-acp.claude_gpt.")) return `C/G ${short}`;
   const shared = group.rows.some(
     (other) => other !== item && other.row.window && WINDOWS[other.row.window].short === short,
   );
