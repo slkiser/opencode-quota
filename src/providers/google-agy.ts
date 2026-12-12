@@ -1,6 +1,9 @@
 import type { QuotaProvider } from "../lib/entries.js";
-import { AGY_AUTH_KEYS, AGY_FLAVOR, compareAgyBuckets } from "../lib/google-agy.js";
-import { parseProviderModelRef } from "../lib/provider-model-matching.js";
+import { AGY_FLAVOR, compareAgyBuckets } from "../lib/google-agy.js";
+import {
+  modelProviderMatchesRuntimeId,
+  parseProviderModelRef,
+} from "../lib/provider-model-matching.js";
 import type {
   GoogleAgyAuthSourceKey,
   GoogleAgyQuotaBucket,
@@ -57,7 +60,7 @@ const AGY_PROVIDER: GoogleProviderFlavor<
 function isAgyModel(model: string): boolean {
   const { providerId, modelId } = parseProviderModelRef(model);
   if (providerId === "google") return modelId.startsWith("antigravity-");
-  return (AGY_AUTH_KEYS as readonly string[]).includes(providerId);
+  return modelProviderMatchesRuntimeId(model, "google-agy");
 }
 
 export const googleAgyProvider: QuotaProvider = {
