@@ -36,5 +36,9 @@ type ConversationStateSave = {
  * the latest checkpoint and still recognizes the step in progress.
  */
 export declare function persistConversationState(cacheDir: string, input: ConversationStateSave): Promise<void>;
+/** Apply host-only changes in the write lane. False asks the caller to restore and retry. */
+export declare function persistSettledToolReplay(cacheDir: string, sessionKey: string, conversationId: string, applyReplay: () => {
+    hostNote: string | undefined;
+} | undefined): Promise<boolean>;
 export declare function clearPersistedConversationState(cacheDir: string, sessionKey: string, expectedConversationId?: string): Promise<void>;
 export {};

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname as pathDirectory, join, resolve } from "node:path";
-import { releaseUnstartedTerminal, TIMEOUT_EXIT_CODE } from "./terminal-runner.js";
+import { payloadShellLines, releaseUnstartedTerminal, START_IN_OWN_GROUP, TIMEOUT_EXIT_CODE } from "./terminal-runner.js";
 import { processShared } from "./process-shared.js";
 /** Cursor agent.v1 TimeoutBehavior enum values. */
 export const CURSOR_TIMEOUT_CANCEL = 1;
@@ -9,8 +9,8 @@ export const CURSOR_TIMEOUT_BACKGROUND = 2;
 const MAX_TRACKED_SHELL_CALLS = 512;
 const OPENCODE_TIMEOUT_GRACE_MS = 15_000;
 const POLL_INTERVAL_MS = 100;
-/** Past the window, a hard-timed-out command gets the watchdog's 3 s TERM grace plus slack. */
-const TIMEOUT_SETTLE_MS = 4_000;
+/** Past the window, a hard-timed-out command gets the watchdog's 3 s TERM grace plus load slack. */
+const TIMEOUT_SETTLE_MS = 8_000;
 const BACKGROUND_MARKER = "__CURSOR_SHELL_BACKGROUND__";
 const EXIT_MARKER = "__CURSOR_SHELL_EXIT__";
 const TIMEOUT_MARKER = "__CURSOR_SHELL_TIMEOUT__";
@@ -234,10 +234,10 @@ export function buildSoftBackgroundCommand(policy) {
         ? Math.max(1, Math.ceil(policy.hardTimeoutMs / POLL_INTERVAL_MS))
         : undefined;
     const lines = [
-        `cursor_payload_shell=${shellQuote(policy.shellPath ?? resolveCursorShellPath())}`,
-        '[ -z "$CURSOR_SHELL_EXECUTABLE" ] || cursor_payload_shell="$CURSOR_SHELL_EXECUTABLE"',
+        ...payloadShellLines("cursor_payload_shell", policy.shellPath ?? resolveCursorShellPath()),
         'cursor_shell_log="$(mktemp "${TMPDIR:-/tmp}/cursor-opencode-shell.XXXXXX")" || exit 1',
-        `nohup "$cursor_payload_shell" -c ${shellQuote(policy.command)} >"$cursor_shell_log" 2>&1 </dev/null &`,
+        // Stays in this launcher's process group, so Stop during the window stops it.
+        `nohup "$cursor_payload_shell" "$@" -c ${shellQuote(policy.command)} >"$cursor_shell_log" 2>&1 </dev/null &`,
         "cursor_shell_pid=$!",
     ];
     if (hardPolls !== undefined) {
@@ -280,11 +280,13 @@ export function buildSoftBackgroundCommand(policy) {
  */
 export function buildBackgroundShellCommand(command, shellPath) {
     return [
-        `cursor_payload_shell=${shellQuote(shellPath ?? resolveCursorShellPath())}`,
-        '[ -z "$CURSOR_SHELL_EXECUTABLE" ] || cursor_payload_shell="$CURSOR_SHELL_EXECUTABLE"',
+        ...payloadShellLines("cursor_payload_shell", shellPath ?? resolveCursorShellPath()),
         'bg_log="$(mktemp "${TMPDIR:-/tmp}/cursor-opencode-bg.XXXXXX")" || exit 1',
-        `nohup "$cursor_payload_shell" -c ${shellQuote(command)} >"$bg_log" 2>&1 </dev/null &`,
-        "bg_pid=$!",
+        // Nothing is left to cancel once the spawn returns: keep the command out
+        // of the process group the host signals after this launcher exits.
+        START_IN_OWN_GROUP,
+        `cursor_own_group "$bg_log" "$cursor_payload_shell" "$@" -c ${shellQuote(command)}`,
+        "bg_pid=$cursor_started",
         `printf '${BACKGROUND_SHELL_MARKER}%s:%s\\n' "$bg_pid" "$bg_log"`,
     ].join("\n");
 }
@@ -313,7 +315,9 @@ function writeShellEnvInjector(wrapperBody, command, shellPath) {
         "  return 0",
         "fi",
         "unset BASH_ENV ZDOTDIR ENV CURSOR_OPENCODE_WRAP_ACTIVE",
-        `exec /bin/sh ${shellQuote(wrapperPath)}`,
+        // The payload shell rides as an argument (`payloadShellLines`), never in
+        // the environment the command and its children inherit.
+        `exec /bin/sh ${shellQuote(wrapperPath)} ${shellQuote(shellPath ?? resolveCursorShellPath())}`,
         "",
     ].join("\n");
     writeFileSync(bashEnvPath, injector, { mode: 0o600 });
@@ -323,7 +327,6 @@ function writeShellEnvInjector(wrapperBody, command, shellPath) {
         env: {
             BASH_ENV: bashEnvPath,
             ZDOTDIR: dir,
-            CURSOR_SHELL_EXECUTABLE: shellPath ?? resolveCursorShellPath(),
         },
     };
 }
@@ -429,11 +432,14 @@ function canonicalDirectory(directory) {
 }
 /**
  * OpenCode 2.0.27 calls create.before before its permission scanner, then
- * spawns the selected executable with [-c, command]. Preserve that command
+ * spawns the selected executable with [-c, command]; since 2.2.7 zsh gets
+ * [+o, nomatch, -c, command] (`ShellSelect.args`). Preserve that command
  * and the shell basename the scanner uses. The adapter runs only after host
- * approval, and uses the host's selected executable for the actual payload.
+ * approval, and uses the host's selected executable and options for the
+ * actual payload.
  * Sources: upstream packages/core/src/shell.ts:274-305 and
- * packages/core/src/tool/plugin/shell.ts:125-145 at v2.0.27.
+ * packages/core/src/tool/plugin/shell.ts:125-145 at v2.0.27;
+ * packages/core/src/shell/select.ts `args` at v2.2.7.
  */
 export function prepareCursorShellCreate(event) {
     if (process.platform === "win32")
@@ -468,9 +474,31 @@ export function prepareCursorShellCreate(event) {
         const executable = join(directory, basename(event.shell));
         const script = [
             "#!/bin/sh",
-            `if [ "$1" = -c ] && [ "$2" = ${shellQuote(event.command)} ]; then`,
-            `  export CURSOR_SHELL_EXECUTABLE=${shellQuote(event.shell)}`,
-            `  exec /bin/sh ${shellQuote(wrap.wrapperPath)}`,
+            // The host runs `[option]... -c <command>`: zsh gets `+o nomatch` first
+            // since OpenCode 2.2.7. Wrap only the approved command after `-o NAME` /
+            // `+o NAME` pairs, and hand the wrapper this shell and those options so
+            // the payload runs the argv the host would have run.
+            "cursor_wraps() {",
+            '  while [ "$#" -gt 2 ]; do',
+            "    case $1 in -o|+o) ;; *) return 1 ;; esac",
+            "    case $2 in [A-Za-z_]*) ;; *) return 1 ;; esac",
+            "    case $2 in *[!A-Za-z0-9_]*) return 1 ;; esac",
+            "    shift 2",
+            "  done",
+            `  [ "$#" -eq 2 ] && [ "$1" = -c ] && [ "$2" = ${shellQuote(event.command)} ]`,
+            "}",
+            'if cursor_wraps "$@"; then',
+            // Keep the options: append all but the last two arguments, then drop
+            // the originals. `for` reads the arguments it started with.
+            "  cursor_count=$#",
+            "  cursor_keep=$(($# - 2))",
+            "  for cursor_arg do",
+            '    [ "$cursor_keep" -gt 0 ] || break',
+            '    set -- "$@" "$cursor_arg"',
+            "    cursor_keep=$((cursor_keep - 1))",
+            "  done",
+            '  shift "$cursor_count"',
+            `  exec /bin/sh ${shellQuote(wrap.wrapperPath)} ${shellQuote(event.shell)} "$@"`,
             "fi",
             // A later host hook changed the command: execute exactly what the host
             // approved instead of the provider's earlier command snapshot.

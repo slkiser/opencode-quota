@@ -70,6 +70,9 @@ export function noteCheckpoint(sessionKey, bytes) {
     if (checkpointKey(bytes) !== record.checkpointKey)
         map.delete(sessionKey);
 }
+export function peekLostRequest(sessionKey) {
+    return records().get(sessionKey);
+}
 export function hasLostRequest(sessionKey) {
     return !!sessionKey && records().has(sessionKey);
 }

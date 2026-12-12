@@ -2,6 +2,7 @@ export declare function queueConversationStateWrite<T>(cacheDir: string, session
 /** Wait until every snapshot write queued for the session, by any module copy, has finished or failed. */
 export declare function settleConversationStateWrites(cacheDir: string, sessionKey: string): Promise<void>;
 export declare function hasHostHistoryRewrite(cacheDir: string, sessionKey: string): boolean;
+export declare function pendingHostHistoryRewrite(cacheDir: string, sessionKey: string): string | undefined;
 /** Only a committed compaction event calls this; preparing a summary does not. */
 export declare function noteHostHistoryRewrite(cacheDir: string, sessionKey: string, eventID: string): Promise<void>;
 /** Await the durable receipt; a failed save is retried by the next request. */

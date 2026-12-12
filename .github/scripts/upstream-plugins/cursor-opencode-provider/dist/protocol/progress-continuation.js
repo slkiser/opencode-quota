@@ -76,8 +76,20 @@ export function isProgressOnlyAssistantText(text) {
     }
     return false;
 }
-export function shouldContinueProgressOnlyTurn(input) {
-    return (input.allowTools &&
+export const PROGRESS_CONTINUATION_ENV = "CURSOR_PROGRESS_CONTINUATION";
+const PROGRESS_CONTINUATION_OFF = new Set(["0", "false", "off", "no"]);
+/**
+ * The synthetic follow-up Run is on by default. `CURSOR_PROGRESS_CONTINUATION`
+ * set to `0`, `false`, `off` or `no` (any case, surrounding whitespace ignored)
+ * turns it off; any other value, including an empty one, leaves it on.
+ */
+export function progressContinuationEnabled(env = process.env) {
+    const value = env[PROGRESS_CONTINUATION_ENV]?.trim().toLowerCase();
+    return value === undefined || !PROGRESS_CONTINUATION_OFF.has(value);
+}
+export function shouldContinueProgressOnlyTurn(input, env = process.env) {
+    return (progressContinuationEnabled(env) &&
+        input.allowTools &&
         input.advertisedToolCount > 0 &&
         input.pendingExecs === 0 &&
         input.emittedHostTools === 0 &&

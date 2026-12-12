@@ -44,6 +44,9 @@ export type ModelCache = {
 export declare class CursorVariantSelectionError extends Error {
     constructor(message: string);
 }
+/** Shared by variant resolution and the reasoning capability check. */
+export declare function isEffortParameter(id: string): boolean;
+export declare function isEnabledReasoningValue(value: string): boolean;
 /**
  * Whether these variants expose a reasoning choice.
  *
@@ -127,17 +130,16 @@ export declare function fetchModels(token: string, options?: {
 export declare function refreshModelCache(cacheDir: string, fetcher: () => Promise<ModelInfo[]>, options?: {
     forceAfterInflight?: boolean;
 }): Promise<ModelInfo[]>;
-export declare function discoverModels(token: string, cacheDir: string, options?: {
+export type DiscoverModelsOptions = {
     baseURL?: string;
     headers?: Record<string, string>;
     timeoutMs?: number;
-    /**
-     * Bypass even a fresh cache and require an authoritative response.
-     *
-     * Model availability is account-scoped. Callers use this after a
-     * credential switch so a fresh cache produced by the previous account is
-     * never rebound to the new connection. A forced refresh rejects on fetch
-     * failure; the caller can keep the already-published inventory unchanged.
-     */
+    /** Require a response for this credential; never fall back to the shared cache. */
     forceRefresh?: boolean;
-}): Promise<ModelInfo[]>;
+};
+export declare function discoverModels(token: string, cacheDir: string, options?: DiscoverModelsOptions): Promise<ModelInfo[]>;
+/**
+ * Return the snapshot this call read or wrote, including its original age
+ * when falling back to stale data. A later read may see another writer's catalog.
+ */
+export declare function discoverModelCache(token: string, cacheDir: string, options?: DiscoverModelsOptions): Promise<ModelCache>;

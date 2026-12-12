@@ -24,5 +24,5 @@ export type OverlayHold = {
 /** Merge live discovery into the conversation overlay epoch. */
 export declare function holdCapabilityOverlay(conversationId: string, live: OverlayHold): OverlayHold;
 export declare function clearOverlayHold(conversationId: string): void;
-export declare function transferOverlayHold(previousConversationId: string, nextConversationId: string): void;
+export declare function transferOverlayHold(previousConversationId: string, nextConversationId: string, retainPrevious?: boolean): void;
 export declare function resetOverlayHoldsForTests(): void;

@@ -13,7 +13,7 @@ import { SHIPPED_PRICE_LIST } from "./helpers/shipped-price-list.js";
 // Gemini 3.6 Flash and GLM 5.3 Flash ids, and the Muse models (meta) are not in the snapshot.
 const CURSOR_UPSTREAM_INTENTIONALLY_UNKNOWN_MODELS = new Set<string>([
   "gemini-3.6-flash",
-  "glm-5.3-flash",
+  "glm-5p3-flash",
   "muse-spark-1.3",
   "muse-wonder-1.0",
 ]);
@@ -67,6 +67,11 @@ describe("resolvePricingKey snapshot coverage", () => {
     ["cursor", "cursor/composer-2fast", null],
     ["cursor", "cursor/composer-2-fast-thinking", null],
     ["cursor", "cursor/composer-3", null],
+    ["cursor", "glm-5.3-flash", null],
+    ["cursor", "glm-5p3", "zai/glm-5.3"],
+    ["cursor", "gemini-4-neon", "google/gemini-4-neon"],
+    ["cursor", "gpt-6.2-astra", "openai/gpt-6.2-astra"],
+    ["cursor", "gpt-6.2-astra-1m-fast", "cursor/gpt-6.2-astra-fast"],
     ["cursor", "gpt-5.4-high", "openai/gpt-5.4"],
     ["cursor", "cursor/sonnet-4.6-thinking", "anthropic/claude-sonnet-4-6"],
     ["cursor", "cursor/claude-4.5-sonnet", "anthropic/claude-sonnet-4-5"],
@@ -101,13 +106,17 @@ describe("resolvePricingKey snapshot coverage", () => {
       cache_read: number;
       cache_write?: number;
     };
-    const upstream: Record<string, UpstreamRates & { context_over_200k?: UpstreamRates }> =
-      CURSOR_MODEL_COSTS;
+    const upstream: Record<
+      string,
+      UpstreamRates & {
+        context_over_200k?: UpstreamRates;
+        tiers?: readonly { tier: { type: string; size: number } }[];
+      }
+    > = CURSOR_MODEL_COSTS;
     const stale = [...CURSOR_UPSTREAM_INTENTIONALLY_UNKNOWN_MODELS].filter((id) => !upstream[id]);
     expect(stale, "Remove ids upstream no longer prices from the unknown list").toEqual([]);
 
-    // Each token kind at its own rate. At most 200k tokens of prompt is the base tier; over
-    // 200k, Cursor bills a model with a long-context tier at rates no price here holds.
+    // Keep the 200k cases for every model and check each published tier boundary too.
     const base = {
       input: 70_000,
       output: 30_000,
@@ -134,13 +143,26 @@ describe("resolvePricingKey snapshot coverage", () => {
       const key = lookupCursorLocalCost(modelID)
         ? `cursor/${modelID}`
         : `${alias?.providerHint}/${alias?.modelHint}`;
-      const expected = CURSOR_UPSTREAM_INTENTIONALLY_UNKNOWN_MODELS.has(modelID)
-        ? ["unknown", "unknown"]
-        : [
-            `${key} $${usd(rates, base).toFixed(9)}`,
-            rates.context_over_200k ? "unpriced" : `${key} $${usd(rates, long).toFixed(9)}`,
-          ];
-      const actual = [base, long].map((tokens) => outcome(priceMessage(source, tokens)));
+      const threshold = rates.context_over_200k
+        ? 200_000
+        : rates.tiers?.find(({ tier }) => tier.type === "context")?.tier.size;
+      const cases = [base, long];
+      if (threshold !== undefined) {
+        const boundary = {
+          ...base,
+          input: threshold - 30_000,
+          cache_read: 20_000,
+          cache_write: 10_000,
+        };
+        cases.push(boundary, { ...boundary, cache_write: boundary.cache_write + 1 });
+      }
+      const expected = cases.map((tokens) => {
+        if (CURSOR_UPSTREAM_INTENTIONALLY_UNKNOWN_MODELS.has(modelID)) return "unknown";
+        const prompt = tokens.input + tokens.cache_read + tokens.cache_write;
+        if (threshold !== undefined && prompt > threshold) return "unpriced";
+        return `${key} $${usd(rates, tokens).toFixed(9)}`;
+      });
+      const actual = cases.map((tokens) => outcome(priceMessage(source, tokens)));
       if (actual.join() !== expected.join()) {
         failures.push(`${modelID} -> ${actual.join(", ")} instead of ${expected.join(", ")}`);
       }
@@ -159,7 +181,21 @@ describe("resolvePricingKey snapshot coverage", () => {
     },
   );
 
-  it("prices -1m ids at the base rate only where Cursor documents no long-context surcharge", () => {
+  it.each([
+    ["claude-haiku-5-5-1m", 100_000],
+    ["gemini-3.1-pro", 200_000],
+    ["grok-4.7", 256_000],
+    ["grok-4.7-fast", 256_000],
+    ["gpt-5.6-sol-1m", 272_000],
+    ["gpt-6.2-astra-1m-fast", 272_000],
+  ] as const)("prices %s through its prompt threshold of %i tokens", (modelID, input) => {
+    const source = { providerID: "cursor", modelID };
+    const tokens = { input, output: 1, reasoning: 0, cache_read: 0, cache_write: 0 };
+    expect(priceMessage(source, tokens).kind).toBe("priced");
+    expect(priceMessage(source, { ...tokens, cache_read: 1 }).kind).toBe("unpriced");
+  });
+
+  it("resolves supported -1m ids to the same model as their base id", () => {
     const sameRate = [
       "claude-fable-5",
       "claude-fable-5-1",
@@ -178,6 +214,13 @@ describe("resolvePricingKey snapshot coverage", () => {
       "gpt-5.6-luna",
       "gpt-5.6-sol",
       "gpt-5.6-terra",
+      "gpt-6-astra",
+      "gpt-6-luna",
+      "gpt-6-sol",
+      "gpt-6.1-sol",
+      "gpt-6.1-terra",
+      "gpt-6.2-astra",
+      "gpt-6.2-sol",
       "kimi-k3",
     ];
     for (const base of sameRate) {

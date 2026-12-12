@@ -38,7 +38,7 @@ export type StepPrices = {
 /**
  * Price entry the catalog gave this model: `<wire>-fast` for a Fast variant
  * with its own published rate, else the wire id (a long-context entry is
- * priced from the base entry and its over-200k tier), as `model-config.ts` does.
+ * priced from the base entry and its context tier), as `model-config.ts` does.
  */
 export declare function cursorPricingId(wireModelId: string, parameterValues: ReadonlyArray<{
     id: string;

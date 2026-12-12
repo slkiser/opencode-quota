@@ -13,6 +13,8 @@ type EmittedStep = {
      * OpenCode 2 does the same for an assistant message that ended in error.
      */
     textWithReasoning: string;
+    /** Exact text of a local tool acknowledgment the host may keep or drop. */
+    settledToolNotice?: string;
 };
 /** The latest non-empty step, as fields of the record itself. */
 export type TurnProvenance = EmittedStep & {
@@ -24,6 +26,8 @@ export type TurnProvenance = EmittedStep & {
     unfinished?: boolean;
     /** The step before an unfinished one, which the host's history may still end on. */
     previous?: EmittedStep;
+    /** A closed Run left delivered tool results outside this conversation's checkpoint. */
+    checkpointIncomplete?: true;
 };
 export type ForeignHistoryReason = "foreign-assistant";
 /**
@@ -44,10 +48,11 @@ export declare function finishEmittedStep(sessionKey: string, conversationId: st
 export declare function resumeEmittedStep(sessionKey: string, conversationId: string): void;
 /**
  * Bind provenance to the conversation a Run was opened on. A reminted
- * conversation starts with an empty record, so it never inherits the previous
- * conversation's steps.
+ * conversation can recognize the latest assistant text it actually imported.
  */
-export declare function trackTurnProvenance(sessionKey: string, conversationId: string): void;
+export declare function trackTurnProvenance(sessionKey: string, conversationId: string, importedAssistant?: string): void;
+export declare function markTurnCheckpointIncomplete(sessionKey: string, conversationId: string): void;
+export declare function recordSettledToolNotice(sessionKey: string, conversationId: string, notice: string): boolean;
 export declare function getTurnProvenance(sessionKey: string): TurnProvenance | undefined;
 export declare function restoreTurnProvenance(sessionKey: string, value: TurnProvenance): void;
 export declare function forgetTurnProvenance(sessionKey: string): void;

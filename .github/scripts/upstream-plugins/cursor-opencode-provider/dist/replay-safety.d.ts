@@ -36,10 +36,13 @@ export declare function takeAppendedInjection(injections: RunInjection[] | undef
  * - `terminal-read`: a read of a host shell's terminal record (Cursor's AwaitShell polls);
  * - `missing-read`: the typed `file_not_found` / `invalid_file` of a read whose target is missing;
  * - `edit-handshake`: the empty read before an edit creates a new file;
- * - `task-attachment`: the placeholder read of a Task's attachment.
- * The last two are only complete with their call's host result: the edit's write, the Task.
+ * - `task-attachment`: the placeholder read of a Task's attachment;
+ * - `force-background`: the bare `NOT_FOUND` status refusing Cursor's request to move a call it
+ *   already sent to the background. It names no new call and tells the model nothing.
+ * `edit-handshake` and `task-attachment` are only complete with their call's host result: the
+ * edit's write, the Task.
  */
-export type ProviderAnswer = "terminal-read" | "missing-read" | "edit-handshake" | "task-attachment";
+export type ProviderAnswer = "terminal-read" | "missing-read" | "edit-handshake" | "task-attachment" | "force-background";
 /** Plain Run-owned state retained across host tool-step pump calls. */
 export type ReplaySafetyState = {
     statefulBarrier?: ReplayBarrierReason;
@@ -58,6 +61,11 @@ export type ReplaySafetyState = {
     announcedCalls?: string[];
     /** Only strict inline catalog lookups qualify; spilled catalogs remain barriers. */
     catalogCalls?: Record<string, "started" | "completed">;
+    /** Cursor-side AwaitShell starts and their matching completions. */
+    waitCalls?: Record<string, {
+        args: string;
+        completed?: true;
+    }>;
     /** History cannot represent opaque interactions, unknown frames or unclaimed display work. */
     historyRebaseUnsafe?: boolean;
     /**
@@ -81,7 +89,10 @@ export type HistoryCoverage = {
  * needs a host exec of the same call whose result history holds.
  */
 export declare function historyCoverage(state: ReplaySafetyState | undefined, completed: ReadonlySet<string>): HistoryCoverage;
-/** Every display call must be represented by a host exec or a completed inline catalog lookup. */
+/**
+ * Every display call must be represented by a host exec, a completed inline catalog lookup, or a
+ * Cursor-side wait that ended telling the model nothing history lacks.
+ */
 export declare function announcedCallsClaimed(state: ReplaySafetyState | undefined): boolean;
 export declare class AttemptReplaySafety {
     private readonly sessionId;
@@ -95,9 +106,10 @@ export declare class AttemptReplaySafety {
     /**
      * A display lifecycle frame. A started call stays a stateful barrier but
      * blocks a history rebuild only until a host exec claims it; completion of a
-     * claimed call adds nothing history lacks. The sole server-side exception is
-     * a completed inline catalog lookup: it has no execution side effect. Other
-     * server-side calls and frames without a call id cannot be rebuilt.
+     * claimed call adds nothing history lacks. The server-side exceptions have no
+     * execution side effect: a completed inline catalog lookup, and an AwaitShell
+     * that slept or timed out (`cursorWaitArgs`). Other server-side calls and frames
+     * without a call id cannot be rebuilt.
      */
     recordToolLifecycle(lifecycle: ReplayToolLifecycle | undefined): void;
     recordExec(id: unknown, callId?: string): void;
@@ -123,6 +135,7 @@ export type ReplayToolLifecycle = {
     kind: "started" | "completed";
     callId: string;
     catalog?: true;
+    waitArgs?: string;
 };
 export type AppendedUserMessage = {
     messageId: string;

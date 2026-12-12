@@ -40,6 +40,8 @@ export type PersistedConversation = {
     sessionEditsDenySent?: boolean;
     /** Bounded CreatePlan write/review receipts for restart reconciliation. */
     planOperations?: string;
+    /** The RequestContext's rule came from a history import; the next ordinary Run replaces it. */
+    provisionalBaseline?: boolean;
 };
 export type ConversationLoadStatus = "restored" | "missing" | "invalid" | "expired";
 export type PersistedConversationLoad = {
@@ -62,7 +64,7 @@ export declare function getPersistedTurnProvenance(cacheDir: string, sessionKey:
     conversationId: string;
     turnProvenance: string;
 } | undefined>;
-/** Replace one session's durable snapshot and refresh its 24-hour lease. */
+/** Replace one session's durable snapshot and refresh its retention lease. */
 export declare function persistConversation(cacheDir: string, value: Omit<PersistedConversation, "updatedAt" | "postCompactionRebase" | "toolCatalog"> & {
     postCompactionRebase?: boolean;
     toolCatalog?: OpencodeToolDef[];

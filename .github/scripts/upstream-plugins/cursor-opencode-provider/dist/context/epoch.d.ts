@@ -12,6 +12,8 @@ export type ContextEpoch = {
     baselineHash: string;
     /** True when restart hydrated past a checkpoint without the last source snapshot. */
     recovered: boolean;
+    /** Set by a history-import Run; the first ordinary Run replaces the baseline. */
+    provisional?: boolean;
     snapshot: ContextSourceSnapshot;
 };
 export type AdmitContextEpochInput = {
@@ -29,6 +31,12 @@ export type AdmitContextEpochInput = {
     oneShotReminders?: readonly string[];
     /** Original system rule restored with RequestContext after a restart. */
     recoveredBaseline?: string;
+    /**
+     * This Run's sources are not the conversation's own (a compaction's
+     * history-import Run carries the compaction agent's prompt): freeze them only
+     * until the first ordinary Run admits its own.
+     */
+    provisional?: boolean;
 };
 export type AdmitContextEpochResult = {
     action: "initialize" | "unchanged" | "updated" | "recovered";
@@ -49,6 +57,10 @@ export type AdmitContextEpochResult = {
  */
 export declare function admitContextEpoch(input: AdmitContextEpochInput): AdmitContextEpochResult;
 export declare function getContextEpoch(conversationId: string): ContextEpoch | undefined;
+/** Whether `conversationId`'s baseline is still a history import's, to be replaced. */
+export declare function isProvisionalContextEpoch(conversationId: string): boolean;
+/** A snapshot restored a provisional baseline: the next ordinary Run replaces it. */
+export declare function markProvisionalContextEpoch(conversationId: string): void;
 /** Drop epoch state (compaction remint / binding clear). */
 export declare function clearContextEpoch(conversationId: string): void;
 /**

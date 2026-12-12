@@ -56,6 +56,14 @@ export function getFrozenRequestContext(conversationId) {
     byConversationId.set(conversationId, frozen);
     return frozen;
 }
+/**
+ * The RequestContext this conversation's latest Run sent (base plus live
+ * overlays), else the frozen base. A `summarize_action` Run answers Cursor's
+ * `request_context_args` exec with it, as a turn answers with its own.
+ */
+export function getLatestRequestContext(conversationId) {
+    return materializedByConversationId.get(conversationId)?.context ?? getFrozenRequestContext(conversationId);
+}
 /** Replace the frozen stable base, stripping any live capability fields. */
 export function setFrozenRequestContext(conversationId, context) {
     if (!conversationId)
@@ -70,7 +78,8 @@ export function clearFrozenRequestContext(conversationId) {
     clearContextEpoch(conversationId);
 }
 /**
- * Move a stable workspace base across a conversation-id reset.
+ * Carry a stable workspace base across a conversation-id reset. An uncommitted
+ * history import keeps the source available until the new Run has checkpointed.
  *
  * Compaction changes Cursor's state/checkpoint identity, not the OpenCode
  * workspace. Preserve the expensive base and the prior materialized bytes as a
@@ -78,7 +87,7 @@ export function clearFrozenRequestContext(conversationId) {
  * overlays (then epoch-holds them) and only reuses the complete context when
  * those bytes also match.
  */
-export function transferFrozenRequestContext(previousConversationId, nextConversationId) {
+export function transferFrozenRequestContext(previousConversationId, nextConversationId, retainPrevious = false) {
     if (!previousConversationId || !nextConversationId)
         return false;
     const base = byConversationId.get(previousConversationId);
@@ -87,10 +96,12 @@ export function transferFrozenRequestContext(previousConversationId, nextConvers
     // Overlay hold does transfer: same workspace, same advertised agent/plugin
     // bytes, so the comparison seed can still match. clearFrozenRequestContext
     // also drops epoch state for each id.
-    endContextEpoch(previousConversationId, nextConversationId);
-    transferOverlayHold(previousConversationId, nextConversationId);
-    byConversationId.delete(previousConversationId);
-    materializedByConversationId.delete(previousConversationId);
+    if (!retainPrevious) {
+        endContextEpoch(previousConversationId, nextConversationId);
+        byConversationId.delete(previousConversationId);
+        materializedByConversationId.delete(previousConversationId);
+    }
+    transferOverlayHold(previousConversationId, nextConversationId, retainPrevious);
     byConversationId.delete(nextConversationId);
     materializedByConversationId.delete(nextConversationId);
     if (!base)

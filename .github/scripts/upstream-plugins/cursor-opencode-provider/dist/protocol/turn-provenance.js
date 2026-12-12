@@ -38,10 +38,15 @@ function appendCapped(value, delta) {
     return value.length < MAX_TEXT_CHARS ? (value + delta).slice(0, MAX_TEXT_CHARS) : value;
 }
 function hasContent(step) {
-    return step.toolCallIds.length > 0 || !!step.text || !!step.textWithReasoning;
+    return step.toolCallIds.length > 0 || !!step.text || !!step.textWithReasoning || !!step.settledToolNotice;
 }
 function copyStep(step) {
-    return { toolCallIds: [...step.toolCallIds], text: step.text, textWithReasoning: step.textWithReasoning };
+    return {
+        toolCallIds: [...step.toolCallIds],
+        text: step.text,
+        textWithReasoning: step.textWithReasoning,
+        ...(step.settledToolNotice ? { settledToolNotice: step.settledToolNotice } : {}),
+    };
 }
 function contentEntry(sessionKey, conversationId) {
     const entry = entryFor(sessionKey, conversationId);
@@ -52,6 +57,7 @@ function contentEntry(sessionKey, conversationId) {
         entry.toolCallIds = [];
         entry.text = "";
         entry.textWithReasoning = "";
+        delete entry.settledToolNotice;
     }
     return entry;
 }
@@ -98,11 +104,25 @@ export function resumeEmittedStep(sessionKey, conversationId) {
 }
 /**
  * Bind provenance to the conversation a Run was opened on. A reminted
- * conversation starts with an empty record, so it never inherits the previous
- * conversation's steps.
+ * conversation can recognize the latest assistant text it actually imported.
  */
-export function trackTurnProvenance(sessionKey, conversationId) {
-    entryFor(sessionKey, conversationId);
+export function trackTurnProvenance(sessionKey, conversationId, importedAssistant) {
+    const entry = entryFor(sessionKey, conversationId);
+    if (importedAssistant) {
+        entry.text = appendCapped("", normalizeText(importedAssistant));
+        entry.textWithReasoning = entry.text;
+    }
+}
+export function markTurnCheckpointIncomplete(sessionKey, conversationId) {
+    entryFor(sessionKey, conversationId).checkpointIncomplete = true;
+}
+export function recordSettledToolNotice(sessionKey, conversationId, notice) {
+    const entry = entryFor(sessionKey, conversationId);
+    const text = normalizeText(notice);
+    if (entry.settledToolNotice === text)
+        return false;
+    entry.settledToolNotice = text;
+    return true;
 }
 export function getTurnProvenance(sessionKey) {
     const entry = provenanceBySession.get(sessionKey);
@@ -113,6 +133,7 @@ export function getTurnProvenance(sessionKey) {
         ...copyStep(entry),
         ...(entry.unfinished ? { unfinished: true } : {}),
         ...(entry.unfinished && entry.previous ? { previous: copyStep(entry.previous) } : {}),
+        ...(entry.checkpointIncomplete ? { checkpointIncomplete: true } : {}),
     };
 }
 export function restoreTurnProvenance(sessionKey, value) {
@@ -121,6 +142,7 @@ export function restoreTurnProvenance(sessionKey, value) {
         ...copyStep(value),
         ...(value.unfinished ? { unfinished: true } : {}),
         ...(value.unfinished && value.previous ? { previous: copyStep(value.previous) } : {}),
+        ...(value.checkpointIncomplete ? { checkpointIncomplete: true } : {}),
         stepPending: false,
     });
 }
@@ -142,6 +164,9 @@ function parseStep(value) {
         textWithReasoning: typeof value.textWithReasoning === "string"
             ? value.textWithReasoning.slice(0, MAX_TEXT_CHARS)
             : "",
+        ...(typeof value.settledToolNotice === "string"
+            ? { settledToolNotice: value.settledToolNotice.slice(0, MAX_TEXT_CHARS) }
+            : {}),
     };
 }
 export function parseTurnProvenance(raw) {
@@ -158,6 +183,7 @@ export function parseTurnProvenance(raw) {
             ...parseStep(value),
             ...(unfinished ? { unfinished } : {}),
             ...(previous ? { previous } : {}),
+            ...(value.checkpointIncomplete === true ? { checkpointIncomplete: true } : {}),
         };
     }
     catch {
@@ -202,15 +228,16 @@ export function detectForeignHistory(input) {
     if (toolCallIds.length === 0 && !text)
         return undefined;
     const host = { toolCallIds, text: text.slice(0, MAX_TEXT_CHARS), textWithReasoning: textWithReasoning.slice(0, MAX_TEXT_CHARS) };
+    const matchesStep = (step) => (toolCallIds.length === 0 && step.settledToolNotice === textWithReasoning) || sameStep(step, host);
     // Compare against the latest step only: a foreign "Done." must not match an
     // older Cursor turn that happened to contain the same words.
-    if (sameStep(entry, host))
+    if (matchesStep(entry))
         return undefined;
     if (entry.unfinished) {
         // A stopped step: the host drops it when it holds nothing, so its history
         // still ends on the step before. Otherwise it keeps what it had read,
         // which can miss the last parts this provider emitted.
-        if (entry.previous && sameStep(entry.previous, host))
+        if (entry.previous && matchesStep(entry.previous))
             return undefined;
         // A tool call this provider did not emit makes the turn someone else's.
         if (host.toolCallIds.length === 0) {

@@ -6,6 +6,9 @@
  * - Later Context Source changes → Mid-Conversation System Message on the
  *   user turn; the baseline itself never changes within the epoch
  * - Epoch ends on conversation remint (compaction / post-compaction rebase)
+ * - A provisional baseline (a compaction's history-import Run, built from the
+ *   compaction call's prompt) is replaced once, by the conversation's first
+ *   ordinary Run, instead of resending the agent's prompt as an update
  *
  * The baseline reaches Cursor as the frozen system-instructions rule in
  * RequestContext (`systemInstructionsRule`), on every Run. `seedSystemPrompt`
@@ -16,6 +19,8 @@ import { createHash } from "node:crypto";
 import { trace } from "../debug.js";
 export const MAX_CONTEXT_EPOCHS = 256;
 const byConversationId = new Map();
+/** Provisional baselines restored from a snapshot, before their epoch exists again. */
+const provisionalRestored = new Set();
 function sha(text) {
     return createHash("sha256").update(text).digest("hex");
 }
@@ -90,6 +95,29 @@ export function admitContextEpoch(input) {
     const nextSnap = snapshotOf(input);
     const oneShots = (input.oneShotReminders ?? []).map((part) => part.trim()).filter(Boolean);
     const existing = byConversationId.get(conversationId);
+    if (!input.provisional && (existing?.provisional || (!existing && provisionalRestored.has(conversationId)))) {
+        // The first ordinary Run of an imported conversation: its sources become
+        // the baseline. The import turn's reply was discarded and the summary
+        // rewrote the conversation, so Cursor's prompt prefix changes only here.
+        provisionalRestored.delete(conversationId);
+        const baselineSystemPrompt = buildBaseline(input);
+        const epoch = {
+            conversationId,
+            baselineSystemPrompt,
+            baselineHash: sha(baselineSystemPrompt),
+            recovered: false,
+            snapshot: nextSnap,
+        };
+        touch(epoch);
+        trace(`context epoch: replaced provisional baseline conversationId=${conversationId} ` +
+            `baselineLen=${baselineSystemPrompt.length} oneShots=${oneShots.length}`);
+        return {
+            action: "initialize",
+            ...(!input.hasCheckpoint && baselineSystemPrompt ? { seedSystemPrompt: baselineSystemPrompt } : {}),
+            midConversationMessage: combineMessages(oneShots),
+            epoch,
+        };
+    }
     if (!existing) {
         if (input.hasCheckpoint) {
             // Restart / soft-evict recovery: keep the original rule and reassert the
@@ -124,10 +152,11 @@ export function admitContextEpoch(input) {
             baselineSystemPrompt,
             baselineHash,
             recovered: false,
+            ...(input.provisional ? { provisional: true } : {}),
             snapshot: nextSnap,
         };
         touch(epoch);
-        trace(`context epoch: initialize conversationId=${conversationId} ` +
+        trace(`context epoch: initialize${input.provisional ? " provisional" : ""} conversationId=${conversationId} ` +
             `baselineHash=${baselineHash.slice(0, 16)} baselineLen=${baselineSystemPrompt.length} ` +
             `oneShots=${oneShots.length}`);
         return {
@@ -208,10 +237,33 @@ export function getContextEpoch(conversationId) {
     touch(epoch);
     return epoch;
 }
+/** Whether `conversationId`'s baseline is still a history import's, to be replaced. */
+export function isProvisionalContextEpoch(conversationId) {
+    return byConversationId.get(conversationId)?.provisional === true || provisionalRestored.has(conversationId);
+}
+/** A snapshot restored a provisional baseline: the next ordinary Run replaces it. */
+export function markProvisionalContextEpoch(conversationId) {
+    if (!conversationId)
+        return;
+    const epoch = byConversationId.get(conversationId);
+    if (epoch) {
+        epoch.provisional = true;
+        return;
+    }
+    provisionalRestored.delete(conversationId);
+    provisionalRestored.add(conversationId);
+    while (provisionalRestored.size > MAX_CONTEXT_EPOCHS) {
+        const oldest = provisionalRestored.values().next().value;
+        if (!oldest)
+            break;
+        provisionalRestored.delete(oldest);
+    }
+}
 /** Drop epoch state (compaction remint / binding clear). */
 export function clearContextEpoch(conversationId) {
     if (!conversationId)
         return;
+    provisionalRestored.delete(conversationId);
     if (byConversationId.delete(conversationId)) {
         trace(`context epoch: cleared conversationId=${conversationId}`);
     }
@@ -227,6 +279,7 @@ export function endContextEpoch(previousConversationId, nextConversationId) {
 }
 export function resetContextEpochsForTests() {
     byConversationId.clear();
+    provisionalRestored.clear();
 }
 /** Append a mid-conversation message after user text (V2: user precedes update). */
 export function appendMidConversationMessage(userText, midConversationMessage) {

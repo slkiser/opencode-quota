@@ -21,7 +21,7 @@ export type CreateCursorOptions = {
     getAccessToken?: AccessTokenProvider;
     /** Access token sent as-is (no renewal). Used when `getAccessToken` is absent. */
     accessToken?: string;
-    /** Raw `crsr_` API key, exchanged and renewed. Used only when neither of the above is given. */
+    /** Raw `crsr_` or `grok_` API key, exchanged and renewed. Used only when neither of the above is given. */
     apiKey?: string;
     /** API base for auth, model discovery, and GetServerConfig. */
     apiBaseURL?: string;

@@ -7,13 +7,14 @@ import { restoreEarlySteers, serializeEarlySteers } from "../host-steer.js";
 import { restoreLostRequest, serializeLostRequest } from "../lost-request.js";
 import { restorePlanOperations, serializePlanOperations } from "./plan-operations.js";
 import { clearFrozenRequestContext, getFrozenRequestContext, setFrozenRequestContext, } from "../context/frozen.js";
+import { isProvisionalContextEpoch, markProvisionalContextEpoch } from "../context/epoch.js";
 import { boundConversationId, isActiveConversationBinding, MAX_ACTIVE_CONVERSATION_BINDINGS, restoreConversationBinding, sessionIdToUuid, } from "./conversation-bind.js";
 import { compactConversationBlobs, restoreConversationBlobs, } from "./blob-store.js";
 import { clearCheckpoint, getCheckpoint, getCheckpointOccupancy, restoreCheckpointOccupancy, setCheckpoint, restoreCheckpointOccupancyGuard, serializeCheckpointOccupancyGuard } from "./checkpoint.js";
 import { forgetTurnProvenance, getTurnProvenance, parseTurnProvenance, restoreTurnProvenance, serializeTurnProvenance, } from "./turn-provenance.js";
 import { heldHistoryImagesSnapshot, restoreHeldHistoryImages } from "./sent-history-images.js";
 import { restoreSessionEditsDenySent, sessionEditsDenySent } from "./session-edits.js";
-import { deletePersistedConversation, discardPersistedConversation, forgetCachedConversation, getPersistedTurnProvenance, loadPersistedConversation, persistConversation, } from "./conversation-persistence.js";
+import { deletePersistedConversation, discardPersistedConversation, forgetCachedConversation, getPersistedConversation, getPersistedTurnProvenance, loadPersistedConversation, persistConversation, } from "./conversation-persistence.js";
 const copyId = randomUUID();
 const snapshots = processShared("conversation-snapshot-generations.v1", () => ({
     next: 0,
@@ -240,6 +241,8 @@ export async function hydrateConversationState(cacheDir, sessionKey) {
     if (replacing)
         clearFrozenRequestContext(persisted.conversationId);
     setFrozenRequestContext(persisted.conversationId, persisted.requestContext);
+    if (persisted.provisionalBaseline)
+        markProvisionalContextEpoch(persisted.conversationId);
     const provenance = persisted.turnProvenance ? parseTurnProvenance(persisted.turnProvenance) : undefined;
     if (provenance?.conversationId === persisted.conversationId)
         restoreTurnProvenance(sessionKey, provenance);
@@ -282,25 +285,59 @@ export async function hydrateTurnProvenance(cacheDir, sessionKey) {
  * the latest checkpoint and still recognizes the step in progress.
  */
 export async function persistConversationState(cacheDir, input) {
-    await trackedSnapshotWrite(cacheDir, input.sessionKey, () => queueConversationStateWrite(cacheDir, input.sessionKey, async () => {
+    await writeActiveConversationState(cacheDir, input.sessionKey, input.conversationId, async () => {
+        await saveConversationState(cacheDir, input);
+        return true;
+    });
+}
+/** Apply host-only changes in the write lane. False asks the caller to restore and retry. */
+export async function persistSettledToolReplay(cacheDir, sessionKey, conversationId, applyReplay) {
+    let needsRestore = false;
+    await writeActiveConversationState(cacheDir, sessionKey, conversationId, async () => {
+        // A different package copy may have finished a newer turn since the
+        // replay loaded this session. Check before changing notes or provenance.
+        if (!holdsLatestSnapshot(snapshotKey(cacheDir, sessionKey))) {
+            needsRestore = true;
+            return false;
+        }
+        const update = applyReplay();
+        if (!update)
+            return false;
+        // A replay may refer to an older tool step. Keep the current snapshot's
+        // checkpoint, context and other fields instead of saving from that Run.
+        const snapshot = await getPersistedConversation(cacheDir, sessionKey);
+        const provenance = getTurnProvenance(sessionKey);
+        if (snapshot?.conversationId !== conversationId || provenance?.conversationId !== conversationId
+            || !isActiveConversationBinding(sessionKey, conversationId))
+            return false;
+        await persistConversation(cacheDir, {
+            ...snapshot,
+            hostNote: update.hostNote,
+            turnProvenance: serializeTurnProvenance(provenance),
+        });
+        return true;
+    });
+    return !needsRestore;
+}
+async function writeActiveConversationState(cacheDir, sessionKey, conversationId, write) {
+    await trackedSnapshotWrite(cacheDir, sessionKey, () => queueConversationStateWrite(cacheDir, sessionKey, async () => {
         // A newer Run may have reset/superseded this conversation while its final
         // frame was still in flight. Never let that late TurnEnded resurrect it.
-        if (!isActiveConversationBinding(input.sessionKey, input.conversationId)) {
+        if (!isActiveConversationBinding(sessionKey, conversationId)) {
             trace(`conversation persistence: skipped superseded TurnEnded ` +
-                `sessionKey=${input.sessionKey} conversationId=${input.conversationId}`);
+                `sessionKey=${sessionKey} conversationId=${conversationId}`);
             return false;
         }
         try {
-            await saveConversationState(cacheDir, input);
+            return await write();
         }
         catch (error) {
             // The snapshot left on disk lacks what this save carried: a restart, or a copy that lost track of this failure,
             // must start from host history instead of resuming it. Still in the write lane, so no newer save is invalidated.
-            await discardPersistedConversation(cacheDir, input.sessionKey).then(() => trace(`conversation persistence: invalidated older snapshot after failed save sessionKey=${input.sessionKey}`), (discardError) => trace(`conversation persistence: older snapshot kept after failed save sessionKey=${input.sessionKey}: ` +
+            await discardPersistedConversation(cacheDir, sessionKey).then(() => trace(`conversation persistence: invalidated older snapshot after failed save sessionKey=${sessionKey}`), (discardError) => trace(`conversation persistence: older snapshot kept after failed save sessionKey=${sessionKey}: ` +
                 String(discardError)));
             throw error;
         }
-        return true;
     }));
 }
 async function saveConversationState(cacheDir, input) {
@@ -331,6 +368,7 @@ async function saveConversationState(cacheDir, input) {
         planOperations: serializePlanOperations(input.sessionKey),
         ...(heldImages ? { sentImageHashes: heldImages.hashes, sentImagesCheckpoint: heldImages.checkpoint } : {}),
         ...(sessionEditsDenySent(input.conversationId) ? { sessionEditsDenySent: true } : {}),
+        ...(isProvisionalContextEpoch(input.conversationId) ? { provisionalBaseline: true } : {}),
         ...(provenance?.conversationId === input.conversationId
             ? { turnProvenance: serializeTurnProvenance(provenance) }
             : {}),

@@ -32,7 +32,7 @@ export type TokenPair = {
     refreshToken: string;
 };
 /**
- * Exchange a raw `crsr_` API key for a short-lived JWT. This is also how an
+ * Exchange a raw `crsr_` or `grok_` API key for a short-lived JWT. This is also how an
  * API-key login is renewed: Cursor CLI re-runs the exchange and never uses the
  * returned refresh token (`auth-refresh.ts` → `loginWithApiKey`).
  */

@@ -306,7 +306,9 @@ export type SessionContext = {
 };
 export type SessionCompactionResult = {
     summary: string;
-    providerState?: unknown;
+    /** A provider replacement window (`native.messages`), replayed instead of `summary`. Unused here. */
+    native?: unknown;
+    /** `keepID` chooses the first message kept verbatim beside the summary. */
     metadata?: Record<string, unknown>;
     tokens?: unknown;
 };
@@ -342,11 +344,18 @@ export type SessionModelRequest = {
     baseURL?: string;
     headers: Record<string, string>;
 };
+export type SessionModelResolve = {
+    readonly sessionID: string;
+    readonly agent: string;
+    readonly kind: SessionModelRequest["kind"];
+    model: SessionModelRequest["model"];
+};
 export type SessionHooks = {
     readonly context: SessionContext;
     readonly compaction: SessionCompaction;
     readonly generate: SessionGenerate;
     readonly title: SessionTitle;
+    readonly "experimental.model.resolve": SessionModelResolve;
     readonly "model.request": SessionModelRequest;
 };
 /** Fields this plugin reads from `session.get`. */
@@ -370,6 +379,13 @@ export type SessionDomain = {
     readonly get: (input: {
         sessionID: string;
     }) => Promise<SessionInfo>;
+    /**
+     * The session's current context messages (stored `SessionMessage.Info`).
+     * Read only for their `id`, `type`, `model.providerID`, `tokens` and `error`.
+     */
+    readonly context?: (input: {
+        sessionID: string;
+    }) => Promise<readonly unknown[]>;
     readonly switchAgent?: (input: {
         sessionID: string;
         agent: string;
@@ -459,6 +475,11 @@ export type PluginContext = {
     readonly aisdk: AISDKDomain;
     readonly event: EventDomain;
     readonly integration: IntegrationDomain;
+    readonly model?: {
+        readonly list: () => Promise<{
+            readonly data: readonly Pick<ModelInfo2, "providerID" | "id" | "variants" | "limit">[];
+        }>;
+    };
     readonly provider: ProviderDomain;
     readonly session: SessionDomain;
     readonly tool: ToolDomain;
