@@ -124,6 +124,7 @@ Inicia sesión con `/connect` y el proveedor aparece. Activa o desactiva proveed
 | OpenCode Zen | Personal · Empresa |
 | OpenRouter | Personal · Empresa |
 | xAI | Personal · Empresa |
+| [ZenMux](../providers.md#zenmux)\* | Personal |
 
 </td>
 <td valign="top">

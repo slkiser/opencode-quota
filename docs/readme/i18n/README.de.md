@@ -124,6 +124,7 @@ Melde dich mit `/connect` an, und der Anbieter erscheint. Schalte Anbieter in `/
 | OpenCode Zen | Privat · Business |
 | OpenRouter | Privat · Business |
 | xAI | Privat · Business |
+| [ZenMux](../providers.md#zenmux)\* | Privat |
 
 </td>
 <td valign="top">

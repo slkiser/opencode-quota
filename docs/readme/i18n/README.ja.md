@@ -124,6 +124,7 @@ OpenCode を再起動して `/quota` と入力します。上限を表示する�
 | OpenCode Zen | 個人 · ビジネス |
 | OpenRouter | 個人 · ビジネス |
 | xAI | 個人 · ビジネス |
+| [ZenMux](../providers.md#zenmux)\* | 個人 |
 
 </td>
 <td valign="top">

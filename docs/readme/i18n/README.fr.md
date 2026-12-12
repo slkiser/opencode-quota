@@ -124,6 +124,7 @@ Connectez-vous avec `/connect` et le fournisseur apparaît. Activez ou désactiv
 | OpenCode Zen | Particulier · Entreprise |
 | OpenRouter | Particulier · Entreprise |
 | xAI | Particulier · Entreprise |
+| [ZenMux](../providers.md#zenmux)\* | Particulier |
 
 </td>
 <td valign="top">

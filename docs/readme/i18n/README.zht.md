@@ -124,6 +124,7 @@ opencode plugin add @slkiser/opencode-quota
 | OpenCode Zen | 個人 · 企業 |
 | OpenRouter | 個人 · 企業 |
 | xAI | 個人 · 企業 |
+| [ZenMux](../providers.md#zenmux)\* | 個人 |
 
 </td>
 <td valign="top">

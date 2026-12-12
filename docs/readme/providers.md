@@ -31,6 +31,7 @@ Most providers work automatically. `Automatic` means OpenCode Quota reuses the l
 | OpenCode Zen       | Automatic                              | Remote API         | Budget and balance |
 | OpenRouter         | Automatic                              | Remote API         | Budget and spend   |
 | xAI                | Automatic                              | Remote API         | Quota              |
+| ZenMux             | [Needs setup](#zenmux)                 | Remote API         | Balance            |
 
 </details>
 
@@ -312,6 +313,7 @@ These providers read an API key from, in order: an environment variable, then `p
 | OpenCode Go             | `OPENCODE_API_KEY`                                     | Has its own order; see [OpenCode Go](#opencode-go). |
 | OpenRouter              | `OPENROUTER_API_KEY`                                   | See [OpenRouter](#openrouter). |
 | Z.ai Coding Plan        | `ZAI_API_KEY`, `ZAI_CODING_PLAN_API_KEY`               | A malformed fallback login shows as an auth error. |
+| ZenMux                  | `ZENMUX_MANAGEMENT_API_KEY`                           | Management API key only; see [ZenMux](#zenmux). |
 | Zhipu Coding Plan       | `ZHIPU_API_KEY`, `ZHIPU_CODING_PLAN_API_KEY`           | A malformed fallback login shows as an auth error. |
 
 ## Provider setup notes
@@ -501,6 +503,12 @@ Shows the **5h** and **Weekly** quota and reset times. Uses the `commandcode` ke
 ### DeepSeek
 
 Shows your account balance: one **Total balance** row per currency, never added up or converted (detailed output adds **Granted balance** and **Topped-up balance**), or the API's availability status when there is no valid balance. DeepSeek has no reset window, so there is no percentage. Key: `DEEPSEEK_API_KEY`, or see [API keys](#api-keys).
+
+<a id="zenmux"></a>
+
+### ZenMux
+
+Shows the Pay As You Go balance: **Balance**, and in detailed output **Topped up** and **Bonus**. There is no reset window, so there is no percentage. The balance API takes only a Management API key created in the ZenMux management console: the model API key OpenCode saves is rejected with "Invalid API key". Set `ZENMUX_MANAGEMENT_API_KEY`, or, without an environment variable, `providers.zenmux.settings.managementApiKey` in the OpenCode config. It calls the base URL OpenCode uses for `zenmux` (`providers.zenmux.settings.baseURL`, default `https://zenmux.ai/api/v1`), so the quota host follows the API host.
 
 <a id="kimi-code"></a>
 

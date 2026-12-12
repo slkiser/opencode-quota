@@ -136,7 +136,7 @@ Run `/quota_status` first. Every known provider has a section named after its id
 </details>
 
 <details>
-<summary><strong>API-key providers (MiniMax, Kimi, Z.ai, Zhipu, DeepSeek, OpenRouter)</strong></summary>
+<summary><strong>API-key providers (MiniMax, Kimi, Z.ai, Zhipu, DeepSeek, ZenMux, OpenRouter)</strong></summary>
 
 - Check the provider's section in `/quota_status` (for example `kimi-code-plan-global:` or `openrouter:`), which also shows the live check's result, for example `Sign in again (login_expired)` after HTTP 401.
 - Put keys in environment variables or the global OpenCode config. A project's `opencode.json` counts too, as it does for OpenCode, but a key there can end up in the repository. Variable names and rules: [API keys](providers.md#api-keys).

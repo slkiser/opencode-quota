@@ -124,6 +124,7 @@ Log in with `/connect` and the provider shows up. Switch providers on or off in 
 | OpenCode Zen | Personal · Business |
 | OpenRouter | Personal · Business |
 | xAI | Personal · Business |
+| [ZenMux](docs/readme/providers.md#zenmux)\* | Personal |
 
 </td>
 <td valign="top">
