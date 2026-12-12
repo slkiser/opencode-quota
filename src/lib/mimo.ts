@@ -1,9 +1,11 @@
 import { sanitizeSingleLineDisplaySnippet } from "./display-sanitize.js";
 import { fetchWithTimeout } from "./http.js";
 
-const MIMO_USAGE_URL = "https://platform.xiaomimimo.com/api/v1/tokenPlan/usage";
-const MIMO_DETAIL_URL = "https://platform.xiaomimimo.com/api/v1/tokenPlan/detail";
-const MIMO_BALANCE_URL = "https://platform.xiaomimimo.com/api/v1/balance";
+const MIMO_ORIGIN = "https://mimo.mi.com";
+const MIMO_PLATFORM = `${MIMO_ORIGIN}/platform`;
+const MIMO_USAGE_URL = `${MIMO_PLATFORM}/api/v1/tokenPlan/usage`;
+const MIMO_DETAIL_URL = `${MIMO_PLATFORM}/api/v1/tokenPlan/detail`;
+const MIMO_BALANCE_URL = `${MIMO_PLATFORM}/api/v1/balance`;
 const MIMO_REQUEST_TIMEOUT_MS = 10_000;
 const MIMO_RESPONSE_MAX_BYTES = 256 * 1024;
 const MIMO_USER_AGENT =
@@ -209,8 +211,8 @@ async function fetchMimoEndpoint<T>(params: {
           Accept: "application/json, text/plain, */*",
           "Accept-Language": "en-US,en;q=0.9",
           Cookie: params.cookie,
-          Origin: "https://platform.xiaomimimo.com",
-          Referer: "https://platform.xiaomimimo.com/#/console/balance",
+          Origin: MIMO_ORIGIN,
+          Referer: `${MIMO_PLATFORM}/#/console/balance`,
           "User-Agent": MIMO_USER_AGENT,
           "x-timeZone": params.timeZone,
         },
