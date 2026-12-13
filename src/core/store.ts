@@ -960,6 +960,9 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
       return "checked";
     }
     record(provider, where, result);
+    // A manual request after publication needs a new check. Other processes still wait
+    // on the login lock until these rows have been saved.
+    inFlight.delete(where.key);
     emitFor(providerKey, where.key);
     return "checked";
   }

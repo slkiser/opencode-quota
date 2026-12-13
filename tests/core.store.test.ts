@@ -302,6 +302,33 @@ describe("quota store", () => {
     expect(only(heard.mock.lastCall?.[0]).rows).toEqual([row("allowance", 50)]);
   });
 
+  it("starts a manual check after a poll publishes its rows, even while the file is still saving", async () => {
+    const copilot = fakeProvider();
+    const store = makeStore([copilot.provider]);
+    const published = deferred<void>();
+    store.subscribe((snapshot) => {
+      if (only(snapshot).checkedAtMs !== undefined) published.resolve();
+    });
+    await mkdir(dirname(file), { recursive: true });
+    const writer = file + ".lock";
+    await writeFile(writer, JSON.stringify({ pid: process.pid, token: "another writer" }));
+    const poll = store.refresh({ reason: "poll" });
+    await published.promise;
+    clock += SECOND;
+    copilot.fetch.mockResolvedValueOnce(ok([row("allowance", 42)]));
+    const manual = store.refresh({ reason: "manual" });
+    try {
+      await vi.waitFor(() => expect(copilot.fetch).toHaveBeenCalledTimes(2));
+    } finally {
+      await rm(writer);
+      await poll;
+    }
+    expect(only(await manual).rows).toEqual([row("allowance", 42)]);
+    expect(Object.values((await savedFile()).entries)[0]?.rows[0]?.row).toEqual(
+      row("allowance", 42),
+    );
+  });
+
   it("holds the login lock through the write, even if a waiter times out, without blocking other providers", async () => {
     const owner = fakeProvider();
     const checking = makeStore([owner.provider]);
