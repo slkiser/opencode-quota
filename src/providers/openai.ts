@@ -175,8 +175,28 @@ async function fetchActiveLoginQuota(
 }
 
 // The store gives each read a fresh context. Remember only its opaque identity so a
-// concurrent `codex login` cannot put the new sign-in's quota under the old cache key.
-const expectedIdentity = new WeakMap<QuotaProviderContext, ResolvedAuthIdentity | null>();
+// concurrent `codex login` cannot put the new sign-in's quota under the old cache key,
+// without breaking CLI quota when a second unrelated OpenAI login fails to resolve.
+type ExpectedIdentityCheck =
+  | { state: "failed" }
+  | {
+      state: "resolved";
+      identity: ResolvedAuthIdentity | null;
+      cliKey: ResolvedAuthIdentity | null;
+    };
+
+const expectedIdentity = new WeakMap<QuotaProviderContext, ExpectedIdentityCheck>();
+
+async function sharingCliIdentity(
+  logins: readonly OpenAILogin[],
+  cli: CodexCliAuth | undefined,
+): Promise<ResolvedAuthIdentity | null> {
+  const sharingLogins = logins.filter(
+    ({ row, oauth }) =>
+      isTokenSharingLogin(row) && row.resolveError === undefined && oauth?.state === "configured",
+  );
+  return openaiLoginsIdentity(sharingLogins, cli);
+}
 
 export const openaiProvider: QuotaProvider = {
   id: "openai",
@@ -185,10 +205,14 @@ export const openaiProvider: QuotaProvider = {
     resolveIdentity: async (ctx) => {
       // The store can still fetch after a failed or timed-out lookup.
       const enabled = ctx.config?.openaiCodexCliSource === true;
-      if (enabled) expectedIdentity.set(ctx, null);
+      if (enabled) expectedIdentity.set(ctx, { state: "failed" });
       const logins = await readOpenAILogins();
-      const identity = await openaiLoginsIdentity(logins, await cliSource(ctx, logins));
-      if (enabled) expectedIdentity.set(ctx, identity);
+      const cli = await cliSource(ctx, logins);
+      const identity = await openaiLoginsIdentity(logins, cli);
+      if (enabled) {
+        const cliKey = identity === null ? await sharingCliIdentity(logins, cli) : null;
+        expectedIdentity.set(ctx, { state: "resolved", identity, cliKey });
+      }
       return identity;
     },
   },
@@ -218,7 +242,10 @@ export const openaiProvider: QuotaProvider = {
     const identityChanged =
       cli?.state === "configured" &&
       expected !== undefined &&
-      (expected === null || expected !== (await openaiLoginsIdentity(logins, cli)));
+      (expected.state === "failed" ||
+        (expected.identity !== null
+          ? expected.identity !== (await openaiLoginsIdentity(logins, cli))
+          : expected.cliKey !== (await sharingCliIdentity(logins, cli))));
     const sharing = logins.find(({ row }) => isTokenSharingLogin(row));
     const match = cli && sharing ? accountMatch(sharing, cli) : undefined;
     // A single unverified result belongs to the CLI alone. Never give it the OpenCode alias.

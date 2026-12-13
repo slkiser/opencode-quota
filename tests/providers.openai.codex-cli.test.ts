@@ -312,6 +312,47 @@ describe("OpenAI cache identity with the Codex CLI fallback", () => {
     expect(result.accounts[0]?.rows[0]?.text).toContain("Refresh quota");
   });
 
+  it("still serves a verified CLI sign-in when a second unrelated OpenAI login fails to resolve", async () => {
+    const policy = openaiProvider.cachePolicy;
+    if (policy.kind !== "resolved-auth") throw new Error("Expected resolved-auth policy");
+    const home = codexHome({ access_token: "token-a", account_id: "acct-a" });
+    const rows = [
+      sharingRow(accountToken("acct-a")),
+      {
+        ...sharingRow(),
+        id: "broken-api",
+        label: "Broken",
+        active: false,
+        value: { type: "api" as const, key: "" },
+        resolveError: "credential store unreadable",
+      },
+    ];
+    readRows.mockResolvedValue(rows);
+    const http = fakeHttp(() => usageReply());
+    const ctx = createProviderAvailabilityContext({
+      configOverrides: { openaiCodexCliSource: true },
+    });
+
+    // The broken second login legitimately yields a null whole-provider identity (memory-only).
+    expect(await policy.resolveIdentity(ctx, {})).toBeNull();
+    const fetched = await openaiProvider.fetch(ctx);
+    expect(http).toHaveBeenCalledTimes(1);
+    expect(fetched.accounts[0]?.rows[0]).toMatchObject({ key: "five_hour", percentRemaining: 42 });
+
+    // Switching the CLI sign-in mid-check is still refused even when the second login is broken.
+    const switchedCtx = createProviderAvailabilityContext({
+      configOverrides: { openaiCodexCliSource: true },
+    });
+    expect(await policy.resolveIdentity(switchedCtx, {})).toBeNull();
+    writeFileSync(
+      join(home, "auth.json"),
+      JSON.stringify({ tokens: { access_token: "token-b", account_id: "acct-a" } }),
+    );
+    const blocked = await openaiProvider.fetch(switchedCtx);
+    expect(http).toHaveBeenCalledTimes(1);
+    expect(blocked.accounts[0]?.rows[0]?.text).toContain("Refresh quota");
+  });
+
   it("changes when the CLI sign-in switches to another account", async () => {
     readRows.mockResolvedValue([sharingRow()]);
     const home = codexHome({ access_token: "token-a", account_id: "acct-a" });
