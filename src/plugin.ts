@@ -156,9 +156,10 @@ export function createQuotaServerPlugin(
               detectedProviderIds: detected.filter(
                 (id) =>
                   runtime.has(id) ||
-                  !getQuotaProviderRuntimeIds(id).some(
-                    (runtimeId) => runtimeId !== id && runtime.has(runtimeId),
-                  ),
+                  (id !== "google-agy-acp" &&
+                    !getQuotaProviderRuntimeIds(id).some(
+                      (runtimeId) => runtimeId !== id && runtime.has(runtimeId),
+                    )),
               ),
             });
           } catch (error) {

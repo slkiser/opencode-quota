@@ -469,8 +469,8 @@ opencode auth login google-agy
 Sign in with Google in the Antigravity CLI (`agy`). With [`@anthonyhaussman/opencode-agy-auth`](https://github.com/anthonyhaussman/opencode-agy-auth) on OpenCode 2.4 or later, run `opencode auth login google-agy-acp` and choose **Google login**. OpenCode Quota checks the CLI account automatically when OpenCode lists `google-agy-acp`.
 
 - **CLI only** — Set `OPENCODE_QUOTA_AGY_CLI=1` in the [OpenCode service environment](troubleshooting.md#service-environment) to show these rows without the companion when legacy Google AGY sign-in is unavailable. The fallback is off by default.
-- Put `agy` on the service `PATH` or set `OPENCODE_AGY_PATH` to its absolute executable path outside the project. Restart OpenCode after changing the environment.
-- Check the signed-in account with `agy -p /usage --output-format json` ([equivalent to `agy usage --json` since 1.5.22](https://antigravity.google/docs/cli/commands/usage/)). Weekly and five-hour limits belong to the CLI login, which can differ from an OpenCode API key or Vertex AI account. Quota keeps these rows in memory only.
+- Put `agy` on the service `PATH` (on Windows, `%LOCALAPPDATA%\agy\bin\agy.exe` and `%USERPROFILE%\.local\bin\agy.exe` are also checked) or set `OPENCODE_AGY_PATH` to its absolute executable path outside the project (`.exe` on Windows). Restart OpenCode after changing the environment.
+- OpenCode Quota runs `agy usage --json` ([available since 1.5.22](https://antigravity.google/docs/cli/commands/usage/)) and falls back to `agy -p /usage --output-format json` on older CLI versions. Weekly and five-hour limits belong to the CLI login, which can differ from an OpenCode API key or Vertex AI account. Quota keeps these rows in memory only.
 
 <a id="gemini-cli"></a>
 

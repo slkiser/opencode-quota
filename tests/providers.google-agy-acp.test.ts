@@ -75,15 +75,10 @@ ${script}
 }
 
 describe.runIf(process.platform !== "win32")("local agy process", () => {
-  it("uses fixed arguments and shows both families without epoch resets", async () => {
+  it("uses usage --json first and shows both families without epoch resets", async () => {
     const { log } = shim(`echo '${usage}'`);
     const result = await fetchRows(provider);
-    expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([
-      "-p",
-      "/usage",
-      "--output-format",
-      "json",
-    ]);
+    expect(readFileSync(log, "utf8").trim().split("\n")).toEqual(["usage", "--json"]);
     expect(result.rows.map((row) => row.method)).toEqual(Array(4).fill("local_cli"));
     expect(rowSummary(result.rows)).toEqual([
       [
@@ -105,6 +100,33 @@ describe.runIf(process.platform !== "win32")("local agy process", () => {
       ["google-agy-acp.claude_gpt.weekly", "agy", "Claude/GPT Weekly", "week", 100, null],
       ["google-agy-acp.claude_gpt.five_hour", "agy", "Claude/GPT 5h", "five_hour", 0, null],
     ]);
+  });
+
+  it("falls back to -p /usage --output-format json on older agy without the usage subcommand", async () => {
+    const { log } = shim(`if [ "$1" = "usage" ]; then
+  echo "error: unknown command 'usage'" >&2
+  exit 2
+fi
+echo '${usage}'`);
+    const result = await fetchRows(provider);
+    expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([
+      "-p",
+      "/usage",
+      "--output-format",
+      "json",
+    ]);
+    expect(result.rows).toHaveLength(4);
+  });
+
+  it("reports login_expired fast when signed out without running the legacy command", async () => {
+    const { log } = shim(`echo "Please sign in to view account usage (private-user)" >&2
+exit 1`);
+    const result = await fetchRows(provider);
+    expect(readFileSync(log, "utf8").trim().split("\n")).toEqual(["usage", "--json"]);
+    expect(result.rows).toEqual([]);
+    expect(result.error?.code).toBe("login_expired");
+    expect(result.error?.detail).toContain("agy login");
+    expect(JSON.stringify(result)).not.toContain("private-user");
   });
 
   it("finds an installed agy on PATH outside the project", async () => {

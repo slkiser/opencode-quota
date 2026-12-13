@@ -812,6 +812,24 @@ describe("server quota RPC", () => {
     },
   );
 
+  it("does not declare google-agy-acp in global config when enabled only outside OpenCode", async () => {
+    useSettings({ providers: { off: [] } });
+    mocks.getProviders.mockReturnValue([
+      provider("copilot", vi.fn().mockResolvedValue(copilotAnswer(81))),
+      provider("google-agy-acp", vi.fn().mockResolvedValue(answer())),
+    ]);
+    const { runCommand } = await setupServer({
+      openCodeProviders: ["copilot"],
+    });
+
+    await runCommand("quota_status");
+
+    expect(mocks.reconcileDetectedProvidersInGlobalConfig).toHaveBeenCalledWith({
+      directory: process.env.HOME,
+      detectedProviderIds: ["copilot"],
+    });
+  });
+
   it("writes the export file from each new snapshot only when the export is enabled", async () => {
     const exportPath = `${TEST_RUNTIME_ROOT}/quota-export.json`;
     useSettings({ system: { exportFile: false, exportPath: exportPath } });

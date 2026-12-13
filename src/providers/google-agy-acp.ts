@@ -26,8 +26,23 @@ import {
 import { agyFamilyLabel, googleAgyProvider } from "./google-agy.js";
 
 const ID = "google-agy-acp";
-// Also works with agy versions before 1.5.22 introduced the equivalent usage --json.
-const USAGE_ARGS = ["-p", "/usage", "--output-format", "json"] as const;
+// Prefer `usage --json` (agy 1.5.22+): when signed out it fails immediately instead of opening
+// a browser sign-in flow. Fall back to `-p /usage` only for older 1.5.10–1.5.21 CLIs.
+const PRIMARY_USAGE_ARGS = ["usage", "--json"] as const;
+const LEGACY_USAGE_ARGS = ["-p", "/usage", "--output-format", "json"] as const;
+const UNKNOWN_SUBCOMMAND_PATTERN =
+  /\b(unknown|unrecognized|invalid)\b[\s\S]{0,40}\b(command|subcommand|choice)\b/iu;
+const SIGN_IN_REQUIRED_PATTERN =
+  /\b(please sign in|not signed in|authentication required|login required|not authenticated|not logged in)\b/iu;
+
+function windowsFallbackAgyPaths(): string[] {
+  const paths: string[] = [];
+  const localAppData = process.env.LOCALAPPDATA?.trim();
+  const userProfile = process.env.USERPROFILE?.trim();
+  if (localAppData) paths.push(path.join(localAppData, "agy", "bin", "agy.exe"));
+  if (userProfile) paths.push(path.join(userProfile, ".local", "bin", "agy.exe"));
+  return paths;
+}
 
 async function resolveAgy(workspace: string) {
   const home = homedir();
@@ -42,7 +57,12 @@ async function resolveAgy(workspace: string) {
   const override = process.env.OPENCODE_AGY_PATH?.trim();
   const candidates = override
     ? [override]
-    : trusted.map((dir) => path.join(dir, windows ? "agy.exe" : "agy"));
+    : [
+        ...new Set([
+          ...trusted.map((dir) => path.join(dir, windows ? "agy.exe" : "agy")),
+          ...(windows ? windowsFallbackAgyPaths() : []),
+        ]),
+      ];
   for (const candidate of candidates) {
     if (!path.isAbsolute(candidate) || inside(candidate) || isShellLauncherPath(path, candidate)) {
       continue;
@@ -82,9 +102,18 @@ function parseUsage(text: string): ProviderFetchResult {
     return failure("agy /usage did not return valid JSON", "bad_response");
   }
   const envelope = asRecord(output);
-  if (envelope?.status !== "SUCCESS") return failure("agy CLI probe failed");
-  const command = asRecord(envelope.command);
-  const groups = asRecord(command?.data)?.groups;
+  const groups = Array.isArray(envelope?.groups)
+    ? envelope.groups
+    : envelope?.status === "SUCCESS"
+      ? asRecord(asRecord(envelope.command)?.data)?.groups
+      : undefined;
+  if (!Array.isArray(groups)) {
+    const errorText = nonEmptyString(envelope?.error) ?? "";
+    if (SIGN_IN_REQUIRED_PATTERN.test(errorText)) {
+      return failure("agy CLI is not signed in. Run `agy login`.", "login_expired");
+    }
+    return failure("agy CLI probe failed");
+  }
   const windows: WindowRow[] = [];
   for (const group of Array.isArray(groups) ? groups : []) {
     const name = nonEmptyString(group?.name);
@@ -136,23 +165,40 @@ export const googleAgyAcpProvider: QuotaProvider = {
   async fetch(ctx) {
     const invocation = await resolveAgy(ctx.workspaceRoot ?? process.cwd());
     if (!invocation) return failure("agy CLI not found on the trusted PATH");
-    const result = await runQuotaCli(
-      {
-        ...invocation,
-        args: USAGE_ARGS,
-        shell: false,
-        stdin: "ignore",
-        // Leave time for process cleanup before the store's 60 s deadline.
-        timeoutMs: Math.min(ctx.config.requestTimeoutMs ?? 15_000, 55_000),
-        killGraceMs: 250,
-        stdoutLimitBytes: 1024 * 1024,
-        stderrLimitBytes: 16 * 1024,
-      },
-      "exit",
-    );
+    const run = (args: readonly string[]) =>
+      runQuotaCli(
+        {
+          ...invocation,
+          args,
+          shell: false,
+          stdin: "ignore",
+          // Leave time for process cleanup before the store's 60 s deadline.
+          timeoutMs: Math.min(ctx.config.requestTimeoutMs ?? 15_000, 55_000),
+          killGraceMs: 250,
+          stdoutLimitBytes: 1024 * 1024,
+          stderrLimitBytes: 16 * 1024,
+        },
+        "exit",
+      );
+    let result = await run(PRIMARY_USAGE_ARGS);
+    if (!result.truncated && !result.timedOut && !result.spawnErrorCode && result.code !== 0) {
+      const combined = `${result.stdout.toString("utf8")}\n${result.stderr.toString("utf8")}`;
+      if (SIGN_IN_REQUIRED_PATTERN.test(combined)) {
+        return failure("agy CLI is not signed in. Run `agy login`.", "login_expired");
+      }
+      if (UNKNOWN_SUBCOMMAND_PATTERN.test(combined)) {
+        result = await run(LEGACY_USAGE_ARGS);
+      }
+    }
     if (result.truncated) return failure("agy CLI output exceeded its limit", "bad_response");
     if (result.timedOut) return failure("agy /usage timed out", "timeout");
-    if (result.spawnErrorCode || result.code !== 0) return failure("agy CLI probe failed");
+    if (result.spawnErrorCode || result.code !== 0) {
+      const combined = `${result.stdout.toString("utf8")}\n${result.stderr.toString("utf8")}`;
+      if (SIGN_IN_REQUIRED_PATTERN.test(combined)) {
+        return failure("agy CLI is not signed in. Run `agy login`.", "login_expired");
+      }
+      return failure("agy CLI probe failed");
+    }
     return parseUsage(result.stdout.toString("utf8"));
   },
 };
