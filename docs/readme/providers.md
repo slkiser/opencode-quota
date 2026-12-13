@@ -448,6 +448,9 @@ OpenCode Quota's Google integrations use independent community companion plugins
 
 ### Google AGY
 
+> [!NOTE]
+> `@anthonyhaussman/opencode-agy-auth` 1.5.26 and later no longer ship the `google-agy` provider or the OAuth client this quota needs. Google AGY quota works only with a companion pinned to 1.5.18 or earlier. For new setups, use [Google AGY (ACP)](#google-agy-acp).
+
 Use companion plugin [`@anthonyhaussman/opencode-agy-auth`](https://github.com/anthonyhaussman/opencode-agy-auth). OpenCode 2 needs its OpenCode 2 build, currently the alpha: `@anthonyhaussman/opencode-agy-auth@alpha`. Add it **before** `@slkiser/opencode-quota` in `opencode.json`, then sign in once and choose **Antigravity CLI (OAuth)**:
 
 ```bash
@@ -455,7 +458,7 @@ opencode auth login google-agy
 ```
 
 - It shows the companion's grouped weekly and five-hour windows for each account. AGY logins copied from OpenCode 1 keep working.
-- Sign-ins made with [`opencode-antigravity-auth`](https://github.com/NoeFabris/opencode-antigravity-auth) (stored under `google`) show here too, and Gemini CLI skips them. A sign-in copied from OpenCode 1 counts once its account has been in that plugin's `antigravity-accounts.json` while OpenCode runs. The companion above is still needed for its OAuth client.
+- Sign-ins made with [`opencode-antigravity-auth`](https://github.com/NoeFabris/opencode-antigravity-auth) (stored under `google`) show here too, and Gemini CLI skips them. A sign-in copied from OpenCode 1 counts once its account has been in that plugin's `antigravity-accounts.json` while OpenCode runs. The companion above, pinned to 1.5.18 or earlier, is still needed for its OAuth client.
 - If the login has no project id, set `OPENCODE_AGY_PROJECT_ID`, or `providers.google-agy.settings.projectId` in [OpenCode config](troubleshooting.md#opencode-config-files) (the OpenCode 1 form `provider.google-agy.options.projectId` also works).
 
 <a id="google-agy-acp"></a>
