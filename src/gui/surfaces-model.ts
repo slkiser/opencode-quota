@@ -32,7 +32,14 @@ import {
   retainedStatusBalance,
   rowFacts,
 } from "../view/row-facts.js";
-import { type Group, pickRow, statusGroups, visibleGroups, windowFor } from "../view/select.js";
+import {
+  compactName,
+  type Group,
+  pickRow,
+  statusGroups,
+  visibleGroups,
+  windowFor,
+} from "../view/select.js";
 import {
   type ColorRole,
   lineText,
@@ -128,7 +135,7 @@ function surfaceGroup(groups: Group[], group: Group, nowMs: number): Omit<Surfac
     id: group.id,
     providerId: group.providerId,
     name: group.name,
-    title: accounts > 1 ? group.title : group.name,
+    title: accounts > 1 ? group.title : compactName(group),
     ...(group.account === undefined ? {} : { account: group.account }),
     ...(error === undefined ? {} : { error }),
     unchecked: group.unchecked,

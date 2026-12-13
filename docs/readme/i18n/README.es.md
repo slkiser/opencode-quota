@@ -142,7 +142,7 @@ Inicia sesión con `/connect` y el proveedor aparece. Activa o desactiva proveed
 
 \* Los nombres con enlace necesitan un paso más; el resto funciona en cuanto inicias sesión. [Qué informa cada uno](../providers.md#pre-configured-providers).
 
-- ChatGPT de OpenAI necesita iniciar sesión con Codex ([cómo](../providers.md#openai-and-xai)).
+- Para ver la cuota de ChatGPT, inicia sesión con Codex en OpenCode. Si usas **Sign in with ChatGPT**, [activa la cuota de Codex CLI](../providers.md#openai-and-xai).
 - Gemini CLI necesita una cuenta de Gemini Code Assist Standard o Enterprise; las cuentas personales de Google usan Google AGY.
 - Los planes Empresa de los proveedores chinos muestran solo el uso de tu propia clave de API (Alibaba Token Plan: una fila Credits por puesto).
 - Las claves de API vienen de OpenCode o de una [variable de entorno](../providers.md#api-keys).

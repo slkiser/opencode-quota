@@ -142,7 +142,7 @@ opencode plugin add @slkiser/opencode-quota
 
 \* 带链接的名称还需要多做一步；其余的登录后即可使用。[每个提供商报告哪些内容](../providers.md#pre-configured-providers)。
 
-- OpenAI ChatGPT 需要 Codex 登录（[方法](../providers.md#openai-and-xai)）。
+- 要查看 ChatGPT 配额，请在 OpenCode 中使用 Codex 登录。如果使用 **Sign in with ChatGPT**，请[启用 Codex CLI 配额](../providers.md#openai-and-xai)。
 - Gemini CLI 需要 Gemini Code Assist Standard 或 Enterprise 账号；个人 Google 账号请使用 Google AGY。
 - 中国提供商的企业套餐只显示你自己 API 密钥的用量（Alibaba Token Plan：每个席位一行 Credits）。
 - API 密钥来自 OpenCode 或[环境变量](../providers.md#api-keys)。
