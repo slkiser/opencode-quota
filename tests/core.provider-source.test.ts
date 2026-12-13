@@ -35,9 +35,8 @@ function fakeProvider(id: string, fetch: () => Promise<ProviderFetchResult>): Qu
   return { id, cachePolicy: { kind: "account-neutral" }, isAvailable: async () => true, fetch };
 }
 
-/** A store over `provider` with the default settings, saving to this test's snapshot file. */
-function storeFor(provider: QuotaProvider) {
-  registry.providers = [provider];
+function hostFor(...providers: QuotaProvider[]) {
+  registry.providers = providers;
   const loaded = {
     path: "settings.jsonc",
     exists: true,
@@ -46,13 +45,18 @@ function storeFor(provider: QuotaProvider) {
     fromFile: [],
     notRead: [],
   };
-  const host = {
+  return {
     client: {} as never,
     workspaceRoot: runtime.root,
     locationDirectory: runtime.root,
     settings: () => loaded,
     providers: () => registry.providers,
   };
+}
+
+/** A store over `provider` with the default settings, saving to this test's snapshot file. */
+function storeFor(provider: QuotaProvider) {
+  const host = hostFor(provider);
   return createQuotaStore({
     source: () => loadProviderSource(host),
     file: join(runtime.root, "state", "snapshot-v6.json"),
@@ -104,6 +108,20 @@ describe("provider source logins", () => {
       "future-provider",
     ]);
     expect(providerContext(host).config.automaticDiscovery).toBe(true);
+  });
+
+  it("raises only a provider's own floor to a longer checking interval", async () => {
+    const host = hostFor(
+      { ...fakeProvider("anthropic", async () => answer()), minIntervalMs: 300_000 },
+      fakeProvider("copilot", async () => answer()),
+      fakeProvider("cursor", async () => answer()),
+    );
+    const intervals = async (configured: number) => {
+      host.settings().settings.providers.checking.minIntervalMs = configured;
+      return (await loadProviderSource(host)).providers.map(({ minIntervalMs }) => minIntervalMs);
+    };
+    expect(await intervals(60_000)).toEqual([300_000, undefined, 0]);
+    expect(await intervals(600_000)).toEqual([600_000, undefined, 0]);
   });
 
   it.each([

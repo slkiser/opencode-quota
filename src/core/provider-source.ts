@@ -214,8 +214,16 @@ function storeProvider(
   provider: QuotaProvider,
   ctx: QuotaProviderContext,
   settingsKey: string,
+  checkingMinIntervalMs: number,
   definition?: QuotaProviderDefinition,
 ): StoreProvider {
+  let minIntervalMs = definition?.minIntervalMs;
+  if (provider.minIntervalMs !== undefined) {
+    minIntervalMs = Math.max(provider.minIntervalMs, checkingMinIntervalMs, minIntervalMs ?? 0);
+  } else if (isLiveLocalUsageProviderId(provider.id)) {
+    // Cursor counts OpenCode's own history: cheap, and stale at once.
+    minIntervalMs = 0;
+  }
   const cacheContext = () =>
     definition
       ? Promise.resolve({ runtimeEligibleQuotaProviders: [definition] })
@@ -232,9 +240,7 @@ function storeProvider(
     id: provider.id,
     ...(definition ? { key: `${provider.id}:${definition.id}` } : {}),
     label: getQuotaProviderDisplayLabel(provider.id),
-    // Cursor counts OpenCode's own history: cheap, and stale at once.
-    ...(isLiveLocalUsageProviderId(provider.id) ? { minIntervalMs: 0 } : {}),
-    ...(definition?.minIntervalMs === undefined ? {} : { minIntervalMs: definition.minIntervalMs }),
+    ...(minIntervalMs === undefined ? {} : { minIntervalMs }),
     ...(definition
       ? {
           restoreExportPart(snapshot) {
@@ -335,6 +341,7 @@ async function readProviderSource(
   const separateCustomChecks = customDefinitions.some(
     (definition) => definition.minIntervalMs !== undefined,
   );
+  const { minIntervalMs } = loaded.settings.providers.checking;
   return {
     ...(scoped.length ? { scope: JSON.stringify(scoped) } : {}),
     providers: enabled
@@ -346,12 +353,13 @@ async function readProviderSource(
                 provider,
                 ctx,
                 JSON.stringify([settingsKey, definition.id]),
+                minIntervalMs,
                 definition,
               ),
             )
-          : [storeProvider(provider, ctx, settingsKey)],
+          : [storeProvider(provider, ctx, settingsKey, minIntervalMs)],
       ),
-    minIntervalMs: loaded.settings.providers.checking.minIntervalMs,
+    minIntervalMs,
     providerIdsForModel: (model) => providerIdsForModel(providers, ctx, model),
     // A custom definition's rows serve only the models the definition serves.
     rowPrefixesForModel: (model) => ({

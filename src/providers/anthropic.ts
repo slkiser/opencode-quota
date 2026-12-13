@@ -200,6 +200,8 @@ async function usesClaudeCodeCredentials(ctx: QuotaProviderContext): Promise<boo
 
 export const anthropicProvider: QuotaProvider = {
   id: "anthropic",
+  // The usage endpoint rate-limits quota checks separately from model requests.
+  minIntervalMs: 300_000,
   cachePolicy: {
     kind: "resolved-auth",
     resolveScope: async (ctx) =>

@@ -71,6 +71,12 @@ it("shares one check across six open processes, including a retry just inside th
     group.map((process) => process.refresh("retry", start + 5 * minute - 1)),
   );
   expect(later).toEqual(results);
+  const boundary = start + 5 * minute;
+  const due = await Promise.all(
+    group.map((process, i) => process.refresh(i % 2 ? "retry" : "turn", boundary)),
+  );
+  expect(due.reduce((n, result) => n + result.calls, 0)).toBe(2);
+  for (const { check } of due) expect(check.checkedAtMs).toBe(boundary);
   expect(await readdir(dir)).toEqual(["snapshot.json"]);
 });
 

@@ -2,6 +2,7 @@
 // IPC. Every worker loads the file before any is told to refresh, so startup reads cannot help.
 import { once } from "node:events";
 import { createQuotaStore } from "../../dist/core/store.js";
+import { anthropicProvider } from "../../dist/providers/anthropic.js";
 
 const [, , file, id] = process.argv;
 let now = 0;
@@ -10,7 +11,7 @@ let reply;
 const provider = {
   id,
   label: id,
-  minIntervalMs: 300_000,
+  minIntervalMs: id === "anthropic" ? anthropicProvider.minIntervalMs : undefined,
   identity: async () => ({ key: "shared-login", persist: true }),
   async fetch() {
     calls++;
