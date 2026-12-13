@@ -210,21 +210,35 @@ async function markReleased(lock: string, mine: Owner): Promise<void> {
   }
 }
 
-/** Try after 250 ms, 1 s and 4 s. Cleanup takes a claim but never starts a chain of claim cleanups. */
+/**
+ * Keep trying to remove (or mark released) our orphaned lock while a sharing violation holds it,
+ * backing off up to 1 s with `.unref()` so exit is never blocked. Stops as soon as the lock is
+ * gone, replaced, or hits a non-sharing error.
+ */
 function scheduleCleanup(lock: string, mine: Owner, delay = 250): void {
   setTimeout(async () => {
+    let keepTrying = false;
     try {
       const owner = await readOwner(lock);
-      if (owner === mine.text || owner === releasedText(mine)) await removeAbandoned(lock, true);
+      if (owner === mine.text || owner === releasedText(mine)) {
+        await removeAbandoned(lock, true).catch((error) => {
+          if (!sharingViolation(error)) throw error;
+        });
+      }
       const remaining = await readOwner(lock);
-      if (remaining !== mine.text && remaining !== releasedText(mine)) {
+      if (remaining === mine.text) {
+        await markReleased(lock, mine).catch(() => {});
+        keepTrying = true;
+      } else if (remaining === releasedText(mine)) {
+        keepTrying = true;
+      } else {
         if (mine.temporary) await discardTemporary(mine.temporary);
         return;
       }
-    } catch {
-      // A sharing violation can outlast the foreground retries.
+    } catch (error) {
+      keepTrying = sharingViolation(error);
     }
-    if (delay < 4_000) scheduleCleanup(lock, mine, delay * 4);
+    if (keepTrying) scheduleCleanup(lock, mine, Math.min(delay * 2, 1_000));
   }, delay).unref();
 }
 

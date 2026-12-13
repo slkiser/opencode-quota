@@ -24,6 +24,7 @@ vi.mock("node:fs/promises", async (original) => {
     ...fs,
     link: vi.fn(fs.link),
     lstat: vi.fn(fs.lstat),
+    open: vi.fn(fs.open),
     readFile: vi.fn(fs.readFile),
     rename: vi.fn(fs.rename),
     rm: vi.fn(fs.rm),
@@ -249,6 +250,51 @@ it("returns the result on release failure and recovers the lock locally and acro
     await expect(withFileLock(path, async () => "saved", options)).resolves.toBe("saved");
   }
   await vi.waitFor(async () => expect(await readdir(root)).toEqual([]), { timeout: 3_000 });
+});
+
+it("keeps retrying background cleanup past 6 seconds of EBUSY until contention clears", async () => {
+  const lock = file + ".lock";
+  const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  const flushIo = () => new Promise<void>((resolve) => setImmediate(resolve));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    let blocked = true;
+    vi.mocked(rm).mockImplementation(async (path, opts) => {
+      if (blocked && String(path) === lock) throw denied("EBUSY");
+      await fs.rm(path, opts);
+    });
+    vi.mocked(open).mockImplementation(async (path, ...args) => {
+      if (blocked && String(path) === lock) throw denied("EBUSY");
+      return fs.open(path, ...args);
+    });
+    let settled = false;
+    const work = withFileLock(lock, async () => "ok", options).finally(() => {
+      settled = true;
+    });
+    for (let i = 0; i < 40 && !settled; i++) {
+      await flushIo();
+      await vi.advanceTimersByTimeAsync(50);
+    }
+    await expect(work).resolves.toBe("ok");
+    // Unmarked lock remains while EBUSY persists for over 6 seconds.
+    for (let i = 0; i < 15; i++) {
+      await flushIo();
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    expect(JSON.parse(await readFile(lock, "utf8"))).toMatchObject({ pid: process.pid });
+
+    // Once filesystem access recovers, background cleanup clears the orphaned lock for all processes.
+    blocked = false;
+    for (let i = 0; i < 10 && (await readdir(root)).length > 0; i++) {
+      await flushIo();
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    expect(await readdir(root)).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+    vi.mocked(rm).mockImplementation(fs.rm);
+    vi.mocked(open).mockImplementation(fs.open);
+  }
 });
 
 it("recognizes an unmarked local orphan across plugin reloads without taking a live lock", async () => {
