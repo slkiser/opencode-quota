@@ -15,8 +15,9 @@ import {
   type CostBuckets,
   hasModel,
   hasProvider,
+  type ConnectedUsagePrices,
   listProvidersForModelId,
-  lookupCost,
+  lookupBaselineCost,
 } from "./modelsdev-pricing.js";
 import type { ConfiguredUsagePrices, ConfiguredUsageRate } from "./opencode-usage-pricing.js";
 import type { TokenBuckets } from "./token-buckets.js";
@@ -410,7 +411,7 @@ function resolveModelPricing(source: { providerID?: string; modelID?: string }):
   const rates =
     mapping.key.provider === "cursor"
       ? lookupCursorLocalCost(mapping.key.model)
-      : lookupCost(mapping.key.provider, mapping.key.model);
+      : lookupBaselineCost(mapping.key.provider, mapping.key.model);
   if (rates) return { kind: "priced", key: mapping.key, rates: billedRates(source, rates) };
 
   const classification = classifyMissingPricing({
@@ -544,8 +545,8 @@ function configuredRate(
 
 /**
  * What one message of `source` costs. Explicit configured prices win for the exact source
- * ids; a configured model without a usable rate stays unpriced. Otherwise automatic matching
- * (models.dev, Cursor) wins, with `modelMap` only when automatic matching cannot price it.
+ * ids; a configured model without a usable rate stays unpriced. Then Usage checks extra
+ * providers by exact id. Automatic matching (models.dev, Cursor) comes before `modelMap`.
  */
 export function priceMessage(
   source: { providerID?: string; modelID?: string },
@@ -553,6 +554,7 @@ export function priceMessage(
   options: {
     modelMap?: Readonly<Record<string, string>>;
     configuredPrices?: ConfiguredUsagePrices;
+    connectedPrices?: ConnectedUsagePrices;
   } = {},
 ): MessagePrice {
   const promptTokens = tokens.input + tokens.cache_read + tokens.cache_write;
@@ -567,6 +569,17 @@ export function priceMessage(
       const key = { provider: source.providerID, model: source.modelID };
       const rate = configuredRate(rates, promptTokens);
       return rate ? pricedMessage(key, rate, tokens) : { kind: "unpriced", key };
+    }
+    const connected = options.connectedPrices;
+    if (connected && !isCursorSource(source) && Object.hasOwn(connected, source.providerID)) {
+      const prices = connected[source.providerID]!;
+      if (Object.hasOwn(prices, source.modelID)) {
+        return pricedMessage(
+          { provider: source.providerID, model: source.modelID },
+          prices[source.modelID]!,
+          tokens,
+        );
+      }
     }
   }
   const pricing = cachedModelPricing(source);
@@ -585,7 +598,7 @@ export function priceMessage(
   const slash = target.indexOf("/");
   if (slash > 0) {
     const key = { provider: target.slice(0, slash), model: target.slice(slash + 1) };
-    const rates = lookupCost(key.provider, key.model);
+    const rates = lookupBaselineCost(key.provider, key.model);
     if (rates) return pricedMessage(key, billedRates(source, rates), tokens);
   }
   return pricing.kind === "unpriced" ? { kind: "unpriced", key: pricing.key } : { kind: "unknown" };

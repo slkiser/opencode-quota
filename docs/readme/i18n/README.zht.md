@@ -91,6 +91,8 @@ opencode plugin add @slkiser/opencode-quota
 
 用量報告會優先將目前專案的本機 OpenCode 價格（`opencode.json` 或 `opencode.jsonc` 中的 `providers.<provider>.models.<model>.cost`）套用至顯示的全部歷史紀錄，包括快取費率、零價格和依上下文長度分級的價格。Cursor 估算和本機預算仍使用自動比對的價格。
 
+如需納入其他供應商，請在 TUI 的 **Providers → Token prices** 下開啟 **Connected provider prices**。Quota 會在本機比對 models.dev 的公開目錄。
+
 ## 設定
 
 - 在 `/quota_settings`（TUI）或 Desktop 設定中的 Quota 頁面變更設定。兩者都會儲存到 OpenCode 設定資料夾中的 `opencode-quota/settings.jsonc`，並保留你的註解。

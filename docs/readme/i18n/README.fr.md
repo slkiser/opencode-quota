@@ -91,6 +91,8 @@ Par exemple `/quota_usage 30d` ou `/quota_usage between 2026-09-01 2026-09-25`. 
 
 Pour tout l’historique affiché, le rapport d’utilisation donne la priorité aux tarifs locaux d’OpenCode du projet actuel (`providers.<provider>.models.<model>.cost` dans `opencode.json` ou `opencode.jsonc`). Cela inclut les tarifs du cache, les prix nuls et les paliers selon la taille du contexte. Les estimations de Cursor et les budgets locaux conservent les tarifs automatiques.
 
+Pour inclure d’autres fournisseurs, activez **Connected provider prices** dans **Providers → Token prices** dans le terminal. Quota recherche les tarifs localement dans le catalogue public de models.dev.
+
 ## Paramètres
 
 - Modifiez les paramètres dans `/quota_settings` (TUI) ou dans la page Quota des paramètres de Desktop. Les deux enregistrent dans `opencode-quota/settings.jsonc`, dans le dossier de configuration d'OpenCode, et conservent vos commentaires.

@@ -12,7 +12,17 @@ interface PluginBootstrapMocks {
 
 /** core/usage.js as it is, with `sessionUsage` replaced. */
 export function createSessionUsageModuleMock(actual: object, sessionUsage: MockFunction) {
-  return { ...actual, sessionUsage };
+  // Vitest retains the mock across resetModules. Use each server's real report and
+  // price list so a previous server's 30-second report cache cannot answer for it.
+  type Usage = typeof import("../../src/core/usage.js");
+  return {
+    ...actual,
+    sessionUsage,
+    async usageReport(...args: Parameters<Usage["usageReport"]>) {
+      const usage = await vi.importActual<Usage>("../../src/core/usage.js");
+      return usage.usageReport(...args);
+    },
+  };
 }
 
 /** Writes the server settings file (settings.jsonc) in OpenCode's config folder `configDir`. */

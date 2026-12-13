@@ -91,6 +91,8 @@ Por ejemplo, `/quota_usage 30d` o `/quota_usage between 2026-09-01 2026-09-25`. 
 
 El informe de uso da prioridad a los precios locales de OpenCode del proyecto actual (`providers.<provider>.models.<model>.cost` en `opencode.json` u `opencode.jsonc`) para todo el historial mostrado. Incluye tarifas de caché, precios de cero y tramos según el tamaño del contexto. Las estimaciones de Cursor y los presupuestos locales siguen usando precios automáticos.
 
+Para incluir más proveedores, activa **Connected provider prices** en **Providers → Token prices** de la TUI. Quota busca los precios localmente en el catálogo público de models.dev.
+
 ## Ajustes
 
 - Cambia los ajustes en `/quota_settings` (TUI) o en la página Quota de los ajustes de Desktop. Ambos guardan en `opencode-quota/settings.jsonc`, dentro de la carpeta de configuración de OpenCode, y conservan tus comentarios.

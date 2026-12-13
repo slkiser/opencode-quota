@@ -91,6 +91,8 @@ OpenCode を再起動して `/quota` と入力します。上限を表示する�
 
 使用量レポートでは、表示する履歴全体に、現在のプロジェクトのローカル OpenCode 設定（`opencode.json` または `opencode.jsonc` の `providers.<provider>.models.<model>.cost`）の料金を優先して適用します。キャッシュ料金、無料の設定、コンテキスト長に応じた段階料金に対応します。Cursor の見積もりとローカル予算には引き続き自動取得した料金を使います。
 
+他のプロバイダーも含めるには、TUI の **Providers → Token prices** で **Connected provider prices** を有効にします。Quota は models.dev の公開カタログとローカルで照合します。
+
 ## 設定
 
 - 設定は `/quota_settings`（TUI）または Desktop の設定内の Quota ページで変更できます。どちらも OpenCode の設定フォルダー内の `opencode-quota/settings.jsonc` に保存し、コメントはそのまま残します。

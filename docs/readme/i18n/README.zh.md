@@ -91,6 +91,8 @@ opencode plugin add @slkiser/opencode-quota
 
 用量报告会优先将当前项目的本地 OpenCode 价格（`opencode.json` 或 `opencode.jsonc` 中的 `providers.<provider>.models.<model>.cost`）应用于显示的全部历史记录，包括缓存费率、零价格和按上下文长度分级的价格。Cursor 估算和本地预算仍使用自动匹配的价格。
 
+如需包含其他提供商，请在 TUI 的 **Providers → Token prices** 下开启 **Connected provider prices**。Quota 会在本地匹配 models.dev 的公开目录。
+
 ## 设置
 
 - 在 `/quota_settings`（TUI）或 Desktop 设置中的 Quota 页面修改设置。两者都保存到 OpenCode 配置文件夹中的 `opencode-quota/settings.jsonc`，并保留你的注释。

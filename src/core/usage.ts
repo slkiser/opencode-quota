@@ -30,7 +30,11 @@ import { stat } from "node:fs/promises";
 
 import { parseCalendarDate } from "../lib/calendar-date.js";
 import { sanitizeSingleLineDisplayText } from "../lib/display-sanitize.js";
-import { activePriceList } from "../lib/modelsdev-pricing.js";
+import {
+  activePriceList,
+  type ConnectedUsagePrices,
+  connectedUsagePrices,
+} from "../lib/modelsdev-pricing.js";
 import { getOpenCodeDbPath } from "../lib/opencode-db-path.js";
 import {
   type OpenCodeSessionInfo,
@@ -387,7 +391,8 @@ export async function usageReport(
   const { range, sessionID, subagents, from, to } = query;
   // A new price list (another choice or a fresh download) makes a new report.
   const { selection, meta } = activePriceList();
-  const priceList = [selection, meta.generatedAt];
+  const connectedPrices = connectedUsagePrices();
+  const priceList = [selection, meta.generatedAt, !!connectedPrices];
   // The local day decides where the rolling ranges start: after midnight, a new report.
   const today = localDate(nowMs);
   const key = JSON.stringify([
@@ -404,7 +409,7 @@ export async function usageReport(
   const recent = recentReports.get(key);
   if (recent) return recent.report;
 
-  const report = buildUsageReport(query, nowMs, configuredPrices);
+  const report = buildUsageReport(query, nowMs, configuredPrices, connectedPrices);
   recentReports.set(key, { startedMs: nowMs, report });
   report.catch(() => {
     if (recentReports.get(key)?.report === report) recentReports.delete(key);
@@ -426,6 +431,7 @@ async function buildUsageReport(
   query: UsageQuery,
   nowMs: number,
   configuredPrices: ConfiguredUsagePrices,
+  connectedPrices: ConnectedUsagePrices | undefined,
 ): Promise<UsageReport> {
   const window = resolveWindow(query, nowMs);
   const sessionsIndex = await readAllSessionsIndex();
@@ -469,6 +475,7 @@ async function buildUsageReport(
         buckets,
         priceMessage({ providerID: message.providerID, modelID: message.modelID }, buckets, {
           configuredPrices,
+          connectedPrices,
         }),
       );
       const topSession = entryFor(topSessionIDs, message.sessionID, () =>

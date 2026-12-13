@@ -330,6 +330,9 @@ export const en = {
   "setting.providers.pricing.autoRefreshDays": "Download new prices",
   "setting.providers.pricing.autoRefreshDays.description":
     "Days between downloads of new prices from models.dev.",
+  "setting.providers.pricing.refreshConnectedProviders": "Connected provider prices",
+  "setting.providers.pricing.refreshConnectedProviders.description":
+    "Use models.dev prices for additional connected providers in Usage. Matching happens locally. Choose newest or downloaded prices to use this setting.",
   "setting.system.oldCommands": "Old command names",
   "setting.system.oldCommands.description":
     "List the 4.x and 5.x /tokens_* commands. The / list changes after a restart.",

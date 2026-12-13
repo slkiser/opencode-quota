@@ -926,6 +926,89 @@ describe("server quota RPC", () => {
     });
   });
 
+  it("downloads prices for available OpenCode providers when enabled", async () => {
+    useSettings({ providers: { pricing: { refreshConnectedProviders: true } } });
+    const models = { "mistral-large": { cost: { input: 2, output: 6 } } };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ mistral: { models } }))),
+    );
+    onTestFinished(() => rm(`${TEST_RUNTIME_ROOT}/cache`, { recursive: true, force: true }));
+    const { ctx, call } = await setupServer({ openCodeProviders: ["mistral"] });
+    const list = vi.fn(async () => ({
+      data: [{ providerID: "mistral", id: "mistral-large" }],
+    }));
+    Object.assign(ctx, { model: { list } });
+
+    await expect(call("downloadPrices", {})).resolves.toMatchObject({ ok: true });
+
+    const { lookupCost } = await import("../src/lib/modelsdev-pricing.js");
+    expect(list).toHaveBeenCalledOnce();
+    expect(lookupCost("mistral", "mistral-large")).toEqual({ input: 2, output: 6 });
+  });
+
+  it("prefers configured prices over discovered prices and keeps private details local", async () => {
+    useSettings({ providers: { pricing: { refreshConnectedProviders: true } } });
+    const configured = join(folders.configDir, "opencode.json");
+    const setPrice = (cost: unknown) =>
+      writeFile(
+        configured,
+        JSON.stringify({
+          providers: {
+            mistral: {
+              models: { "mistral-large": { cost } },
+              options: { apiKey: "private-key", baseURL: "https://private.invalid" },
+            },
+          },
+        }),
+      );
+    const databasePath = join(folders.root, "history.db");
+    vi.stubEnv("OPENCODE_DB", databasePath);
+    const created = Date.now() - 60_000;
+    writeSessionDatabase(databasePath, {
+      sessions: [{ id: "ses_demo", created }],
+      messages: [
+        {
+          id: "msg_demo",
+          sessionID: "ses_demo",
+          created,
+          completed: created + 1000,
+          providerID: "mistral",
+          modelID: "mistral-large",
+          tokens: { input: 1_000_000 },
+        },
+      ],
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json({
+        mistral: { models: { "mistral-large": { cost: { input: 2, output: 6 } } } },
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const { ctx, call } = await setupServer({ openCodeProviders: ["mistral", "private-provider"] });
+    Object.assign(ctx, {
+      model: {
+        list: async () => ({ data: [{ providerID: "private-provider", id: "private-model" }] }),
+      },
+    });
+    const usage = async () =>
+      ((await call("usage", { range: "all" })) as { report: UsageReport }).report.totals;
+    await setPrice({ input: 3, output: 0 });
+    expect(await usage()).toMatchObject({ costUsd: 3, unpricedTokens: 0 });
+    await setPrice({ input: 0, output: 0 });
+    expect(await usage()).toMatchObject({ costUsd: 0, unpricedTokens: 0 });
+    await setPrice([]);
+    expect(await usage()).toMatchObject({ costUsd: 0, unpricedTokens: 1_000_000 });
+    await setPrice(undefined);
+    expect(await usage()).toMatchObject({ costUsd: 2, unpricedTokens: 0 });
+    expect(fetch).toHaveBeenCalledOnce();
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("https://models.dev/api.json");
+    expect(init?.body).toBeUndefined();
+    expect(init?.redirect).toBe("error");
+    expect([...new Headers(init?.headers)]).toEqual([]);
+  });
+
   it("posts the /quota quick look of Web and Desktop into the chat", async () => {
     const databaseDir = await mkdtemp(join(tmpdir(), "opencode-quota-quick-look-"));
     onTestFinished(() => rm(databaseDir, { recursive: true, force: true }));

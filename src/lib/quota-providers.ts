@@ -6,7 +6,7 @@ import { classifyWindow } from "../core/windows.js";
 import type { ProviderRow } from "../providers/contract.js";
 import { daysInMonth } from "./calendar-date.js";
 import { isRecord } from "./json-guards.js";
-import { lookupCost } from "./modelsdev-pricing.js";
+import { lookupBaselineCost } from "./modelsdev-pricing.js";
 import { priceMessage } from "./pricing-key.js";
 import { getCanonicalQuotaProviderId } from "./provider-metadata.js";
 import { emptyTokenBuckets } from "./token-buckets.js";
@@ -1361,7 +1361,7 @@ function validatePricingModelMap(
     const slash = target.indexOf("/");
     const targetProvider = slash > 0 ? target.slice(0, slash) : "";
     const targetModel = slash > 0 ? target.slice(slash + 1) : "";
-    if (!targetProvider || !targetModel || !lookupCost(targetProvider, targetModel)) {
+    if (!targetProvider || !targetModel || !lookupBaselineCost(targetProvider, targetModel)) {
       issues.push({
         key,
         message: `${entry}: target must be an exact priced models.dev provider/model id`,
