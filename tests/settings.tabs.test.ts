@@ -118,7 +118,7 @@ const EXPECTED = {
     cursor: { plan: "none", includedApiUsd: null, billingCycleStartDay: null },
     opencode: { monthlyLimitUsd: null },
     checking: { minIntervalMs: 300000, requestTimeoutMs: 5000, waitForQuotaReset: true },
-    pricing: { source: "auto", autoRefreshDays: 7 },
+    pricing: { source: "auto", autoRefreshDays: 7, refreshConnectedProviders: false },
   },
   system: {
     exportFile: false,
@@ -135,6 +135,11 @@ describe("one file section per Settings tab", () => {
     expect(Object.keys(defaultSettings())).toEqual(Object.keys(EXPECTED));
     // The words the view uses until the server sends its own.
     expect(DEFAULT_WORDS).toEqual(EXPECTED.words);
+  });
+  it("accepts only booleans for connected provider prices", () => {
+    const key = "providers.pricing.refreshConnectedProviders";
+    expect(checkSetting(key, true)).toEqual({ value: true, issues: [] });
+    expect(checkSetting(key, "true").issues).toHaveLength(1);
   });
   it.each([
     "checking.minIntervalMs",

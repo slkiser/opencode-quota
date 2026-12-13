@@ -124,6 +124,7 @@ Every place follows these, so in the TUI they are on **Layout → All places**. 
 | `providers.checking.waitForQuotaReset` | `true` | On a model limit error, wait until 1 minute after the earliest used-up window resets, at most 5 hours. `false` keeps normal retry timing. |
 | `providers.pricing.source` | `"auto"` | `auto`, `bundled`, `runtime`. |
 | `providers.pricing.autoRefreshDays` | `7` | Whole number of days, at least 1. |
+| `providers.pricing.refreshConnectedProviders` | `false` | Include connected providers in Usage pricing. Quota downloads the public models.dev catalog and matches names locally. Explicit OpenCode prices win. Missing prices wait until the next refresh or manual download. The built-in list stays unchanged. |
 
 ### System
 

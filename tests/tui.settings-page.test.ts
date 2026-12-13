@@ -75,12 +75,15 @@ describe("a Settings page without the window", () => {
       ["A model hits its limit", "wait for the reset"],
       ["Prices from", "newest list"],
       ["Download new prices", "every 7 days"],
+      ["Connected provider prices", "off"],
     ]);
   });
 
   it("steps, ticks, switches and asks for typing through ids", async () => {
     const { server, page } = await pageOn("providers");
 
+    page().activate("providers.pricing.refreshConnectedProviders");
+    expect(server.value("providers.pricing.refreshConnectedProviders")).toBe(true);
     page().step("providers.checking.requestTimeoutMs", 1);
     expect(server.value("providers.checking.requestTimeoutMs")).toBe(5_000);
     expect(page().activate("provider.copilot")).toBeUndefined();

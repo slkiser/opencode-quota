@@ -399,7 +399,7 @@ Use companion plugin [`cursor-opencode-provider`](https://github.com/oakimov/cur
 
 Restart OpenCode, run `/connect`, choose **Cursor**, then sign in with **Cursor account (browser login)** or paste an **API key** from [cursor.com/settings](https://cursor.com/settings). A `CURSOR_API_KEY` environment variable also works. OpenCode 1 plugins such as `@playwo/opencode-cursor-oauth` and `@rama_nigg/open-cursor` do not run on OpenCode 2; replace them with this entry.
 
-Cursor estimates the current billing cycle from local OpenCode history using the same prices as the Usage tab. It uses Cursor's own rates for Auto, Composer, Grok 4.5–4.7, Claude Fable 5.2, DeepSeek V4.1 Flash, GPT-5.6 Sol and supported Fast models. Other supported models use models.dev prices. Cache writes cost nothing unless Cursor publishes a rate.
+Cursor estimates the current billing cycle from local OpenCode history using automatic pricing. Model prices configured in OpenCode apply only to Usage reports. It uses Cursor's own rates for Auto, Composer, Grok 4.5–4.7, Claude Fable 5.2, DeepSeek V4.1 Flash, GPT-5.6 Sol and supported Fast models. Other supported models use models.dev prices. Cache writes cost nothing unless Cursor publishes a rate.
 
 Requests above a model's base pricing limit have no price. The limit counts input and cached tokens and varies by model (100k for Claude Haiku 5.5, 200k for Claude Sonnet 4 and Gemini 3.1 Pro, 256k for Grok 4.7, 272k for tiered GPT models). Gemini 3.6 Flash, GLM 5.3 Flash, Muse, `claude-sonnet-4-1m`, `grok-4.7-1m` and `grok-4.7-500k` also have no price.
 
