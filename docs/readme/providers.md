@@ -24,6 +24,7 @@ Most providers work automatically. `Automatic` means OpenCode Quota reuses the l
 | Cursor             | [Needs setup](#cursor)                 | Local estimate     | Budget and spend   |
 | GitHub Copilot     | Automatic                              | Remote API         | Budget and usage   |
 | Google AGY         | [Needs setup](#google-agy-quick-setup) | Remote API         | Quota              |
+| Google AGY (ACP)   | [Needs setup](#google-agy-acp)         | Local CLI          | Quota              |
 | Ollama Cloud       | Automatic                              | Remote API         | Quota and balance  |
 | OpenAI             | Automatic                              | Remote API         | Quota and credits  |
 | OpenCode Go        | Automatic                              | Remote API         | Quota              |
@@ -45,6 +46,7 @@ Most providers work automatically. `Automatic` means OpenCode Quota reuses the l
 | Gemini CLI              | [Needs setup](#gemini-cli)             | Remote API         | Quota              |
 | GitHub Copilot          | [Needs setup](#github-copilot)         | Remote API         | Budget and usage   |
 | Google AGY              | [Needs setup](#google-agy-quick-setup) | Remote API         | Quota              |
+| Google AGY (ACP)        | [Needs setup](#google-agy-acp)         | Local CLI          | Quota              |
 | OpenAI                  | Automatic                              | Remote API         | Quota and credits  |
 | OpenCode Zen            | Automatic                              | Remote API         | Budget and balance |
 | OpenRouter              | Automatic                              | Remote API         | Budget and spend   |
@@ -105,7 +107,7 @@ To write one yourself, add it to `providers.custom` in `settings.jsonc` ([where]
 - **Identity:** `id` is the stable identity; add `providerId` only when it differs. A definition is on unless it has `"enabled": false`. Definitions keep file order, and `custom` in `providers.off` skips them all.
 - **Credentials:** the variable named by `apiKeyEnv`, then `provider.<providerId>.options.apiKey` in the [OpenCode config files](troubleshooting.md#opencode-config-files) (no `{env:…}` unless it names `apiKeyEnv`), then an API-key login saved in OpenCode 2 (`opencode.db`) for that provider id.
 - **Models:** `modelIds` only limits `words.onlyCurrentModel` and which requests a local estimate counts. Use exact, case-sensitive model ids without the provider prefix, or leave it out to cover every model of that provider.
-- **Check interval:** optional `minIntervalMs` is a positive whole number of milliseconds between automatic checks of this definition in each running OpenCode (for example `600000` for ten minutes); skipped checks keep the last rows and error. Manual refresh and `/quota_status` check immediately.
+- **Check interval:** optional `minIntervalMs` is a positive whole number of milliseconds between automatic checks of this definition (for example `600000` for ten minutes). OpenCode processes sharing a snapshot count from the last check of the same saved login. Skipped checks keep the last rows and error. Manual refresh and `/quota_status` check immediately.
 - **Local estimate:** 1–16 windows; `utc-day` resets at UTC midnight, `rolling` uses `durationMinutes` (up to 366 days). Every window needs `requestLimit`; `usdBudget` is optional. Each check counts the completed requests in OpenCode's own messages; nothing else is stored.
 - **Local estimate prices:** the automatic match comes first (models.dev, and Cursor's own prices for Auto, Composer and Grok); `pricingModelMap` is used only where it finds none and cannot override a successful automatic match. If any request cannot be priced, the request counts stay and the budget percentage is reported unavailable.
 - **Not accepted:** scripts, methods, custom headers, templates, executable mappings, regular expressions, JSONPath, and automatic endpoint discovery.
@@ -377,6 +379,10 @@ claude auth status
 
 OpenCode Quota runs `claude` from OpenCode's `PATH`, or else the first working one of `~/.claude/local/claude`, `~/.local/bin/claude`, `/opt/homebrew/bin/claude`, and `/usr/local/bin/claude` (not on Windows). If Claude lives elsewhere, or on Windows when `claude` is not on OpenCode's `PATH`, set `providers.anthropic.binaryPath`. `/quota_status` shows the one it ran as `binary_path`.
 
+To reduce rate limits, automatic checks wait at least **5 minutes** between requests, including after a model turn or a limit error. A longer `providers.checking.minIntervalMs`, a longer wait requested by Anthropic or repeated failures can extend the wait. OpenCode processes sharing a snapshot reuse the same saved login's rows and retry time. When the login can't be saved (including on Windows), only the timing survives a restart.
+
+Manual refresh and `/quota_status` check immediately. The one-minute reply cache and Anthropic's rate limits still apply.
+
 A plan without a weekly limit, such as Enterprise, shows the 5h row and no Weekly row.
 
 <a id="cursor"></a>
@@ -393,7 +399,7 @@ Use companion plugin [`cursor-opencode-provider`](https://github.com/oakimov/cur
 
 Restart OpenCode, run `/connect`, choose **Cursor**, then sign in with **Cursor account (browser login)** or paste an **API key** from [cursor.com/settings](https://cursor.com/settings). A `CURSOR_API_KEY` environment variable also works. OpenCode 1 plugins such as `@playwo/opencode-cursor-oauth` and `@rama_nigg/open-cursor` do not run on OpenCode 2; replace them with this entry.
 
-Cursor estimates the current billing cycle from local OpenCode history using the same prices as the Usage tab. It uses Cursor's own rates for Auto, Composer, Grok 4.5–4.7, Claude Fable 5.2, DeepSeek V4.1 Flash, GPT-5.6 Sol and supported Fast models. Other supported models use models.dev prices. Cache writes cost nothing unless Cursor publishes a rate.
+Cursor estimates the current billing cycle from local OpenCode history using automatic pricing. Model prices configured in OpenCode apply only to Usage reports. It uses Cursor's own rates for Auto, Composer, Grok 4.5–4.7, Claude Fable 5.2, DeepSeek V4.1 Flash, GPT-5.6 Sol and supported Fast models. Other supported models use models.dev prices. Cache writes cost nothing unless Cursor publishes a rate.
 
 Requests above a model's base pricing limit have no price. The limit counts input and cached tokens and varies by model (100k for Claude Haiku 5.5, 200k for Claude Sonnet 4 and Gemini 3.1 Pro, 256k for Grok 4.7, 272k for tiered GPT models). Gemini 3.6 Flash, GLM 5.3 Flash, Muse, `claude-sonnet-4-1m`, `grok-4.7-1m` and `grok-4.7-500k` also have no price.
 
@@ -448,7 +454,9 @@ OpenCode Quota's Google integrations use independent community companion plugins
 
 ### Google AGY
 
-Use companion plugin [`@anthonyhaussman/opencode-agy-auth`](https://github.com/anthonyhaussman/opencode-agy-auth). OpenCode 2 needs its OpenCode 2 build, currently the alpha: `@anthonyhaussman/opencode-agy-auth@alpha`. Add it **before** `@slkiser/opencode-quota` in `opencode.json`, then sign in once and choose **Antigravity CLI (OAuth)**:
+For the current Antigravity CLI companion, use [Google AGY (ACP)](#google-agy-acp). Models under `agy` use the same Google AGY rows and settings as `google-agy`.
+
+For legacy OpenCode sign-ins, use a build of [`@anthonyhaussman/opencode-agy-auth`](https://github.com/anthonyhaussman/opencode-agy-auth) that provides `google-agy` and its OAuth client, such as `1.5.8-alpha.0`. Add the companion **before** `@slkiser/opencode-quota` in `opencode.json`, then choose **Antigravity CLI (OAuth)** when signing in.
 
 ```bash
 opencode auth login google-agy
@@ -457,6 +465,16 @@ opencode auth login google-agy
 - It shows the companion's grouped weekly and five-hour windows for each account. AGY logins copied from OpenCode 1 keep working.
 - Sign-ins made with [`opencode-antigravity-auth`](https://github.com/NoeFabris/opencode-antigravity-auth) (stored under `google`) show here too, and Gemini CLI skips them. A sign-in copied from OpenCode 1 counts once its account has been in that plugin's `antigravity-accounts.json` while OpenCode runs. The companion above is still needed for its OAuth client.
 - If the login has no project id, set `OPENCODE_AGY_PROJECT_ID`, or `providers.google-agy.settings.projectId` in [OpenCode config](troubleshooting.md#opencode-config-files) (the OpenCode 1 form `provider.google-agy.options.projectId` also works).
+
+<a id="google-agy-acp"></a>
+
+### Google AGY (ACP)
+
+Sign in with Google in the Antigravity CLI (`agy`). With [`@anthonyhaussman/opencode-agy-auth`](https://github.com/anthonyhaussman/opencode-agy-auth) on OpenCode 2.4 or later, run `opencode auth login google-agy-acp` and choose **Google login**. OpenCode Quota checks the CLI account automatically when OpenCode lists `google-agy-acp`.
+
+- **CLI only** — Set `OPENCODE_QUOTA_AGY_CLI=1` in the [OpenCode service environment](troubleshooting.md#service-environment) to show these rows without the companion when legacy Google AGY sign-in is unavailable. The fallback is off by default.
+- Put `agy` on the service `PATH` (on Windows, `%LOCALAPPDATA%\agy\bin\agy.exe` and `%USERPROFILE%\.local\bin\agy.exe` are also checked) or set `OPENCODE_AGY_PATH` to its absolute executable path outside the project (`.exe` on Windows). Restart OpenCode after changing the environment.
+- OpenCode Quota runs `agy usage --json` ([available since 1.5.22](https://antigravity.google/docs/cli/commands/usage/)) and falls back to `agy -p /usage --output-format json` on older CLI versions. Weekly and five-hour limits belong to the CLI login, which can differ from an OpenCode API key or Vertex AI account. Quota keeps these rows in memory only.
 
 <a id="gemini-cli"></a>
 

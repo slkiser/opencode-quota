@@ -1,6 +1,6 @@
 {
   "name": "@anthonyhaussman/opencode-agy-auth",
-  "version": "1.5.8-alpha.0",
+  "version": "1.5.29-alpha.1",
   "author": "antigravity",
   "repository": {
     "type": "git",
@@ -19,6 +19,7 @@
   },
   "files": [
     "dist",
+    "agy-plugin/",
     "README.md"
   ],
   "keywords": [
@@ -28,7 +29,6 @@
     "antigravity",
     "agy",
     "google-gemini",
-    "oauth",
     "ai-coding",
     "gemini-flash"
   ],
@@ -40,21 +40,19 @@
     "test:watch": "vitest",
     "build": "tsup && tsc -p tsconfig.build.json",
     "typecheck": "tsc",
-    "models:refresh": "node scripts/fetch-models.mjs",
     "smoke:node-import": "node -e \"import('./dist/index.js').then(() => console.log('ok')).catch((error) => { console.error(error); process.exit(1); })\"",
     "prepack": "npm run build"
   },
   "devDependencies": {
-    "@opencode-ai/sdk": "^1.19.5",
-    "@types/node": "^26.6.6",
-    "@vitest/coverage-v8": "^5.1.0",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "tsup": "^9.0.0",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@ai-sdk/google": "^4.0.120",
-    "@openauthjs/openauth": "^0.4.3",
-    "@opencode-ai/plugin": "^1.19.5"
+    "@ai-sdk/provider": "4.0.40",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ajv": "^8.20.0"
   }
 }

@@ -89,6 +89,10 @@ Add the plugin to `opencode.jsonc` or `opencode.json`, and keep your other plugi
 
 For example `/quota_usage 30d` or `/quota_usage between 2026-09-01 2026-09-25`. In a terminal, with OpenCode open or closed, `npx @slkiser/opencode-quota@latest show` shows your quota and `npx @slkiser/opencode-quota@latest status` checks your setup ([how they differ](docs/readme/troubleshooting.md#terminal-commands)). Add `--help` to see all options.
 
+Usage applies the current project's local OpenCode prices (`providers.<provider>.models.<model>.cost` in `opencode.json` or `opencode.jsonc`) to all displayed history before automatic matching. This includes cache rates, zero prices and context tiers. Cursor estimates and local budgets keep their automatic prices.
+
+For additional providers, turn on **Connected provider prices** under **Providers → Token prices** in the TUI. Quota matches the public models.dev catalog locally.
+
 ## Settings
 
 - Change settings in `/quota_settings` (TUI) or the Quota page in Desktop's settings. Both save to `opencode-quota/settings.jsonc` in OpenCode's config folder and keep your comments.
@@ -113,6 +117,7 @@ Log in with `/connect` and the provider shows up. Switch providers on or off in 
 | [Gemini CLI](docs/readme/providers.md#gemini-cli)\* | Business |
 | GitHub Copilot | Personal · [Business](docs/readme/providers.md#github-copilot)\* |
 | [Google AGY](docs/readme/providers.md#google-agy-quick-setup)\* | Personal · Business |
+| [Google AGY (ACP)](docs/readme/providers.md#google-agy-acp)\* | Personal · Business |
 | Ollama Cloud | Personal |
 | OpenAI | Personal · Business |
 | OpenCode Go | Personal |

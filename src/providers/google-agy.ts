@@ -1,6 +1,9 @@
 import type { QuotaProvider } from "../lib/entries.js";
-import { AGY_AUTH_KEYS, AGY_FLAVOR, compareAgyBuckets } from "../lib/google-agy.js";
-import { parseProviderModelRef } from "../lib/provider-model-matching.js";
+import { AGY_FLAVOR, compareAgyBuckets } from "../lib/google-agy.js";
+import {
+  modelProviderMatchesRuntimeId,
+  parseProviderModelRef,
+} from "../lib/provider-model-matching.js";
 import type {
   GoogleAgyAuthSourceKey,
   GoogleAgyQuotaBucket,
@@ -15,7 +18,7 @@ import {
   remainingCount,
 } from "./google-oauth-provider.js";
 
-function formatFamilyLabel(family: string): string {
+export function agyFamilyLabel(family: string): string {
   if (family === "Gemini Models") return "Gemini";
   if (family === "Claude and GPT models") return "Claude/GPT";
   return family;
@@ -26,7 +29,7 @@ function formatFamilyLabel(family: string): string {
  * remaining count when AGY gives one (AGY does not name its unit).
  */
 function agyRow(bucket: GoogleAgyQuotaBucket): ProviderRow | undefined {
-  const family = formatFamilyLabel(bucket.family);
+  const family = agyFamilyLabel(bucket.family);
   const familyKey = keySlug(family);
   if (!familyKey) return undefined;
   const slot = bucket.window === "weekly" ? WEEKLY : FIVE_HOUR;
@@ -57,7 +60,7 @@ const AGY_PROVIDER: GoogleProviderFlavor<
 function isAgyModel(model: string): boolean {
   const { providerId, modelId } = parseProviderModelRef(model);
   if (providerId === "google") return modelId.startsWith("antigravity-");
-  return (AGY_AUTH_KEYS as readonly string[]).includes(providerId);
+  return modelProviderMatchesRuntimeId(model, "google-agy");
 }
 
 export const googleAgyProvider: QuotaProvider = {

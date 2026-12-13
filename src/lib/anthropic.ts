@@ -17,7 +17,7 @@ import { join } from "path";
 
 import type { ErrorFacts } from "../core/errors.js";
 import { sanitizeDisplaySnippet, sanitizeDisplayText } from "./display-sanitize.js";
-import { failureFacts, parseRetryAfterMs, requestJson } from "./http.js";
+import { failureFacts, requestJson } from "./http.js";
 import { asRecord, finiteNumber, nonEmptyString } from "./json-guards.js";
 import { type CredentialRow, readCredentialRows, readOAuthLogin } from "./opencode-auth.js";
 import {
@@ -184,7 +184,7 @@ type ParsedAuthProbe = {
 const diagnosticsCache = new Map<string, ProbeCacheEntry<AnthropicDiagnostics>>();
 const localDiagnosticsCache = new Map<string, ProbeCacheEntry<AnthropicLocalDiagnostics>>();
 interface AnthropicOAuthProbeState {
-  cooldowns: Map<string, { failureCount: number; blockedUntilMs: number }>;
+  cooldowns: Map<string, { failureCount: number; blockedUntilMs: number; retryAtMs?: number }>;
   inFlight: Map<string, Promise<AnthropicFallbackQuota>>;
   recent: Map<string, { quota: AnthropicQuotaResult; checkedAtMs: number }>;
 }
@@ -636,23 +636,25 @@ async function readClaudeOAuthAccessToken(): Promise<AnthropicCredentialsAccess>
   };
 }
 
-/** Records a 429 for this token and returns how long the usage probe stays paused. */
-function startAnthropicOAuthCooldown(tokenFingerprint: string, retryAfter: string | null): number {
+/** The local probe pauses at most 15 minutes. The store honors a longer Retry-After. */
+function startAnthropicOAuthCooldown(
+  tokenFingerprint: string,
+  serverRetryAtMs: number | undefined,
+) {
   const nowMs = Date.now();
   const failureCount = anthropicOAuthCooldowns.get(tokenFingerprint)?.failureCount ?? 0;
-  // Exponential backoff from 30s, raised to Retry-After, capped at 15 minutes.
-  const durationMs = Math.min(
+  const backoffMs = Math.min(
     ANTHROPIC_OAUTH_COOLDOWN_MAX_MS,
-    Math.max(
-      ANTHROPIC_OAUTH_BACKOFF_BASE_MS * 2 ** failureCount,
-      parseRetryAfterMs(retryAfter, nowMs) ?? 0,
-    ),
+    ANTHROPIC_OAUTH_BACKOFF_BASE_MS * 2 ** failureCount,
   );
+  const retryAtMs = Math.max(nowMs + backoffMs, serverRetryAtMs ?? 0);
+  const durationMs = Math.min(ANTHROPIC_OAUTH_COOLDOWN_MAX_MS, retryAtMs - nowMs);
   anthropicOAuthCooldowns.set(tokenFingerprint, {
     failureCount: failureCount + 1,
     blockedUntilMs: nowMs + durationMs,
+    retryAtMs,
   });
-  return durationMs;
+  return { durationMs, retryAtMs };
 }
 
 function getAnthropicOAuthCooldownMessage(remainingMs: number): string {
@@ -699,14 +701,11 @@ async function performAnthropicOAuthUsageRequest(
   });
   const status = reply.ok ? reply.status : reply.failure.status;
   // Any reply but a 429 ends the backoff; a 429 starts or extends it, even when its body stalls.
-  const cooldownMs =
+  const cooldown =
     status === 429 && !reply.ok
-      ? startAnthropicOAuthCooldown(
-          tokenFingerprint,
-          reply.failure.headers?.get("Retry-After") ?? null,
-        )
+      ? startAnthropicOAuthCooldown(tokenFingerprint, reply.failure.retryAtMs)
       : undefined;
-  if (status !== undefined && cooldownMs === undefined) {
+  if (status !== undefined && cooldown === undefined) {
     anthropicOAuthCooldowns.delete(tokenFingerprint);
   }
 
@@ -720,11 +719,10 @@ async function performAnthropicOAuthUsageRequest(
     return { state: "success", quota, fetchedAtMs };
   }
   const { failure } = reply;
-  // A 429 waits out the cooldown, which is at least its Retry-After.
   const facts =
-    cooldownMs === undefined
+    cooldown === undefined
       ? failureFacts(failure)
-      : { ...failureFacts(failure), retryAtMs: Date.now() + cooldownMs };
+      : { ...failureFacts(failure), retryAtMs: cooldown.retryAtMs };
   if (failure.kind === "invalid_json") {
     return { state: "unavailable", detail: "Failed to parse Anthropic quota response", facts };
   }
@@ -739,9 +737,9 @@ async function performAnthropicOAuthUsageRequest(
   return {
     state: "unavailable",
     detail:
-      cooldownMs === undefined
+      cooldown === undefined
         ? errorDetail
-        : `${errorDetail} ${getAnthropicOAuthCooldownMessage(cooldownMs)}`,
+        : `${errorDetail} ${getAnthropicOAuthCooldownMessage(cooldown.durationMs)}`,
     facts,
     ...(failure.status === 401 || failure.status === 403 ? { rejected: true as const } : {}),
   };
@@ -760,7 +758,11 @@ async function queryAnthropicQuotaFromOAuthAccessToken(
     return {
       state: "unavailable",
       detail: getAnthropicOAuthCooldownMessage(cooldown.blockedUntilMs - nowMs),
-      facts: { code: "rate_limited", status: 429, retryAtMs: cooldown.blockedUntilMs },
+      facts: {
+        code: "rate_limited",
+        status: 429,
+        retryAtMs: cooldown.retryAtMs ?? cooldown.blockedUntilMs,
+      },
     };
   }
 

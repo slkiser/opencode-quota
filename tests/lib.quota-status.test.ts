@@ -827,6 +827,16 @@ describe("renderQuotaStatusReport", () => {
       absent: ["checked_at"],
     },
     {
+      name: "AGY CLI errors never include command output or executable paths",
+      provider: snapshot("google-agy-acp", {
+        checkedAtMs: NOW,
+        error: { code: "local_tool", tool: "agy CLI", detail: "/private-dir/agy password=CANARY" },
+        debug: [{ key: "binary_path", value: "/private-dir/agy" }],
+      }),
+      lines: ["- state: error: agy CLI failed (local_tool)"],
+      absent: ["CANARY", "private-dir", "binary_path"],
+    },
+    {
       name: "a long row list, cut; a part the provider named, numbered",
       provider: snapshot("google-agy", {
         checkedAtMs: NOW,

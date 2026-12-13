@@ -58,12 +58,12 @@ const fsWithSteps = vi.hoisted(() => (actual: typeof import("node:fs/promises"))
       }
       return text;
     },
-    writeFile: async (...args: Parameters<typeof actual.writeFile>) => {
+    link: async (temporary: string, path: string) => {
       try {
-        return await actual.writeFile(...args);
+        return await actual.link(temporary, path);
       } catch (error) {
         const taken = (error as { code?: unknown }).code === "EEXIST";
-        if (taken && nameOf(args[0]) === steps.lockName) {
+        if (taken && nameOf(path) === steps.lockName) {
           const then = steps.onLockTaken;
           steps.onLockTaken = undefined;
           then?.();

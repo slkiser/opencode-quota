@@ -87,6 +87,27 @@ describe("upstream-plugin-sanitization", () => {
     );
   });
 
+  it("accepts the ACP-only AGY bundle and checks the entire package for credentials", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "opencode-quota-sanitize-"));
+    tempRoots.push(root);
+    await mkdir(path.join(root, "dist/src/acp"), { recursive: true });
+    await writeFile(
+      path.join(root, "dist/src/acp/constants.d.ts"),
+      'export declare const AGY_ACP_PROVIDER_ID = "google-agy-acp";',
+    );
+    await writeFile(
+      path.join(root, "dist/index.js"),
+      'var AGY_ACP_PROVIDER_ID = "google-agy-acp";',
+    );
+    const sanitize = () => sanitizeUpstreamPluginSnapshot("opencode-agy-auth", root);
+    await sanitize();
+    await sanitize();
+    for (const leaked of ["GOCSPX-test", "AGY_CLIENT_SECRET", "AGY_CLIENT_ID"]) {
+      await writeFile(path.join(root, "unexpected.js"), leaked);
+      await expect(sanitize()).rejects.toThrow("Found unsanitized AGY OAuth credential");
+    }
+  });
+
   it("redacts every published AGY OAuth credential copy", async () => {
     const tempRoot = await mkdtemp(path.join(os.tmpdir(), "opencode-quota-sanitize-"));
     tempRoots.push(tempRoot);

@@ -1,8 +1,6 @@
-import { AgyCLIOAuthPlugin, GoogleOAuthPlugin } from "./src/plugin";
-import { setupOpenCodeV2, v2PluginDefinition } from "./src/plugin/v2";
-import type { DualOpenCodePlugin } from "./src/plugin/types";
-export { AgyCLIOAuthPlugin, GoogleOAuthPlugin };
-export { setupOpenCodeV2, v2PluginDefinition };
-export * from "./src/plugin/types";
-declare const dualPlugin: DualOpenCodePlugin;
-export default dualPlugin;
+import { agyPluginDefinition, setupAgyPlugin } from "./src/acp/plugin";
+import type { OpenCodeV2PluginDefinition } from "./src/acp/types";
+export { agyPluginDefinition, setupAgyPlugin };
+export type * from "./src/acp/types";
+declare const plugin: OpenCodeV2PluginDefinition;
+export default plugin;

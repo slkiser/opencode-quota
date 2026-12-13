@@ -14,7 +14,11 @@ const SHIPPED_MINI = SHIPPED.providers.openai["gpt-4o-mini"];
 /** A model the fake models.dev reply leaves out, as models.dev does with retired ones. */
 const SHIPPED_GPT_4O = SHIPPED.providers.openai["gpt-4o"];
 
-type Settings = { source: "auto" | "bundled" | "runtime"; autoRefreshDays: number };
+type Settings = {
+  source: "auto" | "bundled" | "runtime";
+  autoRefreshDays: number;
+  refreshConnectedProviders?: boolean;
+};
 const STALE: Settings = { source: "auto", autoRefreshDays: 3 };
 
 /** A downloaded list made at `generatedAt`: openai/gpt-4o-mini at `input`, plus `models`. */
@@ -150,6 +154,189 @@ describe("the price list lookups use", () => {
 });
 
 describe("refreshPricesIfDue", () => {
+  it("adds connected providers to a fresh cache without conditional headers and keeps baseline prices", async () => {
+    const { pricing, fetch, writeRefreshState, readDownloaded } = await start({
+      source: "auto",
+      autoRefreshDays: 7,
+      refreshConnectedProviders: true,
+    });
+    pricing.usePricingProviders(async () => ({ providerIds: ["mistral"], missingModels: true }));
+    await writeRefreshState({ version: 1, updatedAt: NOW, etag: "old" });
+    fetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          mistral: { models: { "mistral-large": { cost: { input: 2, output: 6 } } } },
+          unrelated: { models: { other: { cost: { input: 1 } } } },
+        }),
+      ),
+    );
+
+    await pricing.refreshPricesIfDue();
+
+    expect(pricing.lookupCost("mistral", "mistral-large")).toEqual({ input: 2, output: 6 });
+    expect(pricing.lookupCost("openai", "gpt-4o")).toEqual(SHIPPED_GPT_4O);
+    expect(pricing.hasProvider("unrelated")).toBe(false);
+    expect(pricing.lookupCost("unrelated", "other")).toBeNull();
+    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).has("if-none-match")).toBe(false);
+    expect((await readDownloaded())._meta.providers).toContain("mistral");
+
+    await pricing.refreshPricesIfDue();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { label: "a missing model", providerIds: ["openai"], missingModels: true },
+    {
+      label: "a private provider",
+      providerIds: ["openai", "private-provider"],
+      missingModels: false,
+    },
+  ])(
+    "caches $label past the retry interval, including across restarts",
+    async ({ providerIds, missingModels }) => {
+      const settings: Settings = {
+        source: "auto",
+        autoRefreshDays: 7,
+        refreshConnectedProviders: true,
+      };
+      const connected = vi.fn(async () => ({ providerIds, missingModels }));
+      const first = await start(settings);
+      first.pricing.usePricingProviders(connected);
+      first.fetch.mockImplementation(async () => modelsDevReply({ input: 1 }));
+      await first.pricing.refreshPricesIfDue();
+      vi.setSystemTime(NOW + 7 * HOUR_MS);
+      await first.pricing.refreshPricesIfDue();
+      expect(first.fetch).toHaveBeenCalledOnce();
+      expect(connected).toHaveBeenCalledOnce();
+
+      for (const [days, tries] of [
+        [1, 0],
+        [8, 1],
+      ] as const) {
+        const next = await start(settings, { root: first.root, nowMs: NOW + days * DAY_MS });
+        next.pricing.usePricingProviders(connected);
+        await next.pricing.refreshPricesIfDue();
+        expect(next.fetch).toHaveBeenCalledTimes(tries);
+      }
+    },
+  );
+
+  it("does not discover connected providers when disabled", async () => {
+    const { pricing, fetch } = await start({ source: "auto", autoRefreshDays: 7 });
+    const connected = vi.fn(async () => ({ providerIds: ["mistral"], missingModels: true }));
+    pricing.usePricingProviders(connected);
+
+    await pricing.refreshPricesIfDue();
+
+    expect(connected).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps extra provider prices across later downloads", async () => {
+    const { pricing, fetch, writeDownloaded } = await start(STALE);
+    await writeDownloaded({
+      ...downloadedList(SHIPPED_AT, 1),
+      providers: { mistral: { retired: { input: 2, output: 6 } } },
+    });
+    fetch.mockResolvedValue(modelsDevReply({ input: 1 }));
+
+    await pricing.refreshPricesIfDue();
+
+    expect(pricing.lookupCost("mistral", "retired")).toEqual({ input: 2, output: 6 });
+  });
+
+  it("isolates connected prices from local estimates, Cursor and disabled Usage", async () => {
+    const settings: Settings = { ...STALE, refreshConnectedProviders: true };
+    const { pricing, fetch } = await start(settings);
+    const { priceMessage } = await import("../src/lib/pricing-key.js");
+    const tokens = { input: 1_000_000, output: 0, cache_read: 0, cache_write: 0, reasoning: 0 };
+    const source = { providerID: "mistral", modelID: "demo" };
+    pricing.usePricingProviders(async () => ({ providerIds: ["mistral"], missingModels: true }));
+    fetch.mockResolvedValue(
+      Response.json({ mistral: { models: { demo: { cost: { input: 2, output: 6 } } } } }),
+    );
+    await pricing.refreshPricesIfDue();
+    const connectedPrices = pricing.connectedUsagePrices();
+    expect(priceMessage(source, tokens, { connectedPrices })).toMatchObject({
+      kind: "priced",
+      usd: 2,
+    });
+    expect(priceMessage(source, tokens, { modelMap: { demo: "mistral/demo" } }).kind).toBe(
+      "unknown",
+    );
+    expect(
+      priceMessage({ ...source, providerID: "cursor" }, tokens, { connectedPrices }).kind,
+    ).toBe("unknown");
+    settings.refreshConnectedProviders = false;
+    expect(pricing.connectedUsagePrices()).toBeUndefined();
+  });
+
+  it("does not auto-download connected prices when pinned to bundled", async () => {
+    const { pricing, fetch } = await start({
+      source: "bundled",
+      autoRefreshDays: 1,
+      refreshConnectedProviders: true,
+    });
+    pricing.usePricingProviders(async () => ({ providerIds: ["mistral"], missingModels: true }));
+
+    await pricing.refreshPricesIfDue();
+
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("checks newly missing models after an earlier fresh check", async () => {
+    const { pricing, fetch } = await start({
+      source: "auto",
+      autoRefreshDays: 7,
+      refreshConnectedProviders: true,
+    });
+    let missingModels = false;
+    pricing.usePricingProviders(async () => ({ providerIds: ["openai"], missingModels }));
+    await pricing.refreshPricesIfDue();
+    expect(fetch).not.toHaveBeenCalled();
+    missingModels = true;
+    fetch.mockResolvedValue(modelsDevReply({ input: 1 }));
+
+    await pricing.refreshPricesIfDue();
+
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("throttles in memory when the cache directory is unwritable during discovery", async () => {
+    const { pricing, fetch, paths } = await start({
+      source: "auto",
+      autoRefreshDays: 7,
+      refreshConnectedProviders: true,
+    });
+    // Place a directory at the snapshot & state paths so writes fail cleanly without relying on chmod.
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(paths.snapshot, { recursive: true });
+    mkdirSync(paths.refreshState, { recursive: true });
+    pricing.usePricingProviders(async () => ({ providerIds: ["mistral"], missingModels: true }));
+    fetch.mockResolvedValue(
+      Response.json({ mistral: { models: { demo: { cost: { input: 2, output: 6 } } } } }),
+    );
+
+    await pricing.refreshPricesIfDue();
+    await pricing.refreshPricesIfDue();
+
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("falls back to normal refresh when provider discovery fails", async () => {
+    const { pricing, fetch } = await start({ ...STALE, refreshConnectedProviders: true });
+    pricing.usePricingProviders(async () => {
+      throw new Error("unavailable");
+    });
+    fetch.mockResolvedValue(modelsDevReply({ input: 1 }));
+
+    await pricing.refreshPricesIfDue();
+
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(pricing.lookupCost("openai", "gpt-4o-mini")).toEqual({ input: 1 });
+  });
+
   it.each([
     { days: 7, maxAgeDays: 7, due: false },
     { days: 1, maxAgeDays: 1, due: true },

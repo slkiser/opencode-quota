@@ -43,7 +43,7 @@ export function errorKind(error: QuotaError): string {
 }
 
 /** Local programs named in provider messages, longest names first. */
-export const LOCAL_TOOLS: readonly string[] = ["Alibaba Cloud CLI", "Claude CLI"];
+export const LOCAL_TOOLS: readonly string[] = ["Alibaba Cloud CLI", "Claude CLI", "agy CLI"];
 
 /** Checked in order; the first match wins. Patterns run on the raw message, case-insensitive. */
 const RULES: ReadonlyArray<readonly [QuotaErrorCode, RegExp]> = [

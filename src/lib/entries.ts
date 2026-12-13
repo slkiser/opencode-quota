@@ -94,6 +94,9 @@ export interface QuotaProvider {
    */
   cachePolicy: QuotaProviderCachePolicy;
 
+  /** Minimum time between automatic checks of one login, including model turns and retries. */
+  minIntervalMs?: number;
+
   /** Optional provider match for onlyCurrentModel filtering */
   matchesCurrentModel?: (model: string, context?: QuotaProviderMatchContext) => boolean;
 }

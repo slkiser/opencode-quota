@@ -12,7 +12,9 @@ import { writeJsonAtomic } from "./atomic-json.js";
 import { fetchWithTimeout } from "./http.js";
 import { getOpencodeRuntimeDirs } from "./opencode-runtime-paths.js";
 
-type PricingSettings = Settings["providers"]["pricing"];
+type PricingSettings = Omit<Settings["providers"]["pricing"], "refreshConnectedProviders"> & {
+  refreshConnectedProviders?: boolean;
+};
 
 /** Which price list reports use: "auto" (the newer of runtime and bundled), or one of them. */
 export type PricingSnapshotSource = PricingSettings["source"];
@@ -38,10 +40,14 @@ export type CostBuckets = {
   reasoning?: number;
 };
 
+export type ConnectedUsagePrices = Readonly<Record<string, Readonly<Record<string, CostBuckets>>>>;
+
 type PricingSnapshot = {
   _meta: {
     source: string;
     generatedAt: number;
+    /** The full catalog was checked, including providers without any prices. */
+    checkedConnected?: boolean;
     providers: string[];
     units: string;
   };
@@ -101,9 +107,12 @@ const REFRESH_RESULTS = new Set([
 
 /** The bound settings, oldest first; the last one still bound is followed. */
 const SETTINGS_BINDINGS: Array<{ current: () => PricingSettings }> = [];
+type ReadPricingProviders = () => Promise<{ providerIds: string[]; missingModels: boolean }>;
+const PROVIDER_BINDINGS: Array<{ current: ReadPricingProviders }> = [];
 let LOADED: LoadedList | null = null;
 let REFRESH_IN_FLIGHT: { force: boolean; result: Promise<RefreshResult> } | null = null;
 let PROCESS_REFRESH_CHECKED = false;
+let PROCESS_LAST_ATTEMPT_AT: number | undefined;
 let BUNDLED_IDS: Pick<PriceListDescription, "bundledProviderIds" | "bundledModelIds"> | null = null;
 
 /**
@@ -122,6 +131,16 @@ export function usePricingSettings(current: () => PricingSettings): () => void {
 
 function pricingSettings(): PricingSettings {
   return SETTINGS_BINDINGS.at(-1)?.current() ?? DEFAULT_SETTINGS;
+}
+
+/** Read available providers from the active OpenCode server only when discovery is enabled. */
+export function usePricingProviders(current: ReadPricingProviders): () => void {
+  const binding = { current };
+  PROVIDER_BINDINGS.push(binding);
+  return () => {
+    const index = PROVIDER_BINDINGS.indexOf(binding);
+    if (index !== -1) PROVIDER_BINDINGS.splice(index, 1);
+  };
 }
 
 /** An object or an array (an array's entries are keyed by position). */
@@ -159,9 +178,9 @@ function makeSnapshot(
   modelsByProvider: Array<[providerId: string, models: unknown]>,
   costOf: (model: unknown) => CostBuckets | null,
 ): PricingSnapshot {
-  const providers: PricingSnapshot["providers"] = {};
+  const providers: PricingSnapshot["providers"] = Object.create(null);
   for (const [providerId, modelsRaw] of modelsByProvider) {
-    const models: Record<string, CostBuckets> = {};
+    const models: Record<string, CostBuckets> = Object.create(null);
     for (const [modelId, model] of Object.entries(asRecord(modelsRaw) ?? {})) {
       const cost = costOf(model);
       if (cost) models[modelId] = cost;
@@ -181,6 +200,7 @@ function normalizeSnapshot(raw: unknown): PricingSnapshot | null {
     {
       source: typeof meta.source === "string" && meta.source ? meta.source : SOURCE_URL,
       generatedAt: Math.trunc(generatedAt),
+      ...(meta.checkedConnected === true ? { checkedConnected: true } : {}),
       units: typeof meta.units === "string" && meta.units ? meta.units : UNITS,
     },
     Object.entries(providers),
@@ -188,14 +208,15 @@ function normalizeSnapshot(raw: unknown): PricingSnapshot | null {
   );
 }
 
-function buildSnapshotFromApi(apiRaw: unknown, generatedAt: number): PricingSnapshot {
+function buildSnapshotFromApi(
+  apiRaw: unknown,
+  generatedAt: number,
+  providerIds: string[],
+): PricingSnapshot {
   const api = asRecord(apiRaw) ?? {};
   return makeSnapshot(
     { source: SOURCE_URL, generatedAt, units: UNITS },
-    DEFAULT_MODELSDEV_PROVIDERS.map((providerID) => [
-      providerID,
-      asRecord(api[providerID])?.models,
-    ]),
+    providerIds.map((providerID) => [providerID, asRecord(api[providerID])?.models]),
     (model) => pickCosts(asRecord(model)?.cost, API_COST_KEYS),
   );
 }
@@ -211,9 +232,18 @@ function keepRetiredModels(
   current: PricingSnapshot,
   previous: Array<PricingSnapshot | null>,
 ): PricingSnapshot {
-  const providers = { ...current.providers };
-  for (const providerID of DEFAULT_MODELSDEV_PROVIDERS) {
-    const models = { ...providers[providerID] };
+  const providers: PricingSnapshot["providers"] = Object.assign(
+    Object.create(null),
+    current.providers,
+  );
+  for (const providerID of new Set([
+    ...DEFAULT_MODELSDEV_PROVIDERS,
+    ...previous.flatMap((snapshot) => Object.keys(snapshot?.providers ?? {})),
+  ])) {
+    const models: Record<string, CostBuckets> = Object.assign(
+      Object.create(null),
+      providers[providerID],
+    );
     for (const snapshot of previous) {
       for (const [modelID, cost] of Object.entries(snapshot?.providers[providerID] ?? {})) {
         models[modelID] ??= cost;
@@ -325,7 +355,7 @@ async function fetchModelsDev(state: PricingRefreshStateV1): Promise<ModelsDevFe
   if (state.lastModified) headers.set("If-Modified-Since", state.lastModified);
 
   return await fetchWithTimeout(SOURCE_URL, {
-    request: { headers },
+    request: { headers, redirect: "error" },
     timeoutMs: REFRESH_TIMEOUT_MS,
     consume: async (response): Promise<ModelsDevFetchResult> => {
       const etag = response.headers.get("etag") ?? undefined;
@@ -377,17 +407,37 @@ async function refresh(force: boolean): Promise<RefreshResult> {
   LOADED = list;
 
   if (selection === "bundled" && !force) return { updated: false, reason: "selection_bundled" };
-  if (!force && PROCESS_REFRESH_CHECKED) {
+  // A successful connected-provider download also caches negative answers until the
+  // list expires. A private model or provider may never appear in the public catalog.
+  const stale = listHealth(list.snapshot._meta.generatedAt, nowMs).stale;
+  if (!force && !stale && list.snapshot._meta.checkedConnected) {
+    return { updated: false, reason: "fresh" };
+  }
+  const connected = pricingSettings().refreshConnectedProviders
+    ? await PROVIDER_BINDINGS.at(-1)
+        ?.current()
+        .catch(() => undefined)
+    : undefined;
+  const providerIds = [
+    ...new Set([...DEFAULT_MODELSDEV_PROVIDERS, ...(connected?.providerIds ?? [])]),
+  ];
+  const missing =
+    connected &&
+    (connected.missingModels ||
+      connected.providerIds.some((id) => !Object.hasOwn(list.snapshot.providers, id)));
+  if (!force && PROCESS_REFRESH_CHECKED && !missing) {
     return { updated: false, reason: "already_checked_this_process" };
   }
   PROCESS_REFRESH_CHECKED = true;
-  if (!force && !listHealth(list.snapshot._meta.generatedAt, nowMs).stale) {
+  if (!force && !missing && !stale) {
     return { updated: false, reason: "fresh" };
   }
-  const lastAttemptAt = previousState.lastAttemptAt;
+  const lastAttemptAt =
+    Math.max(previousState.lastAttemptAt ?? 0, PROCESS_LAST_ATTEMPT_AT ?? 0) || undefined;
   if (!force && lastAttemptAt && nowMs - lastAttemptAt < REFRESH_MIN_ATTEMPT_INTERVAL_MS) {
     return { updated: false, reason: "throttled" };
   }
+  PROCESS_LAST_ATTEMPT_AT = nowMs;
 
   const attempting: PricingRefreshStateV1 = {
     ...previousState,
@@ -397,7 +447,9 @@ async function refresh(force: boolean): Promise<RefreshResult> {
   };
   let next: PricingRefreshStateV1;
   try {
-    const fetched = await fetchModelsDev(attempting);
+    const fetched = await fetchModelsDev(
+      missing ? { ...attempting, etag: undefined, lastModified: undefined } : attempting,
+    );
     let snapshot: PricingSnapshot;
     if (fetched.kind === "not_modified") {
       // The same prices, confirmed now; also heals snapshots saved before retired models were kept.
@@ -405,12 +457,13 @@ async function refresh(force: boolean): Promise<RefreshResult> {
       const confirmed = { _meta: { ...base._meta, generatedAt: nowMs }, providers: base.providers };
       snapshot = keepRetiredModels(confirmed, [bundled]);
     } else {
-      const fresh = buildSnapshotFromApi(fetched.api, nowMs);
+      const fresh = buildSnapshotFromApi(fetched.api, nowMs, providerIds);
       if (Object.keys(fresh.providers).length === 0) {
         throw new Error("Refusing to persist empty pricing snapshot from models.dev");
       }
       snapshot = keepRetiredModels(fresh, [runtimeBefore, bundled]);
     }
+    if (connected && fetched.kind === "success") snapshot._meta.checkedConnected = true;
     await writeJsonAtomic(paths.snapshot, snapshot, { trailingNewline: true });
     LOADED = chooseList(selection);
     next = {
@@ -507,24 +560,44 @@ export function lookupCost(providerId: string, modelId: string): CostBuckets | n
   return Object.hasOwn(models, modelId) ? models[modelId]! : null;
 }
 
+/** Keep extra providers out of cross-provider matching, local budgets and Cursor estimates. */
+export function lookupBaselineCost(providerId: string, modelId: string): CostBuckets | null {
+  return DEFAULT_MODELSDEV_PROVIDERS.includes(providerId) ? lookupCost(providerId, modelId) : null;
+}
+
+/** Extra model prices are exact matches in Usage only. Hold one list throughout the report. */
+export function connectedUsagePrices(): ConnectedUsagePrices | undefined {
+  if (!pricingSettings().refreshConnectedProviders) return undefined;
+  const entries = Object.entries(activeList().snapshot.providers).filter(
+    ([id]) => !DEFAULT_MODELSDEV_PROVIDERS.includes(id),
+  );
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+/** The provider and model searches below serve automatic matching only. */
 export function hasProvider(providerId: string): boolean {
-  return Object.hasOwn(activeList().snapshot.providers, providerId);
+  return (
+    DEFAULT_MODELSDEV_PROVIDERS.includes(providerId) &&
+    Object.hasOwn(activeList().snapshot.providers, providerId)
+  );
 }
 
 export function hasModel(providerId: string, modelId: string): boolean {
-  return lookupCost(providerId, modelId) !== null;
+  return lookupBaselineCost(providerId, modelId) !== null;
 }
 
 export function listProvidersForModelId(modelId: string): string[] {
   const { providers } = activeList().snapshot;
-  return Object.keys(providers)
-    .filter((providerId) => Object.hasOwn(providers[providerId] ?? {}, modelId))
-    .sort((a, b) => a.localeCompare(b));
+  return DEFAULT_MODELSDEV_PROVIDERS.filter((providerId) =>
+    Object.hasOwn(providers[providerId] ?? {}, modelId),
+  ).sort((a, b) => a.localeCompare(b));
 }
 
 export function __resetPricingSnapshotForTests(): void {
   SETTINGS_BINDINGS.length = 0;
+  PROVIDER_BINDINGS.length = 0;
   LOADED = null;
   REFRESH_IN_FLIGHT = null;
   PROCESS_REFRESH_CHECKED = false;
+  PROCESS_LAST_ATTEMPT_AT = undefined;
 }

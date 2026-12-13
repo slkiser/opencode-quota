@@ -120,11 +120,12 @@ Every place follows these, so in the TUI they are on **Layout → All places**. 
 | `providers.cursor.billingCycleStartDay` | `null` | The day of the month your Cursor bill renews, 1–28. Unset uses the calendar month. |
 | `providers.opencode.monthlyLimitUsd` | `null` | Positive monthly USD amount, used instead of the Console's budget or credit limit. |
 | `providers.openai.codexCliSource` | `false` | For **Sign in with ChatGPT**, read [Codex CLI quota](providers.md#openai-and-xai) from the CLI sign-in. With multiple OpenAI logins the account IDs must match. Off never reads the CLI file. |
-| `providers.checking.minIntervalMs` | `300000` | Positive milliseconds between provider checks. |
+| `providers.checking.minIntervalMs` | `300000` | Positive milliseconds between polls. A model turn can trigger a check after 30 seconds. [Anthropic](providers.md#anthropic-claude) waits at least 5 minutes or the configured interval, whichever is longer. OpenCode processes sharing a snapshot count from the last check of the same saved login. |
 | `providers.checking.requestTimeoutMs` | unset | Positive milliseconds, for every provider. Unset, each uses its own: `5000`, except OpenCode Zen and Xiaomi MiMo `10000`, the Alibaba Coding Plan and Token Plan `10000` for the local CLI they run, and Google AGY and Gemini CLI `8000` to sign in and `6000` for the quota. xAI's plan-label lookup waits at most `2000`. |
 | `providers.checking.waitForQuotaReset` | `true` | On a model limit error, wait until 1 minute after the earliest used-up window resets, at most 5 hours. `false` keeps normal retry timing. |
 | `providers.pricing.source` | `"auto"` | `auto`, `bundled`, `runtime`. |
 | `providers.pricing.autoRefreshDays` | `7` | Whole number of days, at least 1. |
+| `providers.pricing.refreshConnectedProviders` | `false` | Include connected providers in Usage pricing. Quota downloads the public models.dev catalog and matches names locally. Explicit OpenCode prices win. Missing prices wait until the next refresh or manual download. The built-in list stays unchanged. |
 
 ### System
 
