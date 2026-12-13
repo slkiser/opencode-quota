@@ -31,8 +31,8 @@
  *   keeps the last check's part in memory only, never in the file, like its debug details.
  * - Subscribers hear of every change: a fetch, the rows read from the file at the start, and a
  *   change in which providers are on.
- * - Each snapshot write saves all the store keeps. A write that saved nothing (another process
- *   kept the file's lock) is made up by the next one, and `dispose` tries once more.
+ * - Each snapshot write saves all the store keeps. An automatic check retries a busy writer
+ *   once under its login lock. The next write and `dispose` also cover any unsaved entries.
  * - Reads from OpenCode and provider fetches have time limits, so `dispose` always ends.
  */
 import { createHash, randomUUID } from "node:crypto";
@@ -494,8 +494,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
   let loaded: Promise<void> | undefined;
   let writing: Promise<void> | undefined;
   let writeAgain = false;
-  /** The last write saved nothing (another process kept the file's lock, say). */
-  let unsaved = false;
+  let lastWrite: "saved" | "busy" | "failed" = "saved";
   /** Names this store in its snapshots, so a TUI can tell a restarted server apart. */
   const serverId = randomUUID();
   let revision = 0;
@@ -550,10 +549,15 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     for (const [key, entry] of saved.entries) adoptEntry(key, entry);
   }
 
-  /** Ends the file's waits: those read already and those a first read still brings. */
-  function endFileWaits(): void {
+  /** Forget saved check times, including those a first read still brings. */
+  function forgetSavedChecks(): void {
     fileWaitsEnded = true;
     lastChecksFromFile.clear();
+  }
+
+  /** Only pending lock waits use this signal. Fetches already running finish and save. */
+  function endFileWaits(): void {
+    for (const check of inFlight.values()) check.wait.abort();
   }
 
   /** `lastChecksFromFile` of a provider whose login can't be saved; none for one that can. */
@@ -603,9 +607,9 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     try {
       const options = { now, noticeMaxAgeMs: RESET_NOTICE_KEEP_MS };
       adopt(await writeSavedState(file, { entries: saved, lastChecks }, options));
-      unsaved = false;
+      lastWrite = "saved";
     } catch (error) {
-      unsaved = true;
+      lastWrite = error instanceof LockBusyError ? "busy" : "failed";
       log(`could not save the quota snapshot: ${errorMessage(error)}`);
     }
   }
@@ -908,18 +912,23 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
             log(`could not read the quota snapshot: ${errorMessage(error)}`);
             return undefined;
           });
-          if (!saved || !isCurrent(operation)) return "skipped";
+          if (!saved || disposed || !isCurrent(operation)) return "skipped";
           const entry = saved.entries.get(where.key);
           if (entry && adoptEntry(where.key, entry))
             emitFor(provider.key ?? provider.id, where.key);
           if (!dueNow(operation, provider, where, reason)) return "skipped";
-          // A stalled creator may have lost an empty lock before writing its owner.
           await fence();
-          if (!isCurrent(operation)) return "skipped";
+          if (disposed || !isCurrent(operation)) return "skipped";
           started();
           const checked = await fetchAndRecord(operation, provider, where);
           // The next holder must see this check, including its retry time, before it decides.
           await flush();
+          // Allow one more two-second writer wait after contention. Other failures (for
+          // example a read-only directory) cannot be fixed by waiting for another writer.
+          if (lastWrite === "busy") {
+            if (!writing) persist();
+            await flush();
+          }
           return checked;
         },
         {
@@ -935,7 +944,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
       if (error instanceof LockBusyError) return "skipped";
       if (!(error instanceof LockUnavailableError)) throw error;
       log(`could not lock the ${provider.id} check: ${errorMessage(error)}`);
-      if (!isCurrent(operation)) return "skipped";
+      if (disposed || !isCurrent(operation)) return "skipped";
       started();
       return fetchAndRecord(operation, provider, where);
     }
@@ -1070,7 +1079,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
   function supersede(reason: RefreshReason, failure: string): void {
     forgetInactiveSessions();
     generation += 1;
-    for (const check of inFlight.values()) check.wait.abort();
+    endFileWaits();
     inFlight.clear();
     const targets: Array<{ model?: SessionModel; sessionID?: string }> = views.size
       ? [...views.values()]
@@ -1147,7 +1156,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
         if (!entry.persist) entries.delete(key);
       }
       // The new login is checked at once, not after the wait of a login before it.
-      endFileWaits();
+      forgetSavedChecks();
       supersede("poll", "quota refresh after a login change failed");
     },
 
@@ -1158,7 +1167,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
         return;
       }
       for (const entry of entries.values()) entry.failures = 0;
-      endFileWaits();
+      forgetSavedChecks();
       // A manual refresh waits for no interval: every provider is checked again now.
       supersede("manual", "quota recheck after a settings change failed");
     },
@@ -1171,11 +1180,12 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
 
     async dispose() {
       disposed = true;
+      endFileWaits();
       listeners.clear();
       while (tasks.size > 0) await Promise.allSettled(tasks);
       await flush();
       // A write that saved nothing gets one more try; each write saves all the store keeps.
-      if (unsaved) {
+      if (lastWrite !== "saved") {
         persist();
         await flush();
       }

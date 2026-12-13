@@ -211,6 +211,15 @@ describe("quota-providers aggregate provider", () => {
     },
   );
 
+  it("rechecks only the changed definition when custom checks have separate intervals", async () => {
+    const tight = { ...remote("tight"), minIntervalMs: 600_000 };
+    const { store, settings } = scheduled([tight, remote("plain")]);
+    await store.refresh({ reason: "poll" });
+    settings.providers.custom = [tight, { ...remote("plain"), url: "https://plain.example/new" }];
+    await store.refresh({ reason: "poll" });
+    expect(requested()).toEqual(["tight", "plain", "plain"]);
+  });
+
   it("keeps the last success, error and failed outcome when a definition is skipped", async () => {
     const { store } = scheduled();
     await store.refresh({ reason: "poll" });

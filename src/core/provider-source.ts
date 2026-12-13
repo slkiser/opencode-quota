@@ -210,13 +210,37 @@ export async function keyedLogins(
   );
 }
 
+/** Only settings that change this provider's answer may separate checks of the same login. */
+function providerSettingsKey(
+  id: string,
+  config: QuotaProviderContext["config"],
+  definition?: QuotaProviderDefinition,
+): string {
+  switch (id) {
+    case "anthropic":
+      return JSON.stringify([config.anthropicBinaryPath]);
+    case "cursor":
+      return JSON.stringify([
+        config.cursorPlan,
+        config.cursorIncludedApiUsd,
+        config.cursorBillingCycleStartDay,
+      ]);
+    case "opencode":
+      return JSON.stringify([config.opencodeMonthlyLimit]);
+    case QUOTA_PROVIDERS_AGGREGATE_ID:
+      return JSON.stringify(definition ?? config.quotaProviders ?? []);
+    default:
+      return "";
+  }
+}
+
 function storeProvider(
   provider: QuotaProvider,
   ctx: QuotaProviderContext,
-  settingsKey: string,
   checkingMinIntervalMs: number,
   definition?: QuotaProviderDefinition,
 ): StoreProvider {
+  const settingsKey = providerSettingsKey(provider.id, ctx.config, definition);
   let minIntervalMs = definition?.minIntervalMs;
   if (provider.minIntervalMs !== undefined) {
     minIntervalMs = Math.max(provider.minIntervalMs, checkingMinIntervalMs, minIntervalMs ?? 0);
@@ -321,16 +345,7 @@ async function readProviderSource(
       }
     }),
   );
-  // A settings change that alters what a provider reports also changes its identity.
   const { config } = ctx;
-  const settingsKey = JSON.stringify([
-    config.anthropicBinaryPath ?? null,
-    config.cursorPlan,
-    config.cursorIncludedApiUsd ?? null,
-    config.cursorBillingCycleStartDay ?? null,
-    config.opencodeMonthlyLimit ?? null,
-    config.quotaProviders ?? [],
-  ]);
   const availableProviderIds = config.quotaProviders?.length
     ? await openCodeProviderIds(ctx)
     : new Set<string>();
@@ -349,15 +364,9 @@ async function readProviderSource(
       .flatMap((provider) =>
         provider.id === QUOTA_PROVIDERS_AGGREGATE_ID && separateCustomChecks
           ? customDefinitions.map((definition) =>
-              storeProvider(
-                provider,
-                ctx,
-                JSON.stringify([settingsKey, definition.id]),
-                minIntervalMs,
-                definition,
-              ),
+              storeProvider(provider, ctx, minIntervalMs, definition),
             )
-          : [storeProvider(provider, ctx, settingsKey, minIntervalMs)],
+          : [storeProvider(provider, ctx, minIntervalMs)],
       ),
     minIntervalMs,
     providerIdsForModel: (model) => providerIdsForModel(providers, ctx, model),

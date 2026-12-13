@@ -14,6 +14,7 @@ import {
   type StoreProvider,
 } from "../src/core/store.js";
 import type { QuotaRow, QuotaSnapshot, SessionModel } from "../src/core/types.js";
+import { withFileLock } from "../src/lib/file-lock.js";
 import { quotaRow } from "./helpers/fake-answers.js";
 
 const START_MS = Date.parse("2026-10-10T12:00:00.000Z");
@@ -384,6 +385,40 @@ describe("quota store", () => {
     expect(only(await checking.refresh({ reason: "poll" })).error?.code).toBe("timeout");
     expect(only(await store.refresh({ reason: "turn" })).error?.code).toBe("timeout");
     expect(caller.fetch).not.toHaveBeenCalled();
+    expect(await readdir(dirname(file))).toEqual(["snapshot-v6.json"]);
+  });
+
+  it("holds the login lock through a writer timeout and shares the full Anthropic cooldown", async () => {
+    const owner = fakeProvider("anthropic");
+    const caller = fakeProvider("anthropic");
+    const error = { code: "rate_limited", status: 429, retryAtMs: START_MS + HOUR } as const;
+    owner.fetch.mockResolvedValue({ rows: [], debug: [], error });
+    const timedOut = deferred<void>();
+    const first = createQuotaStore({
+      source: async () => ({ providers: [owner.provider], minIntervalMs: 5 * MINUTE }),
+      file,
+      now: () => clock,
+      log: (message) => {
+        if (message.includes("another process holds")) timedOut.resolve();
+      },
+    });
+    stores.push(first);
+    const second = makeStore([caller.provider]);
+    // Release the writer only once the first real two-second lock wait expires.
+    await withFileLock(
+      `${file}.lock`,
+      async () => {
+        await first.snapshot();
+        await second.snapshot();
+        await timedOut.promise;
+        clock += 59 * MINUTE;
+      },
+      { waitMs: 2_000, busyMessage: "busy" },
+    );
+    const waiting = await second.refresh({ reason: "poll" });
+    expect(caller.fetch).not.toHaveBeenCalled();
+    expect(only(waiting).error).toEqual(error);
+    expect(owner.fetch).toHaveBeenCalledOnce();
     expect(await readdir(dirname(file))).toEqual(["snapshot-v6.json"]);
   });
 
@@ -1139,6 +1174,27 @@ describe("quota store", () => {
     expect(only(await store.snapshot()).rows).toEqual([row("allowance", 70)]);
     const seen = listener.mock.calls.flatMap(([snapshot]) => only(snapshot).rows);
     expect(seen).not.toContainEqual(row("allowance", 10));
+  });
+
+  it("disposes while another store still holds the check lock without starting a fetch", async () => {
+    const owner = fakeProvider("anthropic");
+    const pending = deferred<ProviderFetch>();
+    owner.fetch.mockReturnValueOnce(pending.promise);
+    const checking = makeStore([owner.provider]);
+    const caller = fakeProvider("anthropic");
+    const waiting = makeStore([caller.provider], 0);
+    await checking.snapshot();
+    await waiting.snapshot();
+    const disposed = vi.fn();
+    const disposing = waiting.dispose().then(disposed);
+    try {
+      await vi.waitFor(() => expect(disposed).toHaveBeenCalledOnce());
+      expect((await readdir(dirname(file))).some((name) => name.endsWith(".lock"))).toBe(true);
+    } finally {
+      pending.resolve(ok([quotaRow("anthropic.week")]));
+      await Promise.all([checking.dispose(), disposing]);
+    }
+    expect(caller.fetch).not.toHaveBeenCalled();
   });
 
   it("waits for running fetches and the last write when disposed", async () => {

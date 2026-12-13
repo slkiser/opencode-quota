@@ -1,9 +1,20 @@
-import { readFile, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import {
+  link,
+  lstat,
+  open,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import { writeSavedState } from "../src/core/persist.js";
 import { createQuotaStore } from "../src/core/store.js";
-import { LockBusyError, withFileLock } from "../src/lib/file-lock.js";
+import { LockBusyError, LockUnavailableError, withFileLock } from "../src/lib/file-lock.js";
 import { quotaRow } from "./helpers/fake-answers.js";
 import { useOpencodeFolders } from "./helpers/opencode-folders.js";
 
@@ -11,6 +22,8 @@ vi.mock("node:fs/promises", async (original) => {
   const fs = await original<typeof import("node:fs/promises")>();
   return {
     ...fs,
+    link: vi.fn(fs.link),
+    lstat: vi.fn(fs.lstat),
     readFile: vi.fn(fs.readFile),
     rename: vi.fn(fs.rename),
     rm: vi.fn(fs.rm),
@@ -21,6 +34,7 @@ vi.mock("node:fs/promises", async (original) => {
 const { root } = useOpencodeFolders();
 const file = join(root, "snapshot.json");
 const denied = (code: string) => Object.assign(new Error(code), { code });
+const options = { waitMs: 2_000, busyMessage: "busy" };
 const save = () =>
   writeSavedState(
     file,
@@ -135,3 +149,207 @@ it.each(["takeover", "release"])(
     expect(await readdir(root)).toEqual(["snapshot.json.lock"]);
   },
 );
+
+it("never publishes an empty lock while the creator is stalled writing the owner", async () => {
+  const lock = file + ".lock";
+  const stalled = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  vi.mocked(writeFile).mockImplementationOnce(async (path, text) => {
+    const handle = await open(path, "wx");
+    try {
+      await handle.utimes(0, 0);
+      stalled.resolve();
+      await resume.promise;
+      await handle.writeFile(text);
+    } finally {
+      await handle.close();
+    }
+  });
+  const creator = withFileLock(lock, (fence) => fence(), options);
+  await stalled.promise;
+  try {
+    expect(await readdir(root)).not.toContain("snapshot.json.lock");
+    await withFileLock(
+      lock,
+      async (fence) => {
+        await fence();
+        expect(JSON.parse(await readFile(lock, "utf8"))).toMatchObject({ pid: process.pid });
+      },
+      options,
+    );
+  } finally {
+    resume.resolve();
+    await creator;
+  }
+  expect(await readdir(root)).toEqual([]);
+});
+
+it("cannot pass the fence while a reaper is about to unlink a stalled creator's lock", async () => {
+  const lock = file + ".lock";
+  const unlinking = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const entered: string[] = [];
+  const creator = withFileLock(
+    lock,
+    async (fence) => {
+      // Reproduce a legacy creator stalled with an empty file until after revalidation.
+      const mine = await readFile(lock, "utf8");
+      await writeFile(lock, "");
+      await utimes(lock, 0, 0);
+      const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+      vi.mocked(rm).mockImplementationOnce(async (path) => {
+        await writeFile(lock, mine);
+        unlinking.resolve();
+        await resume.promise;
+        await fs.rm(path);
+      });
+      const next = withFileLock(
+        lock,
+        async (check) => {
+          await check();
+          entered.push("next");
+        },
+        options,
+      );
+      await unlinking.promise;
+      try {
+        await fence();
+        entered.push("creator");
+      } finally {
+        resume.resolve();
+        await next;
+      }
+    },
+    { ...options, waitMs: 0 },
+  );
+  await expect(creator).rejects.toBeInstanceOf(LockBusyError);
+  expect(entered).toEqual(["next"]);
+  expect(await readdir(root)).toEqual([]);
+});
+
+it("returns the result on release failure and recovers the lock locally and across processes", async () => {
+  const lock = file + ".lock";
+  const mine = await withFileLock(
+    lock,
+    async () => {
+      for (let attempt = 0; attempt < 5; attempt++)
+        vi.mocked(rm).mockRejectedValueOnce(denied("EBUSY"));
+      return readFile(lock, "utf8");
+    },
+    options,
+  );
+  const released = JSON.parse(await readFile(lock, "utf8"));
+  expect(released).toMatchObject({ pid: 0, released: true, token: JSON.parse(mine).token });
+  // Simulate an unmarked local orphan, and a released lock with an unfamiliar token.
+  const local = lock + ".local";
+  const foreign = lock + ".foreign";
+  await writeFile(local, mine);
+  await writeFile(foreign, JSON.stringify({ ...released, token: "foreign" }));
+  for (const path of [local, foreign]) {
+    await expect(withFileLock(path, async () => "saved", options)).resolves.toBe("saved");
+  }
+  await vi.waitFor(async () => expect(await readdir(root)).toEqual([]), { timeout: 3_000 });
+});
+
+it("recognizes an unmarked local orphan across plugin reloads without taking a live lock", async () => {
+  const lock = file + ".lock";
+  vi.resetModules();
+  const reloaded = await import("../src/lib/file-lock.js");
+  const mine = await withFileLock(
+    lock,
+    async () => {
+      await expect(
+        reloaded.withFileLock(lock, async () => "overlap", { ...options, waitMs: 0 }),
+      ).rejects.toBeInstanceOf(reloaded.LockBusyError);
+      return readFile(lock, "utf8");
+    },
+    options,
+  );
+  // Recreate the residue from a failed unlink on a lock that couldn't be marked released.
+  await writeFile(lock, mine);
+  await expect(reloaded.withFileLock(lock, async () => "saved", options)).resolves.toBe("saved");
+});
+
+it.each(["read", "claim", "remove"])(
+  "keeps waiting past a sharing violation during stale lock %s",
+  async (step) => {
+    const lock = file + ".lock";
+    await writeFile(lock, "");
+    await utimes(lock, 0, 0);
+    if (step === "claim") {
+      const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+      vi.mocked(writeFile).mockImplementationOnce(fs.writeFile);
+    }
+    // Exhaust all short retries. A second pass under the lock wait budget can now succeed.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (step === "read") vi.mocked(readFile).mockRejectedValueOnce(denied("EBUSY"));
+      else if (step === "claim") vi.mocked(writeFile).mockRejectedValueOnce(denied("EBUSY"));
+      else vi.mocked(rm).mockRejectedValueOnce(denied("EBUSY"));
+    }
+    await expect(withFileLock(lock, async () => "saved", options)).resolves.toBe("saved");
+    expect(await readdir(root)).toEqual([]);
+  },
+);
+
+it("classifies a failed sharing-violation probe as an unavailable lock", async () => {
+  for (let attempt = 0; attempt < 5; attempt++)
+    vi.mocked(writeFile).mockRejectedValueOnce(denied("EACCES"));
+  vi.mocked(lstat).mockRejectedValueOnce(denied("ENOTDIR"));
+  await expect(withFileLock(file + ".lock", async () => "saved", options)).rejects.toBeInstanceOf(
+    LockUnavailableError,
+  );
+});
+
+it("falls back for a read-only stale lock claim without failing the other providers", async () => {
+  const hash = (key: string) => createHash("sha256").update(key).digest("hex").slice(0, 32);
+  const lock = `${file}.check-${hash("anthropic|" + hash("work"))}.lock`;
+  await writeFile(lock, "");
+  await utimes(lock, 0, 0);
+  const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  vi.mocked(writeFile).mockImplementation(async (path, ...args) => {
+    if (String(path).startsWith(lock + ".claim")) throw denied("EROFS");
+    await fs.writeFile(path, ...args);
+  });
+  const providers = ["anthropic", "copilot"].map((id) => ({
+    id,
+    label: id,
+    identity: async () => ({ key: "work", persist: true }),
+    fetch: vi.fn(async () => ({ rows: [quotaRow(id + ".week")], debug: [] })),
+  }));
+  const log = vi.fn();
+  const store = createQuotaStore({
+    file,
+    source: async () => ({ providers, minIntervalMs: 0 }),
+    log,
+  });
+  try {
+    await expect(withFileLock(lock, async () => "saved", options)).rejects.toBeInstanceOf(
+      LockUnavailableError,
+    );
+    const result = await store.refresh({ reason: "poll" });
+    expect(result.providers.map((provider) => provider.rows[0]?.id)).toEqual([
+      "anthropic.week",
+      "copilot.week",
+    ]);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("could not lock the anthropic check"));
+    for (const provider of providers) expect(provider.fetch).toHaveBeenCalledOnce();
+  } finally {
+    await store.dispose();
+    vi.mocked(writeFile).mockReset();
+  }
+});
+
+it("uses an exclusive fallback only when hard links are unsupported", async () => {
+  const lock = file + ".lock";
+  vi.mocked(link).mockRejectedValueOnce(denied("ENOSYS"));
+  await withFileLock(
+    lock,
+    async (fence) => {
+      await fence();
+      expect(JSON.parse(await readFile(lock, "utf8"))).toMatchObject({ pid: process.pid });
+    },
+    options,
+  );
+  expect(link).toHaveBeenCalled();
+  expect(await readdir(root)).toEqual([]);
+});

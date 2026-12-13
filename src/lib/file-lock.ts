@@ -1,32 +1,42 @@
 /**
- * A lock file next to a file that several OpenCode processes change: it holds its owner's pid
- * and a random token. The settings file and the store's snapshot use it, so a read, change and
- * write never interleaves with another one. What it guarantees:
- *
- * - One holder at a time: a waiter holds the lock only once it created the lock file itself, and
- *   `work` never runs without it. After `waitMs` without the lock the call fails with
- *   `busyMessage`.
- * - A lock is taken over only when its owner is gone: the pid it names is not running, or it
- *   names none and is older than 10 s. A lock that names a running process is never taken over,
- *   however old.
- * - A takeover never removes a lock created since it saw the abandoned one. The waiter that
- *   removes a lock holds `<lock>.claim` while it checks the owner again, so no other waiter can
- *   remove it meanwhile. A claim whose waiter died is removed the same way.
- * - The holder's write checks its token right before it commits (the fence), for a holder that
- *   stalled over 10 s between creating the lock file and writing its pid into it: one that lost
- *   its lock writes nothing and redoes its read, change and write under a new lock.
+ * One holder at a time for settings, snapshots and per-login checks. A complete owner record
+ * is published in one exclusive operation. Only a waiter holding <lock>.claim may remove an
+ * abandoned lock, after rechecking its owner. Claims left by a crash are recovered the same way.
+ * The fence waits out any takeover before checking ownership immediately before a commit.
  */
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import {
+  link,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  rm,
+  symlink,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
+import { basename, dirname } from "node:path";
 import { performance } from "node:perf_hooks";
 
 const LOCK_STALE_MS = 10_000;
 const LOCK_FILE_MODE = 0o600;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// OpenCode can reload the plugin within one process. Those copies share this set, but a
+// different worker thread can have the same pid and a separate set, hence the prefix.
+const tokenState = Symbol.for("@slkiser/opencode-quota/file-lock/v1");
+const { tokenPrefix, activeTokens } = ((globalThis as Record<symbol, unknown>)[tokenState] ??= {
+  tokenPrefix: `${randomUUID()}-`,
+  activeTokens: new Set<string>(),
+}) as { tokenPrefix: string; activeTokens: Set<string> };
+
 const errorCode = (error: unknown) =>
   error && typeof error === "object" && "code" in error ? String(error.code) : "";
+
+function sharingViolation(error: unknown): boolean {
+  return ["EPERM", "EACCES", "EBUSY"].includes(errorCode(error));
+}
 
 /** A scanner or a reader on Windows can briefly prevent opening, replacing or removing a file. */
 export async function retryFileAccess<T>(access: () => Promise<T>): Promise<T> {
@@ -34,7 +44,7 @@ export async function retryFileAccess<T>(access: () => Promise<T>): Promise<T> {
     try {
       return await access();
     } catch (error) {
-      if (delay > 80 || !["EPERM", "EACCES", "EBUSY", "EEXIST"].includes(errorCode(error))) {
+      if (delay > 80 || (!sharingViolation(error) && errorCode(error) !== "EEXIST")) {
         throw error;
       }
       await sleep(delay);
@@ -42,21 +52,73 @@ export async function retryFileAccess<T>(access: () => Promise<T>): Promise<T> {
   }
 }
 
-function lockOwnerText(token: string): string {
-  return JSON.stringify({ pid: process.pid, token });
+/** The lock was taken over or the work's input changed. Nothing committed, so try again. */
+export class LockLostError extends Error {}
+
+/** The caller timed out waiting for another holder. */
+export class LockBusyError extends Error {}
+
+/** The directory or lock file could not be created. */
+export class LockUnavailableError extends Error {}
+
+function unavailable(error: unknown): never {
+  if (error instanceof LockUnavailableError) throw error;
+  throw new LockUnavailableError(error instanceof Error ? error.message : String(error), {
+    cause: error,
+  });
 }
 
-async function createExclusive(path: string, text: string): Promise<boolean> {
-  return retryFileAccess(async () => {
+type Owner = { token: string; text: string; temporary?: string };
+
+async function discardTemporary(path: string): Promise<void> {
+  await retryFileAccess(() => unlink(path)).catch(() => {});
+}
+
+/** Both link operations are exclusive and expose only the already complete owner record. */
+async function publish(path: string, temporary: string, owner: Owner): Promise<Owner | undefined> {
+  try {
+    await link(temporary, path);
+    return owner;
+  } catch (error) {
+    if (errorCode(error) === "EEXIST") return undefined;
+    if (!["ENOSYS", "ENOTSUP", "EOPNOTSUPP", "EXDEV"].includes(errorCode(error))) throw error;
+  }
+  try {
+    // On a filesystem without hard links the backing file stays until release.
+    await symlink(basename(temporary), path, "file");
+    return { ...owner, temporary };
+  } catch (error) {
+    if (errorCode(error) === "EEXIST") return undefined;
+    throw error;
+  }
+}
+
+async function createExclusive(path: string): Promise<Owner | undefined> {
+  const token = tokenPrefix + randomUUID();
+  const owner = { token, text: JSON.stringify({ pid: process.pid, token }) };
+  const temporary = `${path}.tmp-${randomUUID()}`;
+  let held: Owner | undefined;
+  activeTokens.add(token);
+  try {
+    await retryFileAccess(() =>
+      writeFile(temporary, owner.text, { flag: "wx", mode: LOCK_FILE_MODE }),
+    );
+    held = await retryFileAccess(() => publish(path, temporary, owner));
+    return held;
+  } catch (error) {
+    // Windows can report a sharing violation for an existing lock or claim.
+    if (!sharingViolation(error)) unavailable(error);
     try {
-      await writeFile(path, text, { flag: "wx", mode: LOCK_FILE_MODE });
-      return true;
-    } catch (error) {
-      // An existing lock needs an owner check, not a blind retry.
-      if (errorCode(error) === "EEXIST") return false;
-      throw error;
+      await lstat(path);
+    } catch (statError) {
+      if (errorCode(statError) !== "ENOENT") unavailable(statError);
+      if (errorCode(error) !== "EBUSY") unavailable(error);
     }
-  });
+    return undefined;
+  } finally {
+    if (!held) activeTokens.delete(token);
+    if (!held?.temporary) await discardTemporary(temporary);
+  }
 }
 
 type LockFile = { text: string; mtimeMs: number };
@@ -66,7 +128,6 @@ async function readOwner(path: string): Promise<string | undefined> {
     return await readFile(path, "utf8");
   } catch (error) {
     if (errorCode(error) === "ENOENT") return undefined;
-    // A sharing violation tells us nothing about the owner's liveness.
     throw error;
   }
 }
@@ -74,17 +135,26 @@ async function readOwner(path: string): Promise<string | undefined> {
 async function readLock(path: string): Promise<LockFile | undefined> {
   const text = await readOwner(path);
   if (text === undefined) return undefined;
-  const stats = await lstat(path).catch(() => undefined);
-  return stats && { text, mtimeMs: stats.mtimeMs };
+  try {
+    return { text, mtimeMs: (await lstat(path)).mtimeMs };
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return undefined;
+    throw error;
+  }
 }
 
-/** Its owner is gone: the process it names died, or it names none and is older than 10 s. */
 function isAbandoned(lock: LockFile): boolean {
   let pid: unknown;
   try {
-    pid = (JSON.parse(lock.text) as { pid?: unknown }).pid;
+    const owner = JSON.parse(lock.text) as { pid?: unknown; token?: unknown; released?: unknown };
+    pid = owner.pid;
+    if (pid === 0 && owner.released === true) return true;
+    const token = owner.token;
+    if (pid === process.pid && typeof token === "string" && token.startsWith(tokenPrefix)) {
+      return !activeTokens.has(token);
+    }
   } catch {
-    // Empty or malformed: only its age tells.
+    // Empty or malformed legacy lock: only its age tells.
   }
   if (!(typeof pid === "number" && Number.isInteger(pid) && pid > 0)) {
     return Date.now() - lock.mtimeMs > LOCK_STALE_MS;
@@ -97,65 +167,102 @@ function isAbandoned(lock: LockFile): boolean {
   }
 }
 
-/**
- * Removes the lock file `path` when its owner is gone. Only the waiter that creates
- * `<path>.claim` may remove it, after it checks the owner again: no other waiter removes it
- * meanwhile, and a lock another waiter created since has a live owner, so it stays.
- */
-async function removeAbandoned(path: string, token: string): Promise<void> {
-  const seen = await retryFileAccess(() => readLock(path));
-  if (!seen || !isAbandoned(seen)) return;
-  const claim = `${path}.claim`;
-  const mine = lockOwnerText(token);
-  if (!(await createExclusive(claim, mine))) {
-    // Another waiter is removing it; or that waiter died and its claim goes first.
-    await removeAbandoned(claim, token);
-    return;
-  }
+/** A failed read or removal due to sharing leaves the decision to the next wait iteration. */
+async function removeAbandoned(path: string, background = false): Promise<void> {
   try {
-    // Revalidate on every attempt. The owner may finish publishing its pid during a
-    // sharing violation, or the original lock may already have been replaced.
-    await retryFileAccess(async () => {
-      if ((await readOwner(claim)) !== mine) return;
-      const now = await readLock(path);
-      if (now && now.text === seen.text && now.mtimeMs === seen.mtimeMs && isAbandoned(now)) {
-        await rm(path, { force: true });
-      }
-    });
-  } finally {
-    await releaseLock(claim, mine);
+    const seen = await retryFileAccess(() => readLock(path));
+    if (!seen || !isAbandoned(seen)) return;
+    const claim = `${path}.claim`;
+    const mine = await createExclusive(claim);
+    if (!mine) {
+      await removeAbandoned(claim, background);
+      return;
+    }
+    try {
+      // Every retry must revalidate both paths before unlinking.
+      await retryFileAccess(async () => {
+        if ((await readOwner(claim)) !== mine.text) return;
+        const now = await readLock(path);
+        if (now && now.text === seen.text && now.mtimeMs === seen.mtimeMs && isAbandoned(now)) {
+          await rm(path, { force: true });
+        }
+      });
+    } finally {
+      await releaseLock(claim, mine, background);
+    }
+  } catch (error) {
+    if (!sharingViolation(error)) unavailable(error);
   }
 }
 
-/** Removes the lock only while it is still ours. */
-async function releaseLock(lock: string, mine: string): Promise<void> {
-  await retryFileAccess(async () => {
-    if ((await readOwner(lock)) === mine) await rm(lock, { force: true });
-  });
+function releasedText(mine: Owner): string {
+  return JSON.stringify({ pid: 0, released: true, token: mine.token });
 }
 
-/**
- * The lock was taken over, or what the work read changed, while it ran: nothing was written, and
- * the work runs again.
- */
-export class LockLostError extends Error {}
-
-/** The caller timed out waiting for another holder. */
-export class LockBusyError extends Error {}
-
-/** The directory or lock file could not be created. No work has run. */
-export class LockUnavailableError extends Error {}
-
-function unavailable(error: unknown): never {
-  throw new LockUnavailableError(error instanceof Error ? error.message : String(error), {
-    cause: error,
-  });
+/** Use the same open file for the ownership check and the marker, even if the path changes. */
+async function markReleased(lock: string, mine: Owner): Promise<void> {
+  const handle = await open(lock, "r+");
+  try {
+    if ((await handle.readFile("utf8")) !== mine.text) return;
+    await handle.write(releasedText(mine), 0, "utf8");
+  } finally {
+    await handle.close();
+  }
 }
 
-/**
- * Throws when the lock no longer holds our token. Call it right before the write that commits
- * (the atomic rename over the file).
- */
+/** Try after 250 ms, 1 s and 4 s. Cleanup takes a claim but never starts a chain of claim cleanups. */
+function scheduleCleanup(lock: string, mine: Owner, delay = 250): void {
+  setTimeout(async () => {
+    try {
+      const owner = await readOwner(lock);
+      if (owner === mine.text || owner === releasedText(mine)) await removeAbandoned(lock, true);
+      const remaining = await readOwner(lock);
+      if (remaining !== mine.text && remaining !== releasedText(mine)) {
+        if (mine.temporary) await discardTemporary(mine.temporary);
+        return;
+      }
+    } catch {
+      // A sharing violation can outlast the foreground retries.
+    }
+    if (delay < 4_000) scheduleCleanup(lock, mine, delay * 4);
+  }, delay).unref();
+}
+
+/** Release failures never replace the result or exception of the protected work. */
+async function releaseLock(lock: string, mine: Owner, background = false): Promise<void> {
+  try {
+    await retryFileAccess(async () => {
+      if ((await readOwner(lock)) === mine.text) await rm(lock, { force: true });
+    });
+    if (mine.temporary) await discardTemporary(mine.temporary);
+  } catch {
+    await markReleased(lock, mine).catch(() => {});
+    if (!background) scheduleCleanup(lock, mine);
+  } finally {
+    activeTokens.delete(mine.token);
+  }
+}
+
+/** A reaper that has already revalidated its target can still be about to unlink it. */
+async function checkOwnership(lock: string, mine: Owner, wait: () => Promise<void>): Promise<void> {
+  const claim = `${lock}.claim`;
+  for (;;) {
+    try {
+      if ((await readOwner(claim)) === undefined) {
+        if ((await readOwner(lock)) !== mine.text) {
+          throw new LockLostError(`${lock} was taken over; trying again`);
+        }
+        return;
+      }
+      await removeAbandoned(claim);
+    } catch (error) {
+      if (!sharingViolation(error)) throw error;
+    }
+    await wait();
+  }
+}
+
+/** Call right before the write that commits (the atomic rename over the file). */
 export type LockFence = () => Promise<void>;
 
 /**
@@ -169,32 +276,24 @@ export async function withFileLock<T>(
   work: (fence: LockFence) => Promise<T>,
   options: { waitMs: number; busyMessage: string; onBusy?: () => void; signal?: AbortSignal },
 ): Promise<T> {
-  const token = randomUUID();
-  const mine = lockOwnerText(token);
-  const fence: LockFence = async () => {
-    const now = await retryFileAccess(() => readOwner(lock));
-    if (now !== mine) throw new LockLostError(`${lock} was taken over; trying again`);
+  const deadline = performance.now() + options.waitMs;
+  const wait = async () => {
+    const remaining = deadline - performance.now();
+    if (options.signal?.aborted || remaining <= 0) throw new LockBusyError(options.busyMessage);
+    await sleep(Math.min(20, remaining));
+    if (options.signal?.aborted || performance.now() >= deadline)
+      throw new LockBusyError(options.busyMessage);
   };
-  const start = performance.now();
   await retryFileAccess(() => mkdir(dirname(lock), { recursive: true, mode: 0o700 })).catch(
     unavailable,
   );
   for (;;) {
     if (options.signal?.aborted) throw new LockBusyError(options.busyMessage);
-    const acquired = await createExclusive(lock, mine).catch(async (error) => {
-      // Some Windows filesystems report a sharing violation for an existing lock.
-      try {
-        await lstat(lock);
-        return false;
-      } catch (statError) {
-        if (errorCode(statError) === "ENOENT") unavailable(error);
-        throw statError;
-      }
-    });
-    if (acquired) {
+    const mine = await createExclusive(lock);
+    if (mine) {
       try {
         if (options.signal?.aborted) throw new LockBusyError(options.busyMessage);
-        return await work(fence);
+        return await work(() => checkOwnership(lock, mine, wait));
       } catch (error) {
         if (!(error instanceof LockLostError)) throw error;
       } finally {
@@ -202,11 +301,8 @@ export async function withFileLock<T>(
       }
     } else {
       options.onBusy?.();
-      await removeAbandoned(lock, token);
+      await removeAbandoned(lock);
     }
-    const remaining = options.waitMs - (performance.now() - start);
-    if (options.signal?.aborted || remaining <= 0) throw new LockBusyError(options.busyMessage);
-    await sleep(Math.min(20, remaining));
-    if (performance.now() - start >= options.waitMs) throw new LockBusyError(options.busyMessage);
+    await wait();
   }
 }
