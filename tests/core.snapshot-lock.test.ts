@@ -255,8 +255,24 @@ it("returns the result on release failure and recovers the lock locally and acro
 it("keeps retrying background cleanup past 6 seconds of EBUSY until contention clears", async () => {
   const lock = file + ".lock";
   const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
-  const flushIo = () => new Promise<void>((resolve) => setImmediate(resolve));
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const realSetTimeout = globalThis.setTimeout;
+  const scheduled: Array<{ run: () => Promise<void>; delay: number }> = [];
+  const timeoutSpy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+    callback: (...args: unknown[]) => unknown,
+    delay?: number,
+    ...args: unknown[]
+  ) => {
+    if (typeof delay === "number" && delay >= 250) {
+      scheduled.push({
+        delay,
+        run: async () => {
+          await callback(...args);
+        },
+      });
+      return { unref: () => undefined } as unknown as ReturnType<typeof setTimeout>;
+    }
+    return realSetTimeout(callback, delay, ...args);
+  }) as typeof setTimeout);
   try {
     let blocked = true;
     vi.mocked(rm).mockImplementation(async (path, opts) => {
@@ -267,31 +283,26 @@ it("keeps retrying background cleanup past 6 seconds of EBUSY until contention c
       if (blocked && String(path) === lock) throw denied("EBUSY");
       return fs.open(path, ...args);
     });
-    let settled = false;
-    const work = withFileLock(lock, async () => "ok", options).finally(() => {
-      settled = true;
-    });
-    for (let i = 0; i < 40 && !settled; i++) {
-      await flushIo();
-      await vi.advanceTimersByTimeAsync(50);
-    }
-    await expect(work).resolves.toBe("ok");
-    // Unmarked lock remains while EBUSY persists for over 6 seconds.
-    for (let i = 0; i < 15; i++) {
-      await flushIo();
-      await vi.advanceTimersByTimeAsync(500);
+    await expect(withFileLock(lock, async () => "ok", options)).resolves.toBe("ok");
+
+    // Simulate over 6 seconds of sustained EBUSY across repeated background cleanup ticks.
+    let elapsedMs = 0;
+    while (elapsedMs < 6_500) {
+      const next = scheduled.shift();
+      expect(next).toBeDefined();
+      elapsedMs += next!.delay;
+      await next!.run();
     }
     expect(JSON.parse(await readFile(lock, "utf8"))).toMatchObject({ pid: process.pid });
+    expect(scheduled).toHaveLength(1);
 
-    // Once filesystem access recovers, background cleanup clears the orphaned lock for all processes.
+    // Once filesystem access recovers, the next cleanup tick removes the lock and stops retrying.
     blocked = false;
-    for (let i = 0; i < 10 && (await readdir(root)).length > 0; i++) {
-      await flushIo();
-      await vi.advanceTimersByTimeAsync(500);
-    }
+    await scheduled.shift()!.run();
     expect(await readdir(root)).toEqual([]);
+    expect(scheduled).toEqual([]);
   } finally {
-    vi.useRealTimers();
+    timeoutSpy.mockRestore();
     vi.mocked(rm).mockImplementation(fs.rm);
     vi.mocked(open).mockImplementation(fs.open);
   }
