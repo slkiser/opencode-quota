@@ -112,6 +112,7 @@ const PROVIDER_BINDINGS: Array<{ current: ReadPricingProviders }> = [];
 let LOADED: LoadedList | null = null;
 let REFRESH_IN_FLIGHT: { force: boolean; result: Promise<RefreshResult> } | null = null;
 let PROCESS_REFRESH_CHECKED = false;
+let PROCESS_LAST_ATTEMPT_AT: number | undefined;
 let BUNDLED_IDS: Pick<PriceListDescription, "bundledProviderIds" | "bundledModelIds"> | null = null;
 
 /**
@@ -431,10 +432,12 @@ async function refresh(force: boolean): Promise<RefreshResult> {
   if (!force && !missing && !stale) {
     return { updated: false, reason: "fresh" };
   }
-  const lastAttemptAt = previousState.lastAttemptAt;
+  const lastAttemptAt =
+    Math.max(previousState.lastAttemptAt ?? 0, PROCESS_LAST_ATTEMPT_AT ?? 0) || undefined;
   if (!force && lastAttemptAt && nowMs - lastAttemptAt < REFRESH_MIN_ATTEMPT_INTERVAL_MS) {
     return { updated: false, reason: "throttled" };
   }
+  PROCESS_LAST_ATTEMPT_AT = nowMs;
 
   const attempting: PricingRefreshStateV1 = {
     ...previousState,
@@ -596,4 +599,5 @@ export function __resetPricingSnapshotForTests(): void {
   LOADED = null;
   REFRESH_IN_FLIGHT = null;
   PROCESS_REFRESH_CHECKED = false;
+  PROCESS_LAST_ATTEMPT_AT = undefined;
 }

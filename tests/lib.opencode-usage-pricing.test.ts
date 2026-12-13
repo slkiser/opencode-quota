@@ -103,4 +103,47 @@ describe("configured Usage price snapshots", () => {
     ]);
     expect(same.fingerprint).toBe(first.fingerprint);
   });
+
+  it("reads legacy OpenCode 1 provider cost shapes and lets native providers win", async () => {
+    writeConfig(join(folders.configDir, "opencode.json"), {
+      provider: {
+        legacy: {
+          models: {
+            "demo/model": {
+              cost: {
+                input: 1,
+                output: 4,
+                cache_read: 0.25,
+                context_over_200k: { input: 2, output: 8, cache_read: 0.5, cache_write: 1 },
+              },
+            },
+            "demo/free": { cost: { input: 0, output: 0 } },
+          },
+        },
+        mixed: {
+          models: {
+            "demo/model": { cost: { input: 10, output: 20 } },
+          },
+        },
+      },
+      providers: {
+        mixed: {
+          models: {
+            "demo/model": { cost: { input: 3, output: 9 } },
+          },
+        },
+      },
+    });
+    const snapshot = await loadConfiguredUsagePrices(directory);
+    expect(snapshot.providers.legacy!["demo/model"]).toEqual([
+      { input: 1, output: 4, reasoning: 4, cache_read: 0.25, cache_write: 0 },
+      { input: 2, output: 8, reasoning: 8, cache_read: 0.5, cache_write: 1, context: 200_000 },
+    ]);
+    expect(snapshot.providers.legacy!["demo/free"]).toEqual([
+      { input: 0, output: 0, reasoning: 0, cache_read: 0, cache_write: 0 },
+    ]);
+    expect(snapshot.providers.mixed!["demo/model"]).toEqual([
+      { input: 3, output: 9, reasoning: 9, cache_read: 0, cache_write: 0 },
+    ]);
+  });
 });

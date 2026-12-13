@@ -86,22 +86,59 @@ function readRates(raw: unknown): readonly ConfiguredUsageRate[] | undefined {
   return entries.length > 0 && rates.length === 0 ? undefined : Object.freeze(rates);
 }
 
+/** Legacy OpenCode 1 `provider.<id>.models.<id>.cost` shape migrated in memory by OpenCode 2. */
+function readLegacyRate(raw: unknown, context?: number): ConfiguredUsageRate | undefined {
+  if (!isRecord(raw)) return undefined;
+  const input = own(raw, "input");
+  const output = own(raw, "output");
+  if (!isPrice(input) || !isPrice(output)) return undefined;
+  const read = Object.hasOwn(raw, "cache_read") ? raw.cache_read : 0;
+  const write = Object.hasOwn(raw, "cache_write") ? raw.cache_write : 0;
+  if (!isPrice(read) || !isPrice(write)) return undefined;
+  return Object.freeze({
+    input,
+    output,
+    reasoning: output,
+    cache_read: read,
+    cache_write: write,
+    ...(context === undefined ? {} : { context }),
+  });
+}
+
+function readLegacyRates(raw: unknown): readonly ConfiguredUsageRate[] | undefined {
+  if (!isRecord(raw)) return undefined;
+  const base = readLegacyRate(raw);
+  if (!base) return undefined;
+  if (!Object.hasOwn(raw, "context_over_200k") || raw.context_over_200k === undefined) {
+    return Object.freeze([base]);
+  }
+  const over200k = readLegacyRate(raw.context_over_200k, 200_000);
+  return over200k ? Object.freeze([base, over200k]) : undefined;
+}
+
 /** One frozen snapshot for a report location, with later explicit cost lists replacing earlier ones. */
 export async function loadConfiguredUsagePrices(directory: string): Promise<ConfiguredUsagePrices> {
   const providers: Record<string, Record<string, readonly ConfiguredUsageRate[]>> = Object.create(
     null,
   );
-  for (const { config } of await readOpenCodeConfigs(directory)) {
-    const configured = own(config, "providers");
-    if (!isRecord(configured)) continue;
-    for (const [providerID, provider] of Object.entries(configured)) {
+  const collect = (
+    section: unknown,
+    parse: (raw: unknown) => readonly ConfiguredUsageRate[] | undefined,
+  ) => {
+    if (!isRecord(section)) return;
+    for (const [providerID, provider] of Object.entries(section)) {
       const models = own(provider, "models");
       if (!isRecord(models)) continue;
       for (const [modelID, model] of Object.entries(models)) {
-        const rates = readRates(own(model, "cost"));
+        const rates = parse(own(model, "cost"));
         if (rates) (providers[providerID] ??= Object.create(null))[modelID] = rates;
       }
     }
+  };
+  for (const { config } of await readOpenCodeConfigs(directory)) {
+    // OpenCode 2 still migrates legacy `provider` entries in memory; native `providers` wins.
+    collect(own(config, "provider"), readLegacyRates);
+    collect(own(config, "providers"), readRates);
   }
   if (Object.keys(providers).length === 0) return EMPTY_CONFIGURED_USAGE_PRICES;
 

@@ -303,6 +303,27 @@ describe("refreshPricesIfDue", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it("throttles in memory when the cache directory is unwritable during discovery", async () => {
+    const { pricing, fetch, paths } = await start({
+      source: "auto",
+      autoRefreshDays: 7,
+      refreshConnectedProviders: true,
+    });
+    // Place a directory at the snapshot & state paths so writes fail cleanly without relying on chmod.
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(paths.snapshot, { recursive: true });
+    mkdirSync(paths.refreshState, { recursive: true });
+    pricing.usePricingProviders(async () => ({ providerIds: ["mistral"], missingModels: true }));
+    fetch.mockResolvedValue(
+      Response.json({ mistral: { models: { demo: { cost: { input: 2, output: 6 } } } } }),
+    );
+
+    await pricing.refreshPricesIfDue();
+    await pricing.refreshPricesIfDue();
+
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it("falls back to normal refresh when provider discovery fails", async () => {
     const { pricing, fetch } = await start({ ...STALE, refreshConnectedProviders: true });
     pricing.usePricingProviders(async () => {
