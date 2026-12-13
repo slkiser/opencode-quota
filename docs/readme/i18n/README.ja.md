@@ -113,6 +113,7 @@ OpenCode を再起動して `/quota` と入力します。上限を表示する�
 | [Gemini CLI](../providers.md#gemini-cli)\* | ビジネス |
 | GitHub Copilot | 個人 · [ビジネス](../providers.md#github-copilot)\* |
 | [Google AGY](../providers.md#google-agy-quick-setup)\* | 個人 · ビジネス |
+| [Google AGY (ACP)](../providers.md#google-agy-acp)\* | 個人 · ビジネス |
 | Ollama Cloud | 個人 |
 | OpenAI | 個人 · ビジネス |
 | OpenCode Go | 個人 |

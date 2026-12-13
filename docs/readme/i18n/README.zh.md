@@ -113,6 +113,7 @@ opencode plugin add @slkiser/opencode-quota
 | [Gemini CLI](../providers.md#gemini-cli)\* | 企业 |
 | GitHub Copilot | 个人 · [企业](../providers.md#github-copilot)\* |
 | [Google AGY](../providers.md#google-agy-quick-setup)\* | 个人 · 企业 |
+| [Google AGY (ACP)](../providers.md#google-agy-acp)\* | 个人 · 企业 |
 | Ollama Cloud | 个人 |
 | OpenAI | 个人 · 企业 |
 | OpenCode Go | 个人 |

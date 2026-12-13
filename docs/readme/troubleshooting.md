@@ -148,9 +148,11 @@ Run `/quota_status` first. Every known provider has a section named after its id
 
 Gemini CLI works only with Gemini Code Assist Standard or Enterprise (organization) accounts. Personal Google users should use [Google AGY](providers.md#google-agy-quick-setup) instead.
 
+For [Google AGY (ACP)](providers.md#google-agy-acp), check that `agy -p /usage --output-format json` returns limits with your Google login and that the [OpenCode service](#service-environment) can find `agy`. The table covers legacy Google AGY sign-ins and Gemini CLI.
+
 | Symptom           | Google AGY                                                                | Gemini CLI |
 | ----------------- | ------------------------------------------------------------------------- | --- |
-| Companion missing | Put `@anthonyhaussman/opencode-agy-auth` before `@slkiser/opencode-quota` in `opencode.json`. | Put `opencode-gemini-auth` before `@slkiser/opencode-quota` in `opencode.json`. |
+| Companion missing | Put a build of `@anthonyhaussman/opencode-agy-auth` with `google-agy` support before `@slkiser/opencode-quota` in `opencode.json`. | Put `opencode-gemini-auth` before `@slkiser/opencode-quota` in `opencode.json`. |
 | Login missing     | Run `opencode auth login google-agy`.                                     | Run `opencode auth login google`. |
 | Project missing   | Set `OPENCODE_AGY_PROJECT_ID` or `provider.google-agy.options.projectId`. | Set `provider.google.options.projectId`, `OPENCODE_GEMINI_PROJECT_ID`, `GOOGLE_CLOUD_PROJECT`, or `GOOGLE_CLOUD_PROJECT_ID`. |
 

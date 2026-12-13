@@ -1140,6 +1140,7 @@ const DEBUG_DETAILS = {
   "alibaba-token-plan": ALIBABA_TOKEN_PLAN_DETAILS,
   "google-gemini-cli": GOOGLE_DETAILS,
   "google-agy": GOOGLE_DETAILS,
+  "google-agy-acp": {},
   openrouter: {},
   commandcode: {},
   zai: {},

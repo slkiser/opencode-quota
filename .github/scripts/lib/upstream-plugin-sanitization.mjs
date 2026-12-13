@@ -179,7 +179,26 @@ async function verifySnapshotHasNoCredentials(
   }
 }
 
+// ACP-only builds delegate sign-in to agy. Require both published markers before
+// accepting a package without the old OAuth declarations, then scan every file.
+async function isAcpOnlySnapshot(root) {
+  const bundle = await readFile(path.join(root, "dist/index.js"), "utf8");
+  if (!bundle.includes('var AGY_ACP_PROVIDER_ID = "google-agy-acp";')) return false;
+  if (bundle.includes("AGY_CLIENT_ID") || bundle.includes("AGY_CLIENT_SECRET")) return false;
+  const declarations = await readFile(path.join(root, "dist/src/acp/constants.d.ts"), "utf8");
+  return declarations.includes('export declare const AGY_ACP_PROVIDER_ID = "google-agy-acp";');
+}
+
 export async function sanitizeUpstreamPluginSnapshot(pluginId, pluginRoot) {
+  if (pluginId === "opencode-agy-auth" && (await isAcpOnlySnapshot(pluginRoot))) {
+    return verifySnapshotHasNoCredentials(
+      pluginRoot,
+      "AGY OAuth credential",
+      [...AGY_UNREDACTED_CREDENTIAL_PATTERNS, /AGY_CLIENT_(?:ID|SECRET)/],
+      [],
+    );
+  }
+
   const sanitizers = SNAPSHOT_SANITIZERS[pluginId] ?? [];
   const redactedLabels = new Set();
   const capturedCredentialValues = new Set();

@@ -43,6 +43,29 @@ const KEPT_NAME = shown("Daily", "day", "Daily");
 const GROUP = { rows: [HOURLY, WEEKLY, FABLE, PREMIUM, RENAMED, KEPT_NAME] };
 
 describe("row facts", () => {
+  it("distinguishes the four ACP windows in the default sidebar and keeps custom names", () => {
+    const rows = ["gemini", "claude_gpt"].flatMap((family) =>
+      (["week", "five_hour"] as const).map((window) =>
+        visibleRow(
+          quotaRow(`google-agy-acp.${family}.${window === "week" ? "weekly" : window}`, {
+            window,
+            label: family === "gemini" ? "Gemini" : "Claude/GPT",
+          }),
+          {},
+        ),
+      ),
+    );
+    const group = { rows };
+    expect(rows.map((row) => rowFacts(row, group, place()).name)).toEqual([
+      "Gem 7d",
+      "Gem 5h",
+      "C/G 7d",
+      "C/G 5h",
+    ]);
+    expect(rowFacts({ ...rows[0]!, named: true, label: "Work" }, group, place()).name).toBe("Work");
+    expect(rowFacts(rows[0]!, group, place({ names: "label" })).name).toBe("Gemini");
+  });
+
   it.each([
     { names: "words", rowNames: "short", item: HOURLY, name: "1h" },
     { names: "words", rowNames: "short", item: FABLE, name: "Fable" },

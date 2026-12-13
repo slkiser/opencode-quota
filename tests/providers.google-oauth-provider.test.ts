@@ -13,6 +13,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...actual, readFile: fsMocks.readFile };
 });
 
+import { matchesQuotaProviderCurrentSelection } from "../src/core/selection.js";
 import {
   clearAntigravityLoginMemoryForTests,
   findAntigravityGoogleLogins,
@@ -310,7 +311,19 @@ describe("Google AGY rows", () => {
     expect(new Set(fetched.rows.map((row) => row.account))).toEqual(new Set(["work"]));
   });
 
+  it("maps the agy bridge provider to Google AGY even without a qualified model", () => {
+    expect(
+      matchesQuotaProviderCurrentSelection({
+        provider: googleAgyProvider,
+        currentProviderID: "agy",
+        currentModel: "gemini",
+      }),
+    ).toBe(true);
+  });
+
   it.each([
+    ["agy/gpt-4", true],
+    ["google-agy-acp/gpt-4", false],
     ["google-agy/gpt-4", true],
     ["opencode-agy-auth/gpt-4", true],
     ["google-agy-auth/gpt-4", true],
