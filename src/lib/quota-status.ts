@@ -1120,6 +1120,12 @@ const DEBUG_DETAILS = {
     auth_method: oneOf("chatgpt-token-sharing"),
     token_status: oneOf("api key", "failed", "expired", "valid"),
     token_expires_at: time,
+    // The Codex CLI sign-in a Sign in with ChatGPT login falls back to (#316). Its account id is
+    // never shown, only whether it matches the login's own.
+    codex_cli_state: oneOf("off", "configured", "missing", "unavailable"),
+    codex_cli_sign_in: oneOf("~/.codex/auth.json", "$CODEX_HOME/auth.json"),
+    codex_cli_account: oneOf("same", "different", "unknown"),
+    codex_cli_expires_at: time,
   },
   cursor: {
     plan: oneOf("Pro", "Pro Plus", "Ultra", "none"),

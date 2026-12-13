@@ -3,19 +3,21 @@
  */
 
 import type { DebugDetail } from "../core/types.js";
+import { type CodexCliAuth, readCodexCliAuth } from "../lib/codex-cli-auth.js";
 import type { QuotaProvider, QuotaProviderContext } from "../lib/entries.js";
 import {
   type OpenAILogin,
+  isTokenSharingLogin,
   type OpenAIResult,
   openaiLoginsIdentity,
   queryOpenAIQuota,
   readOpenAIAuthCached,
   readOpenAILogins,
 } from "../lib/openai.js";
-import type { CredentialRow } from "../lib/opencode-auth.js";
 import { isCanonicalProviderAvailable } from "../lib/provider-availability.js";
 import { modelProviderIncludesAny } from "../lib/provider-model-matching.js";
 import { resolveQuotaProviderSessionModelIdentity } from "../lib/quota-providers.js";
+import type { ResolvedAuthIdentity } from "../lib/resolved-auth-identity.js";
 import {
   type AccountResult,
   FIVE_HOUR,
@@ -30,15 +32,14 @@ import {
 } from "./contract.js";
 import { statusDetailsFromRecord } from "./result-helpers.js";
 
-/**
- * OpenCode 2's "Sign in with ChatGPT" login. Its token is scoped to
- * api.openai.com, and ChatGPT's usage endpoint rejects it with HTTP 401
- * `no_matching_rule` (#316), so it gets a status row instead of a request.
- */
-const TOKEN_SHARING_METHOD_ID = "chatgpt-token-sharing";
-
-function isTokenSharingLogin(row: CredentialRow): boolean {
-  return row.value.methodID === TOKEN_SHARING_METHOD_ID;
+/** OpenCode 2's Sign in with ChatGPT token cannot query ChatGPT usage (#316). */
+async function cliSource(ctx: QuotaProviderContext, logins: readonly OpenAILogin[]) {
+  if (
+    ctx.config?.openaiCodexCliSource !== true ||
+    !logins.some(({ row, oauth }) => isTokenSharingLogin(row) && oauth?.state === "configured")
+  )
+    return undefined;
+  return readCodexCliAuth();
 }
 
 /** A row that says why a login has no ChatGPT quota number. */
@@ -52,6 +53,21 @@ function statusRow(text: string): ProviderRow {
     prominence: "primary",
     text,
   };
+}
+
+const TOKEN_SHARING_STATUS = "ChatGPT quota unavailable for Sign in with ChatGPT";
+
+function accountMatch(login: OpenAILogin, cli: CodexCliAuth): "same" | "different" | "unknown" {
+  const account = login.oauth?.state === "configured" ? login.oauth.accountId : undefined;
+  if (!account || cli.state !== "configured" || !cli.accountId) return "unknown";
+  return account === cli.accountId ? "same" : "different";
+}
+
+/** A rejected or expired CLI sign-in needs `codex login`; a network failure does not. */
+function isAuthFailure(result: OpenAIResult): boolean {
+  if (result.success) return false;
+  if (result.error === "Token expired") return true;
+  return result.facts?.status === 401 || result.facts?.status === 403;
 }
 
 /**
@@ -106,7 +122,6 @@ function activeLoginStatusDetails(logins: readonly OpenAILogin[]): DebugDetail[]
   return statusDetailsFromRecord({
     auth_configured: isKey || login ? "true" : "false",
     auth_source: isKey ? activeRow.integrationId : (login?.sourceKey ?? "(none)"),
-    // OpenCode 2's sign-in method, e.g. chatgpt-token-sharing ("Sign in with ChatGPT").
     auth_method: typeof activeRow.value.methodID === "string" ? activeRow.value.methodID : "(none)",
     token_status: tokenStatus(active),
     token_expires_at: expiresAt ? new Date(expiresAt).toISOString() : "(none)",
@@ -159,11 +174,47 @@ async function fetchActiveLoginQuota(
   };
 }
 
+// The store gives each read a fresh context. Remember only its opaque identity so a
+// concurrent `codex login` cannot put the new sign-in's quota under the old cache key,
+// without breaking CLI quota when a second unrelated OpenAI login fails to resolve.
+type ExpectedIdentityCheck =
+  | { state: "failed" }
+  | {
+      state: "resolved";
+      identity: ResolvedAuthIdentity | null;
+      cliKey: ResolvedAuthIdentity | null;
+    };
+
+const expectedIdentity = new WeakMap<QuotaProviderContext, ExpectedIdentityCheck>();
+
+async function sharingCliIdentity(
+  logins: readonly OpenAILogin[],
+  cli: CodexCliAuth | undefined,
+): Promise<ResolvedAuthIdentity | null> {
+  const sharingLogins = logins.filter(
+    ({ row, oauth }) =>
+      isTokenSharingLogin(row) && row.resolveError === undefined && oauth?.state === "configured",
+  );
+  return openaiLoginsIdentity(sharingLogins, cli);
+}
+
 export const openaiProvider: QuotaProvider = {
   id: "openai",
   cachePolicy: {
     kind: "resolved-auth",
-    resolveIdentity: async () => openaiLoginsIdentity(await readOpenAILogins()),
+    resolveIdentity: async (ctx) => {
+      // The store can still fetch after a failed or timed-out lookup.
+      const enabled = ctx.config?.openaiCodexCliSource === true;
+      if (enabled) expectedIdentity.set(ctx, { state: "failed" });
+      const logins = await readOpenAILogins();
+      const cli = await cliSource(ctx, logins);
+      const identity = await openaiLoginsIdentity(logins, cli);
+      if (enabled) {
+        const cliKey = identity === null ? await sharingCliIdentity(logins, cli) : null;
+        expectedIdentity.set(ctx, { state: "resolved", identity, cliKey });
+      }
+      return identity;
+    },
   },
 
   async isAvailable(ctx: QuotaProviderContext): Promise<boolean> {
@@ -186,17 +237,69 @@ export const openaiProvider: QuotaProvider = {
         ?.providerId;
     const logins = sortActiveLoginsFirst(await readOpenAILogins(), currentIntegrationId);
     const requestTimeoutMs = ctx.config?.requestTimeoutMs;
+    const cli = await cliSource(ctx, logins);
+    const expected = expectedIdentity.get(ctx);
+    const identityChanged =
+      cli?.state === "configured" &&
+      expected !== undefined &&
+      (expected.state === "failed" ||
+        (expected.identity !== null
+          ? expected.identity !== (await openaiLoginsIdentity(logins, cli))
+          : expected.cliKey !== (await sharingCliIdentity(logins, cli))));
+    const sharing = logins.find(({ row }) => isTokenSharingLogin(row));
+    const match = cli && sharing ? accountMatch(sharing, cli) : undefined;
+    // A single unverified result belongs to the CLI alone. Never give it the OpenCode alias.
+    const cliOnly = logins.length === 1 && cli?.state === "configured" && match === "unknown";
+    let cliRequest: Promise<OpenAIResult> | undefined;
     // Names span every stored account (OAuth and API key) so numbering and the
     // `(active)` marker match the accounts OpenCode actually holds.
     const accounts = await fetchEachLogin({
       providerName: "OpenAI",
-      logins,
+      logins: cliOnly
+        ? logins.map((login) => ({ ...login, row: { ...login.row, label: "" } }))
+        : logins,
       numberUnnamed: (row) => row.value.type === "api",
-      async fetchLogin({ row, oauth: login }) {
+      async fetchLogin(entry) {
+        const { row, oauth: login } = entry;
         if (isTokenSharingLogin(row)) {
+          const unavailable = (text: string) => ({ rows: [statusRow(text)], errors: [] });
+          if (!cli || cli.state === "missing" || login?.state !== "configured")
+            return unavailable(TOKEN_SHARING_STATUS);
+          if (cli.state === "unavailable")
+            return unavailable(`${TOKEN_SHARING_STATUS}: ${cli.detail}`);
+          const verdict = accountMatch(entry, cli);
+          if (verdict === "different")
+            return unavailable(
+              "ChatGPT quota unavailable: the Codex CLI sign-in belongs to a different ChatGPT account. Run `codex login` to switch it.",
+            );
+          if (verdict === "unknown" && !cliOnly)
+            return unavailable(
+              "ChatGPT quota unavailable: cannot verify the Codex CLI account across multiple OpenAI logins.",
+            );
+          if (identityChanged)
+            return unavailable(
+              "Cannot verify the Codex CLI sign-in for this check. Refresh quota.",
+            );
+          if (cli.expiresAt !== undefined && cli.expiresAt <= Date.now()) {
+            return {
+              rows: [],
+              errors: [fetchError("Codex CLI: Token expired. Run `codex login` to renew it.")],
+            };
+          }
+          cliRequest ??= queryOpenAIQuota({ requestTimeoutMs, auth: cli });
+          const result = await cliRequest;
+          if (!result.success) {
+            const hint = isAuthFailure(result) ? ". Run `codex login` to renew it." : "";
+            return {
+              rows: [],
+              errors: [fetchError(`Codex CLI: ${result.error}${hint}`, result.facts)],
+            };
+          }
+          const plan = result.label.match(/^OpenAI \((.*)\)$/u)?.[1];
           return {
-            rows: [statusRow("ChatGPT quota unavailable for Sign in with ChatGPT")],
+            rows: quotaWindowRows(result),
             errors: [],
+            fallbackName: `OpenAI (Codex CLI${plan ? `, ${plan}` : ""})`,
           };
         }
         if (row.value.type === "api") {
@@ -221,7 +324,19 @@ export const openaiProvider: QuotaProvider = {
       },
     });
 
-    const debug = activeLoginStatusDetails(logins);
+    const debug = [
+      ...activeLoginStatusDetails(logins),
+      ...statusDetailsFromRecord({
+        codex_cli_state:
+          ctx.config?.openaiCodexCliSource === true ? cli?.state : sharing ? "off" : undefined,
+        codex_cli_sign_in: cli?.location,
+        codex_cli_account: match,
+        codex_cli_expires_at:
+          cli?.state === "configured" && cli.expiresAt !== undefined
+            ? new Date(cli.expiresAt).toISOString()
+            : undefined,
+      }),
+    ];
     if (accounts.length > 0) return { attempted: true, accounts, debug };
     return { ...(await fetchActiveLoginQuota(requestTimeoutMs)), debug };
   },

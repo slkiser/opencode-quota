@@ -32,6 +32,7 @@ import {
   rowFacts,
 } from "./row-facts.js";
 import {
+  compactName,
   type Group,
   pickRow,
   statusGroups,
@@ -405,7 +406,7 @@ type CollapsedInput = {
  */
 function collapsedName(groups: Group[], group: Group, width: number): string {
   const accounts = groups.filter((other) => other.providerId === group.providerId).length;
-  const name = accounts === 1 && columnsOf(group.title) > width ? group.name : group.title;
+  const name = accounts === 1 && columnsOf(group.title) > width ? compactName(group) : group.title;
   return fit(name, width);
 }
 
@@ -499,7 +500,7 @@ function statusName(input: StatusInput, group: Group): string {
       .filter((other) => other.providerId === group.providerId)
       .map((other) => other.account),
   ).size;
-  return accounts > 1 ? group.title : group.name;
+  return accounts > 1 ? group.title : compactName(group);
 }
 
 /**

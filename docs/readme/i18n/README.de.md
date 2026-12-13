@@ -147,7 +147,7 @@ Melde dich mit `/connect` an, und der Anbieter erscheint. Schalte Anbieter in `/
 
 \* Verlinkte Namen brauchen einen Schritt mehr; die übrigen funktionieren, sobald du angemeldet bist. [Was jeder Anbieter meldet](../providers.md#pre-configured-providers).
 
-- OpenAI ChatGPT braucht einen Codex-Login ([so geht's](../providers.md#openai-and-xai)).
+- Für das ChatGPT-Kontingent brauchst du eine Codex-Anmeldung in OpenCode. Bei **Sign in with ChatGPT** kannst du das [Kontingent der Codex CLI aktivieren](../providers.md#openai-and-xai).
 - Gemini CLI braucht ein Konto für Gemini Code Assist Standard oder Enterprise; private Google-Konten nutzen Google AGY.
 - Business-Tarife der chinesischen Anbieter zeigen nur die Nutzung deines eigenen API-Schlüssels (Alibaba Token Plan: eine Credits-Zeile pro Platz).
 - API-Schlüssel kommen aus OpenCode oder aus einer [Umgebungsvariable](../providers.md#api-keys).

@@ -154,6 +154,7 @@ export const SETTINGS_SCHEMA = {
   "providers.cursor.includedApiUsd": USD,
   "providers.cursor.billingCycleStartDay": { ...whole(1, 28), nullable: true, default: null },
   "providers.opencode.monthlyLimitUsd": USD,
+  "providers.openai.codexCliSource": bool(false),
   "providers.checking.minIntervalMs": above0(300_000),
   "providers.checking.requestTimeoutMs": above0(5_000),
   "providers.checking.waitForQuotaReset": bool(true),

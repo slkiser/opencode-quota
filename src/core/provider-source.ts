@@ -79,7 +79,7 @@ export function providerContext(
   model?: SessionModel,
 ): QuotaProviderContext {
   const { settings, fromFile } = loaded;
-  const { anthropic, cursor, opencode } = settings.providers;
+  const { anthropic, cursor, opencode, openai } = settings.providers;
   return {
     client: host.client,
     resolveRuntimeProviderIds: createRuntimeProviderIdResolver(host.client),
@@ -91,6 +91,7 @@ export function providerContext(
       cursorIncludedApiUsd: cursor.includedApiUsd ?? undefined,
       cursorBillingCycleStartDay: cursor.billingCycleStartDay ?? undefined,
       opencodeMonthlyLimit: opencode.monthlyLimitUsd ?? undefined,
+      openaiCodexCliSource: openai.codexCliSource,
       requestTimeoutMs: settings.providers.checking.requestTimeoutMs,
       requestTimeoutMsConfigured: fromFile.includes("providers.checking.requestTimeoutMs"),
       enabledProviders: registryProviderIds(registeredProviders(host), settings.providers.off),
@@ -227,6 +228,8 @@ function providerSettingsKey(
       ]);
     case "opencode":
       return JSON.stringify([config.opencodeMonthlyLimit]);
+    case "openai":
+      return config.openaiCodexCliSource ? JSON.stringify(["codex-cli"]) : "";
     case QUOTA_PROVIDERS_AGGREGATE_ID:
       return JSON.stringify(definition ?? config.quotaProviders ?? []);
     default:

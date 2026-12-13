@@ -60,6 +60,17 @@ export type Group = {
   unchecked: boolean;
 };
 
+/** Compact surfaces may omit the plan, but CLI quota must still name its source, including after a login alias. */
+export function compactName(group: Group): string {
+  if (
+    group.providerId === "openai" &&
+    /(?:^| \()Codex CLI(?:, |\)$|$)/u.test(group.account ?? "")
+  ) {
+    return group.id.endsWith(".codex_credits") ? `${group.name} (Codex CLI)` : "Codex CLI";
+  }
+  return group.name;
+}
+
 /** `ids` first in the given order, then the rest in their own order. */
 export function ordered<T>(
   items: readonly T[],

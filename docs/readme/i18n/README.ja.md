@@ -147,7 +147,7 @@ OpenCode を再起動して `/quota` と入力します。上限を表示する�
 
 \* リンク付きの名前は、追加の手順が 1 つ必要です。それ以外はログインするだけで使えます。[各プロバイダーが報告する内容](../providers.md#pre-configured-providers)。
 
-- OpenAI の ChatGPT には Codex でのログインが必要です（[方法](../providers.md#openai-and-xai)）。
+- ChatGPT のクォータを確認するには、OpenCode で Codex にログインします。**Sign in with ChatGPT** を使う場合は、[Codex CLI のクォータを有効にしてください](../providers.md#openai-and-xai)。
 - Gemini CLI には Gemini Code Assist Standard または Enterprise のアカウントが必要です。個人の Google アカウントは Google AGY を使ってください。
 - 中国のプロバイダーのビジネスプランでは、あなた自身の API キーの使用量だけが表示されます（Alibaba Token Plan：シートごとに Credits 行 1 つ）。
 - API キーは OpenCode または[環境変数](../providers.md#api-keys)から取得されます。
