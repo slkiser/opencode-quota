@@ -7,6 +7,9 @@
  * - Refreshes are single-flight per cache identity and keep a minimum interval (by default 30 s after a turn,
  *   none for a manual or retry refresh); failures back off from 1 to 15 minutes, or until the
  *   provider's own retry time.
+ * - Automatic checks of a saved identity share its own lock across OpenCode processes. Under
+ *   that lock a waiter reads the last saved check before deciding whether to fetch. Only the
+ *   short merge and write hold the snapshot file's lock.
  * - Every snapshot, refresh, login-change and settings-change pass is one operation: it reads
  *   the providers and who each one is signed in as once, and keeps both to its end. A login,
  *   settings or session model change starts a new generation: an older operation stores nothing and
@@ -28,12 +31,13 @@
  *   keeps the last check's part in memory only, never in the file, like its debug details.
  * - Subscribers hear of every change: a fetch, the rows read from the file at the start, and a
  *   change in which providers are on.
- * - Each snapshot write saves all the store keeps. A write that saved nothing (another process
- *   kept the file's lock) is made up by the next one, and `dispose` tries once more.
+ * - Each snapshot write saves all the store keeps. An automatic check retries a busy writer
+ *   once under its login lock. The next write and `dispose` also cover any unsaved entries.
  * - Reads from OpenCode and provider fetches have time limits, so `dispose` always ends.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { sanitizeSingleLineDisplaySnippet } from "../lib/display-sanitize.js";
+import { LockBusyError, LockUnavailableError, withFileLock } from "../lib/file-lock.js";
 import { withOpenCodeConfigReadScope } from "../lib/opencode-config-files.js";
 import type {
   QuotaExportEntry,
@@ -138,6 +142,12 @@ export type StoreSource = {
   providerIdsForModel?: (model: SessionModel) => string[];
   /** By provider id, the row id prefixes serving a session's model (`currentModelRowPrefixes`). */
   rowPrefixesForModel?: (model: SessionModel) => Record<string, string[]>;
+};
+
+type ProviderCheck = {
+  /** Manual checks and new generations can stop waiting for another process's lock. */
+  wait: AbortController;
+  result: Promise<"checked" | "skipped">;
 };
 
 type RefreshReason = "poll" | "turn" | "manual" | "retry";
@@ -468,7 +478,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
   const lastChecksFromFile = new Map<string, LastCheck>();
   /** A login change or settings recheck ended those waits, also before the file was read. */
   let fileWaitsEnded = false;
-  const inFlight = new Map<string, Promise<boolean>>();
+  const inFlight = new Map<string, ProviderCheck>();
   /** Running fetches per cache identity (an old one may still run after a login change). */
   const fetching = new Map<string, number>();
   /** The last operation per session, or per credential source for callers without a session. */
@@ -484,8 +494,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
   let loaded: Promise<void> | undefined;
   let writing: Promise<void> | undefined;
   let writeAgain = false;
-  /** The last write saved nothing (another process kept the file's lock, say). */
-  let unsaved = false;
+  let lastWrite: "saved" | "busy" | "failed" = "saved";
   /** Names this store in its snapshots, so a TUI can tell a restarted server apart. */
   const serverId = randomUUID();
   let revision = 0;
@@ -526,21 +535,29 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     return operation.generation === generation;
   }
 
-  function adopt(saved: SavedState): void {
-    for (const [key, entry] of saved.entries) {
-      const ours = entries.get(key);
-      if (!ours || (ours.checkedAtMs ?? 0) < (entry.checkedAtMs ?? 0)) {
-        entries.set(key, { ...entry, persist: true, debug: [] });
-      } else {
-        ours.notices = joinNotices(ours.notices, entry.notices);
-      }
+  function adoptEntry(key: string, entry: SavedEntry): boolean {
+    const ours = entries.get(key);
+    if (!ours || (ours.checkedAtMs ?? 0) < (entry.checkedAtMs ?? 0)) {
+      entries.set(key, { ...entry, persist: true, debug: [] });
+      return true;
     }
+    ours.notices = joinNotices(ours.notices, entry.notices);
+    return false;
   }
 
-  /** Ends the file's waits: those read already and those a first read still brings. */
-  function endFileWaits(): void {
+  function adopt(saved: SavedState): void {
+    for (const [key, entry] of saved.entries) adoptEntry(key, entry);
+  }
+
+  /** Forget saved check times, including those a first read still brings. */
+  function forgetSavedChecks(): void {
     fileWaitsEnded = true;
     lastChecksFromFile.clear();
+  }
+
+  /** Only pending lock waits use this signal. Fetches already running finish and save. */
+  function endFileWaits(): void {
+    for (const check of inFlight.values()) check.wait.abort();
   }
 
   /** `lastChecksFromFile` of a provider whose login can't be saved; none for one that can. */
@@ -550,13 +567,15 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
 
   function load(): Promise<void> {
     loaded ??= deps.file
-      ? readSavedState(deps.file).then((saved) => {
-          adopt(saved);
-          if (fileWaitsEnded) return;
-          for (const [providerId, lastCheck] of saved.lastChecks) {
-            lastChecksFromFile.set(providerId, lastCheck);
-          }
-        })
+      ? readSavedState(deps.file)
+          .then((saved) => {
+            adopt(saved);
+            if (fileWaitsEnded) return;
+            for (const [providerId, lastCheck] of saved.lastChecks) {
+              lastChecksFromFile.set(providerId, lastCheck);
+            }
+          })
+          .catch((error) => log(`could not read the quota snapshot: ${errorMessage(error)}`))
       : Promise.resolve();
     return loaded;
   }
@@ -588,9 +607,9 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     try {
       const options = { now, noticeMaxAgeMs: RESET_NOTICE_KEEP_MS };
       adopt(await writeSavedState(file, { entries: saved, lastChecks }, options));
-      unsaved = false;
+      lastWrite = "saved";
     } catch (error) {
-      unsaved = true;
+      lastWrite = error instanceof LockBusyError ? "busy" : "failed";
       log(`could not save the quota snapshot: ${errorMessage(error)}`);
     }
   }
@@ -833,15 +852,13 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     }
   }
 
-  /** True when a fetch ran; a manual caller joining a skipped pass must still fetch. */
-  async function refreshProviderNow(
+  function dueNow(
     operation: Operation,
     provider: StoreProvider,
+    where: ResolvedKey,
     reason: RefreshReason,
-  ): Promise<boolean> {
+  ): boolean {
     const providerKey = provider.key ?? provider.id;
-    const where = operation.keys.get(providerKey);
-    if (!where) return false;
     const minIntervalMs = provider.minIntervalMs ?? operation.source.minIntervalMs;
     const entry = entries.get(where.key);
     const memoryLastCheck = lastCheckOf(entry);
@@ -859,49 +876,140 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
       provider.minIntervalMs === undefined
         ? Math.min(minIntervalMs, TURN_MIN_INTERVAL_MS)
         : minIntervalMs;
-    if (!isDue(last, reason, intervalMs, now(), provider.minIntervalMs)) return false;
+    return isDue(last, reason, intervalMs, now(), provider.minIntervalMs);
+  }
+
+  /** Views with the same identity share the rows, even across credential scopes. */
+  function emitFor(providerKey: string, key: string): void {
+    forgetInactiveSessions();
+    for (const view of views.values()) {
+      if (view.keys.get(providerKey)?.key === key) emit(view);
+    }
+  }
+
+  /** A manual caller joining a skipped pass must still fetch. */
+  async function refreshProviderNow(
+    operation: Operation,
+    provider: StoreProvider,
+    where: ResolvedKey,
+    reason: RefreshReason,
+    started: () => void,
+    signal: AbortSignal,
+  ): ProviderCheck["result"] {
+    if (!dueNow(operation, provider, where, reason)) return "skipped";
+    const { file } = deps;
+    if (!file || !where.persist || reason === "manual" || provider.minIntervalMs === 0) {
+      started();
+      return fetchAndRecord(operation, provider, where);
+    }
+
+    const lock = `${file}.check-${hashText(where.key, 32)}.lock`;
+    try {
+      return await withFileLock(
+        lock,
+        async (fence) => {
+          const saved = await readSavedState(file).catch((error) => {
+            log(`could not read the quota snapshot: ${errorMessage(error)}`);
+            return undefined;
+          });
+          if (!saved || disposed || !isCurrent(operation)) return "skipped";
+          const entry = saved.entries.get(where.key);
+          if (entry && adoptEntry(where.key, entry))
+            emitFor(provider.key ?? provider.id, where.key);
+          if (!dueNow(operation, provider, where, reason)) return "skipped";
+          await fence();
+          if (disposed || !isCurrent(operation)) return "skipped";
+          started();
+          const checked = await fetchAndRecord(operation, provider, where);
+          // The next holder must see this check, including its retry time, before it decides.
+          await flush();
+          // Allow one more two-second writer wait after contention. Other failures (for
+          // example a read-only directory) cannot be fixed by waiting for another writer.
+          if (lastWrite === "busy") {
+            if (!writing) persist();
+            await flush();
+          }
+          return checked;
+        },
+        {
+          waitMs: timeouts.readMs,
+          busyMessage: `another process is checking ${provider.id}`,
+          onBusy: started,
+          signal,
+        },
+      );
+    } catch (error) {
+      // A busy login never authorizes a duplicate request. A read-only snapshot directory
+      // still permits individual checks, as when the store runs in memory.
+      if (error instanceof LockBusyError) return "skipped";
+      if (!(error instanceof LockUnavailableError)) throw error;
+      log(`could not lock the ${provider.id} check: ${errorMessage(error)}`);
+      if (disposed || !isCurrent(operation)) return "skipped";
+      started();
+      return fetchAndRecord(operation, provider, where);
+    }
+  }
+
+  async function fetchAndRecord(
+    operation: Operation,
+    provider: StoreProvider,
+    where: ResolvedKey,
+  ): ProviderCheck["result"] {
+    const providerKey = provider.key ?? provider.id;
     const result = await fetchProvider(provider, where.key);
     // A fetch is stored only under the account it read. A login change (new generation) or
     // another account now (same generation) drops its answer.
-    if (!isCurrent(operation)) return true;
+    if (!isCurrent(operation)) return "checked";
     const after = await withOpenCodeConfigReadScope(() => resolveKey(provider, operation.scope), {
       fresh: true,
     });
-    if (!isCurrent(operation)) return true;
+    if (!isCurrent(operation)) return "checked";
     if (after.key !== where.key) {
       operation.keys.set(providerKey, after);
-      return true;
+      return "checked";
     }
     record(provider, where, result);
-    // Providers with the same identity share new rows across scopes; each view still reads
-    // its own keys for providers whose credential source differs.
-    forgetInactiveSessions();
-    for (const view of views.values()) {
-      if (view.keys.get(providerKey)?.key === where.key) emit(view);
-    }
-    return true;
+    // A manual request after publication needs a new check. Other processes still wait
+    // on the login lock until these rows have been saved.
+    inFlight.delete(where.key);
+    emitFor(providerKey, where.key);
+    return "checked";
   }
 
   function refreshProvider(
     operation: Operation,
     provider: StoreProvider,
     reason: RefreshReason,
+    started: () => void,
   ): Promise<void> {
     // A stale operation never joins or starts a refresh: one of the new generation would join
     // its run, which fetches nothing.
     if (disposed || !isCurrent(operation)) return Promise.resolve();
-    const key = operation.keys.get(provider.key ?? provider.id)?.key;
-    if (key === undefined) return Promise.resolve();
+    const where = operation.keys.get(provider.key ?? provider.id);
+    if (!where) return Promise.resolve();
+    const { key } = where;
     const running = inFlight.get(key);
-    if (running)
-      return running.then((checked) => {
-        if (!checked && reason === "manual") return refreshProvider(operation, provider, reason);
+    if (running) {
+      started();
+      if (reason === "manual") running.wait.abort();
+      return running.result.then((result) => {
+        if (result === "skipped" && reason === "manual")
+          return refreshProvider(operation, provider, reason, started);
       });
-    const run = refreshProviderNow(operation, provider, reason).finally(() => {
-      if (inFlight.get(key) === run) inFlight.delete(key);
+    }
+    const wait = new AbortController();
+    const result = refreshProviderNow(
+      operation,
+      provider,
+      where,
+      reason,
+      started,
+      wait.signal,
+    ).finally(() => {
+      if (inFlight.get(key)?.result === result) inFlight.delete(key);
     });
-    inFlight.set(key, run);
-    return run.then(() => {});
+    inFlight.set(key, { wait, result });
+    return result.then(() => {});
   }
 
   /** The providers a refresh asks: all of them, `providerIds`, or those serving `model`. */
@@ -917,11 +1025,30 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
       : providers;
   }
 
-  async function runRefresh(operation: Operation, options: RefreshOptions): Promise<void> {
-    const providers = providersToRefresh(operation, options);
-    await Promise.all(
-      providers.map((provider) => refreshProvider(operation, provider, options.reason)),
-    );
+  async function runRefresh(
+    operation: Operation,
+    options: RefreshOptions,
+    mode: "wait" | "background" = "wait",
+  ): Promise<void> {
+    // Only definitions of the same provider need to start in registration order. A snapshot
+    // reports the checks that started without waiting for network replies or busy locks.
+    const starts = new Map<string, Promise<void>>();
+    const checks: Promise<void>[] = [];
+    for (const provider of providersToRefresh(operation, options)) {
+      const begin = () =>
+        new Promise<void>((started) => {
+          const check = refreshProvider(operation, provider, options.reason, started);
+          checks.push(check);
+          void check.then(started, started);
+        });
+      const previous = starts.get(provider.id);
+      starts.set(provider.id, previous ? previous.then(begin) : begin());
+    }
+    await Promise.all(starts.values());
+    const done = Promise.all(checks);
+    if (mode === "wait") await done;
+    else
+      track(done).catch((error) => log(`background quota refresh failed: ${errorMessage(error)}`));
   }
 
   /** An operation of the current generation: a login or settings change meanwhile reads again. */
@@ -952,6 +1079,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
   function supersede(reason: RefreshReason, failure: string): void {
     forgetInactiveSessions();
     generation += 1;
+    endFileWaits();
     inFlight.clear();
     const targets: Array<{ model?: SessionModel; sessionID?: string }> = views.size
       ? [...views.values()]
@@ -981,9 +1109,15 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
         readSession(options.sessionID);
         return withCurrentOperation(options.model, options.sessionID, async (operation) => {
           if (options.refresh !== false) {
-            track(runRefresh(operation, { reason: "poll" })).catch((error) => {
-              log(`background quota refresh failed: ${errorMessage(error)}`);
-            });
+            await runRefresh(operation, { reason: "poll" }, "background");
+            if (!isCurrent(operation)) {
+              return withCurrentOperation(
+                options.model,
+                options.sessionID,
+                async (current) => buildSnapshot(current),
+                true,
+              );
+            }
           }
           return buildSnapshot(operation);
         });
@@ -1022,7 +1156,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
         if (!entry.persist) entries.delete(key);
       }
       // The new login is checked at once, not after the wait of a login before it.
-      endFileWaits();
+      forgetSavedChecks();
       supersede("poll", "quota refresh after a login change failed");
     },
 
@@ -1033,7 +1167,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
         return;
       }
       for (const entry of entries.values()) entry.failures = 0;
-      endFileWaits();
+      forgetSavedChecks();
       // A manual refresh waits for no interval: every provider is checked again now.
       supersede("manual", "quota recheck after a settings change failed");
     },
@@ -1046,11 +1180,12 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
 
     async dispose() {
       disposed = true;
+      endFileWaits();
       listeners.clear();
       while (tasks.size > 0) await Promise.allSettled(tasks);
       await flush();
       // A write that saved nothing gets one more try; each write saves all the store keeps.
-      if (unsaved) {
+      if (lastWrite !== "saved") {
         persist();
         await flush();
       }

@@ -107,7 +107,7 @@ To write one yourself, add it to `providers.custom` in `settings.jsonc` ([where]
 - **Identity:** `id` is the stable identity; add `providerId` only when it differs. A definition is on unless it has `"enabled": false`. Definitions keep file order, and `custom` in `providers.off` skips them all.
 - **Credentials:** the variable named by `apiKeyEnv`, then `provider.<providerId>.options.apiKey` in the [OpenCode config files](troubleshooting.md#opencode-config-files) (no `{env:…}` unless it names `apiKeyEnv`), then an API-key login saved in OpenCode 2 (`opencode.db`) for that provider id.
 - **Models:** `modelIds` only limits `words.onlyCurrentModel` and which requests a local estimate counts. Use exact, case-sensitive model ids without the provider prefix, or leave it out to cover every model of that provider.
-- **Check interval:** optional `minIntervalMs` is a positive whole number of milliseconds between automatic checks of this definition in each running OpenCode (for example `600000` for ten minutes); skipped checks keep the last rows and error. Manual refresh and `/quota_status` check immediately.
+- **Check interval:** optional `minIntervalMs` is a positive whole number of milliseconds between automatic checks of this definition (for example `600000` for ten minutes). OpenCode processes sharing a snapshot count from the last check of the same saved login. Skipped checks keep the last rows and error. Manual refresh and `/quota_status` check immediately.
 - **Local estimate:** 1–16 windows; `utc-day` resets at UTC midnight, `rolling` uses `durationMinutes` (up to 366 days). Every window needs `requestLimit`; `usdBudget` is optional. Each check counts the completed requests in OpenCode's own messages; nothing else is stored.
 - **Local estimate prices:** the automatic match comes first (models.dev, and Cursor's own prices for Auto, Composer and Grok); `pricingModelMap` is used only where it finds none and cannot override a successful automatic match. If any request cannot be priced, the request counts stay and the budget percentage is reported unavailable.
 - **Not accepted:** scripts, methods, custom headers, templates, executable mappings, regular expressions, JSONPath, and automatic endpoint discovery.
@@ -378,6 +378,10 @@ claude auth status
 ```
 
 OpenCode Quota runs `claude` from OpenCode's `PATH`, or else the first working one of `~/.claude/local/claude`, `~/.local/bin/claude`, `/opt/homebrew/bin/claude`, and `/usr/local/bin/claude` (not on Windows). If Claude lives elsewhere, or on Windows when `claude` is not on OpenCode's `PATH`, set `providers.anthropic.binaryPath`. `/quota_status` shows the one it ran as `binary_path`.
+
+To reduce rate limits, automatic checks wait at least **5 minutes** between requests, including after a model turn or a limit error. A longer `providers.checking.minIntervalMs`, a longer wait requested by Anthropic or repeated failures can extend the wait. OpenCode processes sharing a snapshot reuse the same saved login's rows and retry time. When the login can't be saved (including on Windows), only the timing survives a restart.
+
+Manual refresh and `/quota_status` check immediately. The one-minute reply cache and Anthropic's rate limits still apply.
 
 A plan without a weekly limit, such as Enterprise, shows the 5h row and no Weekly row.
 

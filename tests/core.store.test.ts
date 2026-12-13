@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -14,6 +14,7 @@ import {
   type StoreProvider,
 } from "../src/core/store.js";
 import type { QuotaRow, QuotaSnapshot, SessionModel } from "../src/core/types.js";
+import { withFileLock } from "../src/lib/file-lock.js";
 import { quotaRow } from "./helpers/fake-answers.js";
 
 const START_MS = Date.parse("2026-10-10T12:00:00.000Z");
@@ -264,6 +265,161 @@ describe("quota store", () => {
     expect(only(a).rows).toEqual([row("allowance", 30)]);
     expect(only(b).rows).toEqual([row("allowance", 30)]);
     expect(only(b).refreshing).toBe(false);
+  });
+
+  it("lets a manual check pass a poll waiting on a different process", async () => {
+    const owner = fakeProvider();
+    const pending = deferred<ProviderFetch>();
+    owner.fetch.mockReturnValueOnce(pending.promise);
+    const started = makeStore([owner.provider]);
+    const held = started.refresh({ reason: "poll" });
+    await vi.waitFor(() => expect(owner.fetch).toHaveBeenCalledOnce());
+    const caller = fakeProvider();
+    const store = makeStore([caller.provider]);
+    try {
+      await store.snapshot();
+      const manual = store.refresh({ reason: "manual" });
+      await vi.waitFor(() => expect(caller.fetch).toHaveBeenCalledOnce(), { timeout: 5_000 });
+      expect(only(await manual).rows).toEqual([row("allowance", 50)]);
+    } finally {
+      pending.resolve(ok([row("allowance", 45)]));
+      await held;
+    }
+  });
+
+  it("notifies subscribers when a different store saved the due check", async () => {
+    const other = fakeProvider();
+    const caller = fakeProvider();
+    const store = makeStore([caller.provider]);
+    const heard = vi.fn();
+    store.subscribe(heard);
+    await store.snapshot({ refresh: false });
+    heard.mockClear();
+    await makeStore([other.provider]).refresh({ reason: "poll" });
+    clock += 10 * SECOND;
+    await store.refresh({ reason: "turn" });
+    expect(caller.fetch).not.toHaveBeenCalled();
+    expect(heard).toHaveBeenCalledOnce();
+    expect(only(heard.mock.lastCall?.[0]).rows).toEqual([row("allowance", 50)]);
+  });
+
+  it("starts a manual check after a poll publishes its rows, even while the file is still saving", async () => {
+    const copilot = fakeProvider();
+    const store = makeStore([copilot.provider]);
+    const published = deferred<void>();
+    store.subscribe((snapshot) => {
+      if (only(snapshot).checkedAtMs !== undefined) published.resolve();
+    });
+    await mkdir(dirname(file), { recursive: true });
+    const writer = file + ".lock";
+    await writeFile(writer, JSON.stringify({ pid: process.pid, token: "another writer" }));
+    const poll = store.refresh({ reason: "poll" });
+    await published.promise;
+    clock += SECOND;
+    copilot.fetch.mockResolvedValueOnce(ok([row("allowance", 42)]));
+    const manual = store.refresh({ reason: "manual" });
+    try {
+      await vi.waitFor(() => expect(copilot.fetch).toHaveBeenCalledTimes(2));
+    } finally {
+      await rm(writer);
+      await poll;
+    }
+    expect(only(await manual).rows).toEqual([row("allowance", 42)]);
+    expect(Object.values((await savedFile()).entries)[0]?.rows[0]?.row).toEqual(
+      row("allowance", 42),
+    );
+  });
+
+  it("holds the login lock through the write, even if a waiter times out, without blocking other providers", async () => {
+    const owner = fakeProvider();
+    const checking = makeStore([owner.provider]);
+    const recorded = deferred<void>();
+    checking.subscribe((snapshot) => {
+      if (only(snapshot).checkedAtMs !== undefined) recorded.resolve();
+    });
+    const dir = dirname(file);
+    await mkdir(dir, { recursive: true });
+    const writer = file + ".lock";
+    await writeFile(writer, JSON.stringify({ pid: process.pid, token: "another writer" }));
+    const held = checking.refresh({ reason: "poll" });
+    const caller = fakeProvider();
+    const other = fakeProvider("openai");
+    const waiting = createQuotaStore({
+      source: async () => ({ providers: [caller.provider, other.provider], minIntervalMs: MINUTE }),
+      file,
+      now: () => clock,
+      timeouts: { readMs: 100, fetchMs: 2_000 },
+    });
+    stores.push(waiting);
+    try {
+      await recorded.promise;
+      const lock = (await readdir(dir)).find((name) => name.includes(".check-"));
+      expect(lock).toBeDefined();
+      await utimes(join(dir, lock!), 0, 0);
+      await waiting.refresh({ reason: "poll", providerIds: ["copilot"] });
+      expect(caller.fetch).not.toHaveBeenCalled();
+      expect(await readdir(dir)).toContain(lock);
+      await waiting.snapshot();
+      expect(other.fetch).toHaveBeenCalledOnce();
+    } finally {
+      await rm(writer);
+      await held;
+    }
+    expect(only(await waiting.refresh({ reason: "turn" })).rows).toEqual([row("allowance", 50)]);
+    expect(caller.fetch).not.toHaveBeenCalled();
+  });
+
+  it("shares a timed-out check and releases both locks", async () => {
+    const stuck = fakeProvider();
+    stuck.fetch.mockReturnValueOnce(new Promise<never>(() => {}));
+    const checking = createQuotaStore({
+      source: async () => ({ providers: [stuck.provider], minIntervalMs: 0 }),
+      file,
+      now: () => clock,
+      timeouts: { readMs: 2_000, fetchMs: 100 },
+    });
+    stores.push(checking);
+    const caller = fakeProvider();
+    const store = makeStore([caller.provider], 0);
+    await store.snapshot({ refresh: false });
+    expect(only(await checking.refresh({ reason: "poll" })).error?.code).toBe("timeout");
+    expect(only(await store.refresh({ reason: "turn" })).error?.code).toBe("timeout");
+    expect(caller.fetch).not.toHaveBeenCalled();
+    expect(await readdir(dirname(file))).toEqual(["snapshot-v6.json"]);
+  });
+
+  it("holds the login lock through a writer timeout and shares the full Anthropic cooldown", async () => {
+    const owner = fakeProvider("anthropic");
+    const caller = fakeProvider("anthropic");
+    const error = { code: "rate_limited", status: 429, retryAtMs: START_MS + HOUR } as const;
+    owner.fetch.mockResolvedValue({ rows: [], debug: [], error });
+    const timedOut = deferred<void>();
+    const first = createQuotaStore({
+      source: async () => ({ providers: [owner.provider], minIntervalMs: 5 * MINUTE }),
+      file,
+      now: () => clock,
+      log: (message) => {
+        if (message.includes("another process holds")) timedOut.resolve();
+      },
+    });
+    stores.push(first);
+    const second = makeStore([caller.provider]);
+    // Release the writer only once the first real two-second lock wait expires.
+    await withFileLock(
+      `${file}.lock`,
+      async () => {
+        await first.snapshot();
+        await second.snapshot();
+        await timedOut.promise;
+        clock += 59 * MINUTE;
+      },
+      { waitMs: 2_000, busyMessage: "busy" },
+    );
+    const waiting = await second.refresh({ reason: "poll" });
+    expect(caller.fetch).not.toHaveBeenCalled();
+    expect(only(waiting).error).toEqual(error);
+    expect(owner.fetch).toHaveBeenCalledOnce();
+    expect(await readdir(dirname(file))).toEqual(["snapshot-v6.json"]);
   });
 
   it("keeps the minimum interval for polls, 30 s after a turn, none for manual", async () => {
@@ -1018,6 +1174,27 @@ describe("quota store", () => {
     expect(only(await store.snapshot()).rows).toEqual([row("allowance", 70)]);
     const seen = listener.mock.calls.flatMap(([snapshot]) => only(snapshot).rows);
     expect(seen).not.toContainEqual(row("allowance", 10));
+  });
+
+  it("disposes while another store still holds the check lock without starting a fetch", async () => {
+    const owner = fakeProvider("anthropic");
+    const pending = deferred<ProviderFetch>();
+    owner.fetch.mockReturnValueOnce(pending.promise);
+    const checking = makeStore([owner.provider]);
+    const caller = fakeProvider("anthropic");
+    const waiting = makeStore([caller.provider], 0);
+    await checking.snapshot();
+    await waiting.snapshot();
+    const disposed = vi.fn();
+    const disposing = waiting.dispose().then(disposed);
+    try {
+      await vi.waitFor(() => expect(disposed).toHaveBeenCalledOnce());
+      expect((await readdir(dirname(file))).some((name) => name.endsWith(".lock"))).toBe(true);
+    } finally {
+      pending.resolve(ok([quotaRow("anthropic.week")]));
+      await Promise.all([checking.dispose(), disposing]);
+    }
+    expect(caller.fetch).not.toHaveBeenCalled();
   });
 
   it("waits for running fetches and the last write when disposed", async () => {

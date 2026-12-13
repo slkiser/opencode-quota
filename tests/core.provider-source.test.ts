@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -35,9 +35,8 @@ function fakeProvider(id: string, fetch: () => Promise<ProviderFetchResult>): Qu
   return { id, cachePolicy: { kind: "account-neutral" }, isAvailable: async () => true, fetch };
 }
 
-/** A store over `provider` with the default settings, saving to this test's snapshot file. */
-function storeFor(provider: QuotaProvider) {
-  registry.providers = [provider];
+function hostFor(...providers: QuotaProvider[]) {
+  registry.providers = providers;
   const loaded = {
     path: "settings.jsonc",
     exists: true,
@@ -46,13 +45,18 @@ function storeFor(provider: QuotaProvider) {
     fromFile: [],
     notRead: [],
   };
-  const host = {
+  return {
     client: {} as never,
     workspaceRoot: runtime.root,
     locationDirectory: runtime.root,
     settings: () => loaded,
     providers: () => registry.providers,
   };
+}
+
+/** A store over `provider` with the default settings, saving to this test's snapshot file. */
+function storeFor(provider: QuotaProvider) {
+  const host = hostFor(provider);
   return createQuotaStore({
     source: () => loadProviderSource(host),
     file: join(runtime.root, "state", "snapshot-v6.json"),
@@ -104,6 +108,80 @@ describe("provider source logins", () => {
       "future-provider",
     ]);
     expect(providerContext(host).config.automaticDiscovery).toBe(true);
+  });
+
+  it("raises only a provider's own floor to a longer checking interval", async () => {
+    const host = hostFor(
+      { ...fakeProvider("anthropic", async () => answer()), minIntervalMs: 300_000 },
+      fakeProvider("copilot", async () => answer()),
+      fakeProvider("cursor", async () => answer()),
+    );
+    const intervals = async (configured: number) => {
+      host.settings().settings.providers.checking.minIntervalMs = configured;
+      return (await loadProviderSource(host)).providers.map(({ minIntervalMs }) => minIntervalMs);
+    };
+    expect(await intervals(60_000)).toEqual([300_000, undefined, 0]);
+    expect(await intervals(600_000)).toEqual([600_000, undefined, 0]);
+  });
+
+  it("shares one automatic Anthropic check and saved login across different Cursor plans", async () => {
+    const reply = Promise.withResolvers<ProviderFetchResult>();
+    const fetch = vi.fn(() => reply.promise);
+    const anthropic = { ...fakeProvider("anthropic", fetch), minIntervalMs: 300_000 };
+    const file = join(runtime.root, "snapshot-v6.json");
+    const open = (plan: "none" | "pro") => {
+      const host = hostFor(anthropic);
+      host.settings().settings.providers.cursor.plan = plan;
+      return createQuotaStore({ source: () => loadProviderSource(host), file });
+    };
+    const first = open("none");
+    const second = open("pro");
+    try {
+      await first.snapshot();
+      await second.snapshot();
+      const locks = (await readdir(runtime.root)).filter((name) => name.endsWith(".lock"));
+      expect(locks).toHaveLength(1);
+      expect(fetch).toHaveBeenCalledOnce();
+      reply.resolve(
+        answer({ name: "Work", login: "work", rows: [percentRow("week", "Week", 73)] }),
+      );
+      const [a, b] = await Promise.all(
+        [first, second].map((store) => store.refresh({ reason: "poll" })),
+      );
+      expect(a.providers[0]?.rows).toMatchObject([{ percentRemaining: 73 }]);
+      expect(b.providers[0]?.rows).toEqual(a.providers[0]?.rows);
+      expect((await readSavedState(file)).entries.size).toBe(1);
+      expect(fetch).toHaveBeenCalledOnce();
+    } finally {
+      reply.resolve(answer());
+      await Promise.all([first.dispose(), second.dispose()]);
+    }
+  });
+
+  it("changes only the relevant quota identity when provider settings change", async () => {
+    const ids = ["anthropic", "cursor", "opencode", "opencode-go", "copilot"];
+    const host = hostFor(...ids.map((id) => fakeProvider(id, async () => answer())));
+    const settings = host.settings().settings.providers;
+    const keys = async () => {
+      const { providers } = await loadProviderSource(host);
+      return Promise.all(providers.map(async (provider) => (await provider.identity()).key));
+    };
+    let before = await keys();
+    const changedOnly = async (id: string) => {
+      const after = await keys();
+      expect(ids.filter((_, index) => before[index] !== after[index])).toEqual([id]);
+      before = after;
+    };
+    settings.anthropic.binaryPath = "/custom/claude";
+    await changedOnly("anthropic");
+    settings.cursor.plan = "pro";
+    await changedOnly("cursor");
+    settings.cursor.includedApiUsd = 25;
+    await changedOnly("cursor");
+    settings.cursor.billingCycleStartDay = 14;
+    await changedOnly("cursor");
+    settings.opencode.monthlyLimitUsd = 42;
+    await changedOnly("opencode");
   });
 
   it.each([
