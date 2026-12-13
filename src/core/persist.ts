@@ -15,7 +15,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writeJsonAtomic } from "../lib/atomic-json.js";
-import { type LockFence, withFileLock } from "../lib/file-lock.js";
+import { type LockFence, retryFileAccess, withFileLock } from "../lib/file-lock.js";
 import { isRecord } from "../lib/json-guards.js";
 import { getOpencodeRuntimeDirs } from "../lib/opencode-runtime-paths.js";
 import { isQuotaErrorCode } from "./errors.js";
@@ -194,8 +194,12 @@ function emptyState(): SavedState {
 export async function readSavedState(file: string): Promise<SavedState> {
   let data: unknown;
   try {
-    data = JSON.parse(await readFile(file, "utf8"));
-  } catch {
+    data = JSON.parse(await retryFileAccess(() => readFile(file, "utf8")));
+  } catch (error) {
+    // A failed read must never turn a merge into an overwrite of an unreadable snapshot.
+    if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
     return emptyState();
   }
   if (!isRecord(data) || data.version !== FILE_VERSION || !isRecord(data.entries)) {
@@ -269,14 +273,24 @@ async function mergeAndWrite(
       merged.lastChecks.delete(providerId);
     }
   }
-  await writeJsonAtomic(
-    file,
-    {
-      version: FILE_VERSION,
-      entries: Object.fromEntries(merged.entries),
-      lastChecks: Object.fromEntries(merged.lastChecks),
-    },
-    { trailingNewline: true, directoryMode: 0o700, fileMode: 0o600, beforeCommit: fence },
+  // The configuration policy only renames over the destination. Readers can always see the
+  // previous complete file, even when a sharing violation on Windows prevents the rename.
+  await retryFileAccess(() =>
+    writeJsonAtomic(
+      file,
+      {
+        version: FILE_VERSION,
+        entries: Object.fromEntries(merged.entries),
+        lastChecks: Object.fromEntries(merged.lastChecks),
+      },
+      {
+        policy: "configuration",
+        trailingNewline: true,
+        directoryMode: 0o700,
+        fileMode: 0o600,
+        beforeCommit: fence,
+      },
+    ),
   );
   return merged;
 }
