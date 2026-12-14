@@ -280,7 +280,7 @@ export function SettingsPageView(props: PageProps) {
  * The page's title block, made as OpenCode's own Settings pages make theirs, so the app's styles
  * give it their look (with `style.ts`'s fallback); `actions` sit at its right, `children` under it.
  */
-function PageHeader(props: { ctx: Context; actions?: JSX.Element; children?: JSX.Element }) {
+export function PageHeader(props: { ctx: Context; actions?: JSX.Element; children?: JSX.Element }) {
   const { ctx } = props;
   // The header's height on the page's root, so a section or row scrolled to starts below it.
   const [header, setHeader] = createSignal<HTMLDivElement>();
@@ -298,12 +298,10 @@ function PageHeader(props: { ctx: Context; actions?: JSX.Element; children?: JSX
   return (
     <div ref={setHeader} class="settings-tab-header settings-tab-header--stacked">
       <div class="settings-tab-header-row">
-        <div class="flex flex-col gap-1 oq-shead-copy">
-          <h2 class="settings-tab-title">{ctx.t("settings.title")}</h2>
-          <span class="text-11-regular text-v2-text-text-muted">{ctx.t("settings.intro")}</span>
-        </div>
+        <h2 class="settings-tab-title">{ctx.t("settings.title")}</h2>
         {props.actions}
       </div>
+      <span class="text-11-regular text-v2-text-text-muted">{ctx.t("settings.intro")}</span>
       {props.children}
     </div>
   );

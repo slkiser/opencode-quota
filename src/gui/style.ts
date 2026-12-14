@@ -258,8 +258,17 @@ export const STYLE = `
 .oq-settings [data-action] { scroll-margin-top: calc(var(--oq-head-h, 0px) + 24px); }
 .oq-settings .oq-bad { color: var(--oq-low); }
 .oq-settings .oq-mono, .oq-settings .oq-key, .oq-settings .oq-status { font-family: var(--font-family-mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
-.oq-shead-copy { flex: 1; min-width: 0; }
-.oq-shead-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.oq-settings .settings-tab-header--stacked { container-type: inline-size; gap: 8px; }
+.oq-settings .settings-tab-header-row { flex-wrap: nowrap; align-items: center; }
+.oq-settings .settings-tab-title { flex: none; }
+.oq-shead-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: nowrap; gap: 8px; min-width: 0; }
+.oq-shead-actions > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 18px; min-height: 18px; }
+.oq-shead-actions > button { flex: none; }
+@container (max-width: 460px) {
+  .oq-settings .settings-tab-header-row { flex-direction: column; align-items: stretch; gap: 4px; }
+  .oq-shead-actions { display: grid; grid-template-columns: auto auto; justify-content: start; }
+  .oq-shead-actions > span { grid-column: 1 / -1; }
+}
 .oq-snav { display: flex; flex-wrap: wrap; gap: 2px; margin-left: -8px; }
 .oq-sgroup-head { display: flex; flex-direction: column; gap: 4px; }
 .oq-sgroup-title { display: flex; align-items: center; gap: 8px; min-height: 24px; }
