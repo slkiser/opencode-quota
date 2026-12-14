@@ -5,6 +5,7 @@ import type { QuotaErrorCode } from "../core/types.js";
 import type { QuotaProvider } from "../lib/entries.js";
 import { asRecord, finiteNumber, nonEmptyString } from "../lib/json-guards.js";
 import { isCanonicalProviderAvailable } from "../lib/provider-availability.js";
+import { getQuotaProviderRuntimeIds } from "../lib/provider-metadata.js";
 import { modelProviderMatchesRuntimeId } from "../lib/provider-model-matching.js";
 import {
   envWithTrustedPath,
@@ -31,7 +32,7 @@ const ID = "google-agy-acp";
 const PRIMARY_USAGE_ARGS = ["usage", "--json"] as const;
 const LEGACY_USAGE_ARGS = ["-p", "/usage", "--output-format", "json"] as const;
 const UNKNOWN_SUBCOMMAND_PATTERN =
-  /\b(unknown|unrecognized|invalid)\b[\s\S]{0,40}\b(command|subcommand|choice)\b/iu;
+  /\b(unknown|unrecognized|invalid)\b[\s\S]{0,40}\b(command|subcommand|choice)\b|\bunexpected\s+argument\s+["']?usage["']?/iu;
 const SIGN_IN_REQUIRED_PATTERN =
   /\b(please sign in|not signed in|authentication required|login required|not authenticated|not logged in)\b/iu;
 
@@ -151,8 +152,9 @@ export const googleAgyAcpProvider: QuotaProvider = {
   // Only agy knows which account its keyring selects.
   cachePolicy: { kind: "uncached" },
   async isAvailable(ctx) {
+    const currentProviderID = ctx.config.currentProviderID?.trim().toLowerCase();
     if (
-      ctx.config.currentProviderID === ID ||
+      (currentProviderID && getQuotaProviderRuntimeIds(ID).includes(currentProviderID)) ||
       (await isCanonicalProviderAvailable({ ctx, providerId: ID, fallbackOnError: false }))
     ) {
       return true;
