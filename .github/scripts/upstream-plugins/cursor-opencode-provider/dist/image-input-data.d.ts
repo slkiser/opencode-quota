@@ -17,7 +17,6 @@ export declare const CURSOR_IMAGE_INPUT: {
     readonly "claude-opus-5": true;
     readonly "claude-opus-5-5": true;
     readonly "claude-sonnet-4": true;
-    readonly "claude-sonnet-4-5": true;
     readonly "claude-sonnet-4-6": true;
     readonly "claude-sonnet-5": true;
     readonly "claude-sonnet-5-5": true;
@@ -28,8 +27,6 @@ export declare const CURSOR_IMAGE_INPUT: {
     readonly "gemini-3-flash": true;
     readonly "gemini-3.1-pro": true;
     readonly "gemini-3.5-flash": true;
-    readonly "gemini-3.6-flash": true;
-    readonly "gemini-3.7-flash": true;
     readonly "gemini-3.8-flash": true;
     readonly "gemini-4-argon": true;
     readonly "gemini-4-carbon": true;
@@ -38,7 +35,6 @@ export declare const CURSOR_IMAGE_INPUT: {
     readonly "glm-5.2": true;
     readonly "glm-5p3": true;
     readonly "glm-5p3-flash": true;
-    readonly "gpt-5-mini": true;
     readonly "gpt-5.1": true;
     readonly "gpt-5.2": true;
     readonly "gpt-5.3-codex": true;
@@ -56,11 +52,13 @@ export declare const CURSOR_IMAGE_INPUT: {
     readonly "gpt-6.1-terra": true;
     readonly "gpt-6.2-astra": true;
     readonly "gpt-6.2-sol": true;
+    readonly "gpt-6.3-astra": true;
     readonly "grok-4.5": true;
     readonly "grok-4.6": true;
     readonly "grok-4.7": true;
     readonly "kimi-k2.7-code": true;
     readonly "kimi-k3": true;
+    readonly "muse-ember-1.1": true;
     readonly "muse-spark-1.3": true;
     readonly "muse-wonder-1.0": true;
 };

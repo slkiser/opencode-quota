@@ -18,6 +18,7 @@ import { SHIPPED_PRICE_LIST } from "./helpers/shipped-price-list.js";
 const CURSOR_UPSTREAM_INTENTIONALLY_UNKNOWN_MODELS = new Set<string>([
   "gemini-3.6-flash",
   "glm-5p3-flash",
+  "muse-ember-1.1",
   "muse-spark-1.3",
   "muse-wonder-1.0",
 ]);
@@ -76,6 +77,8 @@ describe("resolvePricingKey snapshot coverage", () => {
     ["cursor", "gemini-4-neon", "google/gemini-4-neon"],
     ["cursor", "gpt-6.2-astra", "openai/gpt-6.2-astra"],
     ["cursor", "gpt-6.2-astra-1m-fast", "cursor/gpt-6.2-astra-fast"],
+    ["cursor", "gpt-6.3-astra-1m", "openai/gpt-6.3-astra"],
+    ["cursor", "gpt-6.3-astra-1m-fast", "cursor/gpt-6.3-astra-fast"],
     ["cursor", "gpt-5.4-high", "openai/gpt-5.4"],
     ["cursor", "cursor/sonnet-4.6-thinking", "anthropic/claude-sonnet-4-6"],
     ["cursor", "cursor/claude-4.5-sonnet", "anthropic/claude-sonnet-4-5"],
@@ -192,12 +195,22 @@ describe("resolvePricingKey snapshot coverage", () => {
     ["grok-4.7-fast", 256_000],
     ["gpt-5.6-sol-1m", 272_000],
     ["gpt-6.2-astra-1m-fast", 272_000],
+    ["gpt-6.3-astra-1m", 272_000],
+    ["gpt-6.3-astra-1m-fast", 272_000],
   ] as const)("prices %s through its prompt threshold of %i tokens", (modelID, input) => {
     const source = { providerID: "cursor", modelID };
     const tokens = { input, output: 1, reasoning: 0, cache_read: 0, cache_write: 0 };
     expect(priceMessage(source, tokens).kind).toBe("priced");
     expect(priceMessage(source, { ...tokens, cache_read: 1 }).kind).toBe("unpriced");
   });
+
+  it.each(["muse-ember-1.1", "muse-ember-1.1-1m"])(
+    "recognizes %s as unpriced despite Cursor's promotional zero rates",
+    (modelID) => {
+      expect(resolveCursorModel(modelID)).toEqual({ kind: "unpriced" });
+      expect(pricedKey("cursor", modelID)).toBeNull();
+    },
+  );
 
   it("resolves supported -1m ids to the same model as their base id", () => {
     const sameRate = [

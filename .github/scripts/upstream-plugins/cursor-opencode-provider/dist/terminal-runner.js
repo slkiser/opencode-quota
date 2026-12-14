@@ -404,11 +404,9 @@ finally {
 const SUPERVISOR = String.raw `
 # Bash 4.2 and later read the clock without starting a date process.
 builtin_wait=0
-nap_seconds=1
 if [ -n "$BASH_VERSION" ] && printf -v now '%(%s)T' -1 2>/dev/null && [ -n "$now" ]; then
   clock() { printf -v now '%(%s)T' -1; }
   builtin_wait=1
-  nap_seconds=30
 else
   clock() { now=$(date +%s); }
 fi
@@ -479,6 +477,7 @@ finish_record() {
   write_header "$status" || fail 'Could not finalize terminal record'
   clock
   printf '\n---\nexit_code: %s\nelapsed_ms: %s\nended_at: %s\n' "$code" "$(( (now - started) * 1000 ))" "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >>"$terminal" || fail 'Could not finalize terminal record'
+  if [ -f "$job/timedout" ]; then printf 'termination: timeout\n' >>"$terminal"; fi
   if [ -f "$job/error" ]; then printf 'output_storage_failed: true\n' >>"$terminal"; fi
   printf '%s\n' '---' >>"$terminal" || fail 'Could not finalize terminal record'
   printf '%s\n' "$code" >"$job/done"
@@ -518,14 +517,29 @@ on_signal() { aborted=1; wake; stop_group; }
 trap on_signal TERM INT HUP
 # group.sh and the collector send USR1 when there is something to observe.
 trap wake USR1
-# Wait in a child so a trapped signal interrupts the supervisor's wait.
-# A long nap must also end on FIFO EOF when the supervisor dies. Keep
-# fallback sleeps bounded to one second when timed FIFO reads are disabled.
-# Senders write their state before they signal, so the condition "$2" is
-# checked again once the child exists, for a signal that came before $!.
+# Wait one interval; false once the supervisor is gone. EOF on the idle pipe
+# reports its death at once, but macOS can miss waking a reader for it, so no
+# read is longer than a second and each one is followed by a direct check.
+pause() {
+  if [ "$builtin_wait" = 1 ]; then
+    read -r -t "$1" -u 6 unused
+    [ "$?" -gt 128 ] || return 1
+  else
+    sleep "$1"
+  fi
+  kill -0 "$supervisor" 2>/dev/null
+}
+# Wait in a child so a trapped signal interrupts the supervisor's wait. With
+# timed reads, one child repeats the interval "$1" up to "$3" times instead of
+# being forked for each. Senders write their state before they signal, so the
+# condition "$2" is checked again once the child exists, for a signal that came
+# before $!.
 nap() {
   if [ "$builtin_wait" = 1 ]; then
-    (read -r -t "$1" -u 6 unused || :) 6<"$idle_pipe" 4>&- 7>&- &
+    (
+      left=$3
+      while [ "$left" -gt 0 ] && pause "$1"; do left=$((left - 1)); done
+    ) 6<"$idle_pipe" 4>&- 7>&- &
   else
     sleep "$1" 4>&- 7>&- &
   fi
@@ -536,17 +550,6 @@ nap() {
 }
 starting() { [ ! -f "$job/group-ready" ] && [ "$aborted" = 0 ] && kill -0 "$command_pid" 2>/dev/null; }
 running() { [ "$aborted" = 0 ] && [ ! -f "$job/command-exit" ] && [ ! -f "$job/error" ] && kill -0 "$command_pid" 2>/dev/null; }
-# Refresh only after a timeout. EOF means the supervisor has closed its end
-# of the lifeline, so enter helper cleanup without writing another header.
-tick() {
-  if [ "$builtin_wait" = 1 ]; then
-    read -r -t 1 -u 6 unused
-    [ "$?" -gt 128 ]
-  else
-    sleep 1
-    kill -0 "$supervisor" 2>/dev/null
-  fi
-}
 # This process group is not the launcher's, so the host's TERM to the launcher
 # (Stop, its own timeout) no longer reaches this process. The launcher holds
 # the only write end of the handoff pipe, inherited here as fd 6, and writes
@@ -600,7 +603,7 @@ command_pid=$!
 exec 8>&-
 start_poll=0
 while starting && [ "$start_poll" -lt 100 ]; do
-  nap 0.1 starting; start_poll=$((start_poll + 1))
+  nap 0.1 starting 1; start_poll=$((start_poll + 1))
 done
 if [ "$aborted" = 0 ]; then
   if [ ! -f "$job/group-ready" ]; then
@@ -630,9 +633,9 @@ if [ "$aborted" = 0 ] && [ "$hard_seconds" != 0 ]; then
 fi
 if [ "$aborted" = 0 ]; then
   (
-  while [ ! -f "$job/finishing" ] && tick && [ ! -f "$job/finishing" ]; do
+  while [ ! -f "$job/finishing" ] && pause 1 && [ ! -f "$job/finishing" ]; do
     # Losing a leader to SIGKILL does not send USR1. Notice the loss on
-    # this existing tick so it does not wait out the supervisor's long nap.
+    # this existing interval so it does not wait out the supervisor's long nap.
     if ! kill -0 "$command_pid" 2>/dev/null; then
       is_ours "$supervisor" "$job/runner.sh" || break
       kill -USR1 "$supervisor" 2>/dev/null
@@ -664,7 +667,7 @@ fi
 # long a group leader that dies without reporting goes unnoticed.
 while [ "$aborted" = 0 ] && [ ! -f "$job/command-exit" ] && kill -0 "$command_pid" 2>/dev/null; do
   if [ -f "$job/error" ]; then on_signal; break; fi
-  nap "$nap_seconds" running
+  nap 1 running 30
 done
 if [ "$aborted" = 1 ]; then stop_group; code=143
 elif [ -f "$job/command-exit" ]; then code=$(cat "$job/command-exit")

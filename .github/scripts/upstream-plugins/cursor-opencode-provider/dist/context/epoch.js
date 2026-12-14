@@ -21,6 +21,22 @@ export const MAX_CONTEXT_EPOCHS = 256;
 const byConversationId = new Map();
 /** Provisional baselines restored from a snapshot, before their epoch exists again. */
 const provisionalRestored = new Set();
+/**
+ * Live A/B only: skip the chronological recovery reminder so cache/behavior can
+ * be compared with and without it. Not an operator setting.
+ * `CURSOR_PROVIDER_AB_OMIT_RECOVERY_REMINDER=1` or the test setter.
+ */
+let omitRecoveryReminderForAb = false;
+function shouldOmitRecoveryReminder() {
+    if (omitRecoveryReminderForAb)
+        return true;
+    const env = process.env.CURSOR_PROVIDER_AB_OMIT_RECOVERY_REMINDER;
+    return env === "1" || env === "true";
+}
+/** Test / live A/B: omit the restart recovery reminder on the next admits. */
+export function setOmitRecoveryReminderForAbForTests(omit) {
+    omitRecoveryReminderForAb = omit;
+}
 function sha(text) {
     return createHash("sha256").update(text).digest("hex");
 }
@@ -34,6 +50,21 @@ function snapshotOf(input) {
         hostAgent: input.hostAgent?.trim() || "",
         workspaceRoot: input.workspaceRoot,
     };
+}
+/** No host/guidance/agent admitted yet; workspace matches RequestContext at recovery. */
+function unrecoveredSourceSnapshot(workspaceRoot) {
+    return {
+        hostSystemHash: sha(""),
+        guidanceHash: sha(""),
+        hostAgent: "",
+        workspaceRoot,
+    };
+}
+function sameSourceSnapshot(a, b) {
+    return a.hostSystemHash === b.hostSystemHash
+        && a.guidanceHash === b.guidanceHash
+        && a.hostAgent === b.hostAgent
+        && a.workspaceRoot === b.workspaceRoot;
 }
 function buildBaseline(input) {
     // Durable System Context only. Mode/kickoff one-shots stay chronological.
@@ -106,6 +137,7 @@ export function admitContextEpoch(input) {
             baselineSystemPrompt,
             baselineHash: sha(baselineSystemPrompt),
             recovered: false,
+            baselineSnapshot: nextSnap,
             snapshot: nextSnap,
         };
         touch(epoch);
@@ -123,11 +155,16 @@ export function admitContextEpoch(input) {
             // Restart / soft-evict recovery: keep the original rule and reassert the
             // live instructions chronologically without changing the cache prefix.
             const baselineSystemPrompt = input.recoveredBaseline ?? "";
+            // Recovery cannot split the persisted rule into host/guidance hashes, so
+            // the frozen observation is "nothing chronological yet"; live sources are
+            // recorded on `snapshot` after the one-shot recovery reminder.
+            const baselineSnapshot = unrecoveredSourceSnapshot(nextSnap.workspaceRoot);
             const epoch = {
                 conversationId,
                 baselineSystemPrompt,
                 baselineHash: baselineSystemPrompt ? sha(baselineSystemPrompt) : "",
                 recovered: true,
+                baselineSnapshot,
                 snapshot: nextSnap,
             };
             touch(epoch);
@@ -137,12 +174,14 @@ export function admitContextEpoch(input) {
             // Even equality with the original baseline needs an update: the last
             // checkpoint may contain an intervening mode/instruction change.
             const liveBaseline = buildBaseline(input);
-            const recoveryUpdate = baselineSystemPrompt && liveBaseline
+            const omitReminder = shouldOmitRecoveryReminder();
+            const recoveryUpdate = !omitReminder && baselineSystemPrompt && liveBaseline
                 ? wrapReminder("Current host system instructions after session recovery:\n\n" + liveBaseline)
                 : "";
             const midConversationMessage = combineMessages([recoveryUpdate, ...oneShots]);
             trace(`context epoch: recovered conversationId=${conversationId} ` +
-                `oneShots=${oneShots.length}`);
+                `oneShots=${oneShots.length}` +
+                (omitReminder ? " omitRecoveryReminder=1" : ""));
             return { action: "recovered", midConversationMessage, epoch };
         }
         const baselineSystemPrompt = buildBaseline(input);
@@ -153,6 +192,7 @@ export function admitContextEpoch(input) {
             baselineHash,
             recovered: false,
             ...(input.provisional ? { provisional: true } : {}),
+            baselineSnapshot: nextSnap,
             snapshot: nextSnap,
         };
         touch(epoch);
@@ -237,6 +277,24 @@ export function getContextEpoch(conversationId) {
     touch(epoch);
     return epoch;
 }
+/**
+ * An in-place `summarize_action` replaces the checkpoint that held chronological
+ * context updates. Reset the admitted source observation to the frozen baseline
+ * so the next turn re-sends only what still differs from that baseline. No-op
+ * when nothing beyond the freeze was admitted, or the epoch is still provisional.
+ */
+export function reopenContextAdmissionAfterSummary(conversationId) {
+    if (!conversationId)
+        return;
+    const epoch = byConversationId.get(conversationId);
+    if (!epoch || epoch.provisional)
+        return;
+    if (sameSourceSnapshot(epoch.snapshot, epoch.baselineSnapshot))
+        return;
+    epoch.snapshot = { ...epoch.baselineSnapshot };
+    touch(epoch);
+    trace(`context epoch: reopen after summary conversationId=${conversationId}`);
+}
 /** Whether `conversationId`'s baseline is still a history import's, to be replaced. */
 export function isProvisionalContextEpoch(conversationId) {
     return byConversationId.get(conversationId)?.provisional === true || provisionalRestored.has(conversationId);
@@ -280,6 +338,7 @@ export function endContextEpoch(previousConversationId, nextConversationId) {
 export function resetContextEpochsForTests() {
     byConversationId.clear();
     provisionalRestored.clear();
+    omitRecoveryReminderForAb = false;
 }
 /** Append a mid-conversation message after user text (V2: user precedes update). */
 export function appendMidConversationMessage(userText, midConversationMessage) {

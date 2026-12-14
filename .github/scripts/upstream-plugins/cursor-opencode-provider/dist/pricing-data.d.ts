@@ -642,6 +642,38 @@ export declare const CURSOR_MODEL_COSTS: {
             readonly cache_write: 10;
         }];
     };
+    readonly "gpt-6.3-astra": {
+        readonly input: 8;
+        readonly output: 40;
+        readonly cache_read: 0.4;
+        readonly cache_write: 10;
+        readonly tiers: readonly [{
+            readonly tier: {
+                readonly type: "context";
+                readonly size: 272000;
+            };
+            readonly input: 16;
+            readonly output: 60;
+            readonly cache_read: 0.8;
+            readonly cache_write: 20;
+        }];
+    };
+    readonly "gpt-6.3-astra-fast": {
+        readonly input: 16;
+        readonly output: 80;
+        readonly cache_read: 0.8;
+        readonly cache_write: 20;
+        readonly tiers: readonly [{
+            readonly tier: {
+                readonly type: "context";
+                readonly size: 272000;
+            };
+            readonly input: 32;
+            readonly output: 120;
+            readonly cache_read: 1.6;
+            readonly cache_write: 40;
+        }];
+    };
     readonly "grok-4.5": {
         readonly input: 2;
         readonly output: 6;
@@ -699,6 +731,11 @@ export declare const CURSOR_MODEL_COSTS: {
         readonly input: 3;
         readonly output: 15;
         readonly cache_read: 0.3;
+    };
+    readonly "muse-ember-1.1": {
+        readonly input: 0;
+        readonly output: 0;
+        readonly cache_read: 0;
     };
     readonly "muse-spark-1.3": {
         readonly input: 1.25;
@@ -904,6 +941,10 @@ export declare const CURSOR_MODEL_CONTEXTS: {
         readonly maxContext: 272000;
         readonly maxContextForMaxMode: 1000000;
     };
+    readonly "gpt-6.3-astra": {
+        readonly maxContext: 272000;
+        readonly maxContextForMaxMode: 1000000;
+    };
     readonly "grok-4.5": {
         readonly maxContext: 256000;
     };
@@ -919,6 +960,10 @@ export declare const CURSOR_MODEL_CONTEXTS: {
     };
     readonly "kimi-k3": {
         readonly maxContext: 200000;
+        readonly maxContextForMaxMode: 1000000;
+    };
+    readonly "muse-ember-1.1": {
+        readonly maxContext: 300000;
         readonly maxContextForMaxMode: 1000000;
     };
     readonly "muse-spark-1.3": {

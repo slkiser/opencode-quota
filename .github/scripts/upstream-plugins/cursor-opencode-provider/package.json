@@ -1,6 +1,6 @@
 {
   "name": "cursor-opencode-provider",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Use Cursor subscription models from OpenCode via Cursor's Connect-RPC agent protocol",
   "type": "module",
   "license": "MIT",
@@ -63,7 +63,16 @@
     "./image-save": {
       "types": "./dist/image-save.d.ts",
       "import": "./dist/image-save.js"
-    }
+    },
+    "./tui": {
+      "types": "./dist/tui/index.d.ts",
+      "import": "./dist/tui/index.js"
+    },
+    "./rpc": {
+      "types": "./dist/opencode2/usage-rpc.d.ts",
+      "import": "./dist/opencode2/usage-rpc.js"
+    },
+    "./gui-experimental": "./dist/gui-experimental.cjs"
   },
   "files": [
     "dist",
@@ -74,11 +83,12 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && bun run build:gui",
+    "build:gui": "bun build src/gui/index.ts --format=cjs --target=browser --external solid-js --outfile dist/gui-experimental.cjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "bun test",
     "test:coverage": "bun test --coverage --coverage-reporter=lcov && bun scripts/strip-copied-coverage.ts",
-    "test:node-http2": "bun run build && node test/node-http2-cleanup.mjs && node test/node-http2-drain.mjs && node test/node-http2-session-memory.mjs",
+    "test:node-http2": "bun run build && node test/node-http2-cleanup.mjs && node test/node-http2-drain.mjs && node test/node-http2-session-memory.mjs && node test/node-http2-resend.mjs",
     "test:watch": "bun test --watch",
     "generate:pricing": "bun run scripts/generate-cursor-pricing.ts",
     "generate:pricing:check": "bun run scripts/generate-cursor-pricing.ts -- --check",
@@ -90,10 +100,15 @@
   },
   "dependencies": {
     "@ai-sdk/provider": "3.0.15",
-    "protobufjs": "^7.6.5"
+    "protobufjs": "^7.6.6"
   },
   "peerDependencies": {
     "@opencode-ai/plugin": "^1.17.13"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.1",
+    "effect": "4.0.0-beta.107",
+    "zod": "^4.6.6"
   },
   "peerDependenciesMeta": {
     "@opencode-ai/plugin": {

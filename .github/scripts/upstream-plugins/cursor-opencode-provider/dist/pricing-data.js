@@ -688,6 +688,42 @@ export const CURSOR_MODEL_COSTS = {
             }
         ]
     },
+    "gpt-6.3-astra": {
+        "input": 8,
+        "output": 40,
+        "cache_read": 0.4,
+        "cache_write": 10,
+        "tiers": [
+            {
+                "tier": {
+                    "type": "context",
+                    "size": 272000
+                },
+                "input": 16,
+                "output": 60,
+                "cache_read": 0.8,
+                "cache_write": 20
+            }
+        ]
+    },
+    "gpt-6.3-astra-fast": {
+        "input": 16,
+        "output": 80,
+        "cache_read": 0.8,
+        "cache_write": 20,
+        "tiers": [
+            {
+                "tier": {
+                    "type": "context",
+                    "size": 272000
+                },
+                "input": 32,
+                "output": 120,
+                "cache_read": 1.6,
+                "cache_write": 40
+            }
+        ]
+    },
     "grok-4.5": {
         "input": 2,
         "output": 6,
@@ -749,6 +785,11 @@ export const CURSOR_MODEL_COSTS = {
         "input": 3,
         "output": 15,
         "cache_read": 0.3
+    },
+    "muse-ember-1.1": {
+        "input": 0,
+        "output": 0,
+        "cache_read": 0
     },
     "muse-spark-1.3": {
         "input": 1.25,
@@ -954,6 +995,10 @@ export const CURSOR_MODEL_CONTEXTS = {
         "maxContext": 272000,
         "maxContextForMaxMode": 1000000
     },
+    "gpt-6.3-astra": {
+        "maxContext": 272000,
+        "maxContextForMaxMode": 1000000
+    },
     "grok-4.5": {
         "maxContext": 256000
     },
@@ -969,6 +1014,10 @@ export const CURSOR_MODEL_CONTEXTS = {
     },
     "kimi-k3": {
         "maxContext": 200000,
+        "maxContextForMaxMode": 1000000
+    },
+    "muse-ember-1.1": {
+        "maxContext": 300000,
         "maxContextForMaxMode": 1000000
     },
     "muse-spark-1.3": {

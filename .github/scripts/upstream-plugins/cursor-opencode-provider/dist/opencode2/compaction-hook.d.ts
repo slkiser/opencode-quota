@@ -28,19 +28,14 @@ export declare function hookPrompt(system: readonly unknown[] | undefined, messa
  */
 export declare function isBackgroundCompaction(hookMessages: readonly unknown[] | undefined, sessionMessages: readonly unknown[] | undefined, providerID: string): boolean | undefined;
 /**
- * The provider settings OpenCode 2 sends with this model and variant
- * (upstream 2.4.2 `model-resolver.ts` `withVariant`: the variant's settings,
- * without `cache`, over the model's; `aisdk.ts` `requestSettings` drops the
- * provider's construction settings). Cursor's settings are flat, so a shallow
- * merge matches. `"default"` or an unknown variant leaves the model's alone.
+ * Provider, model and variant settings in the order OpenCode applies them
+ * (upstream 2.5.1 `model.ts` catalog merge, `model-resolver.ts` `withVariant`
+ * without the variant's `cache`, and `prepare`). Credentials are dropped: the
+ * plugin's SDK resolves the login for every Run.
  */
-export declare function modelRequestSettings(model: {
-    settings?: Record<string, unknown>;
-    variants?: readonly {
-        id: string;
-        settings?: Record<string, unknown>;
-    }[];
-} | undefined, variantID: string | undefined): Record<string, unknown>;
+export declare function compactionModelSettings(provider: Record<string, unknown> | undefined, model: Record<string, unknown> | undefined, variant: Record<string, unknown> | undefined): Record<string, unknown>;
+/** The request options OpenCode's AI SDK route sends for these settings. */
+export declare function modelRequestSettings(settings: Record<string, unknown>): Record<string, unknown>;
 /** Run the provider's compaction through its language model and read back the summary text. */
 export declare function summarizeThroughModel(language: Pick<LanguageModelV3, "doStream">, callOptions: LanguageModelV3CallOptions): Promise<{
     summary: string;

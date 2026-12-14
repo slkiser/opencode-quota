@@ -64,7 +64,7 @@ export function decodePersistedHostNotes(blob) {
  * linear: host text is untrusted, and a lazy regex rescans from every unclosed
  * opening tag.
  */
-function hostNoteBody(text) {
+export function hostNoteBody(text) {
     const trimmed = text.trim();
     const bodies = [];
     let rest = "";
@@ -96,4 +96,49 @@ function unescapeSystemUpdateText(text) {
 /** Same neutralization Cursor CLI applies to text placed inside its reminders. */
 function escapeReminderTags(text) {
     return text.replace(/system_reminder/gi, "system_reminder_");
+}
+/**
+ * OpenCode 2 `BackgroundResult.render` wrapper (packages/core/src/session/background-result.ts).
+ * Final states only; complete message; nothing before or after the tag. Attribute order is free.
+ * A user-run shell notice prefixes the wrapper and must not match.
+ */
+const BACKGROUND_RESULT_OPEN = /^<background-result (?=[^>\r\n]*\bkind="[^"\r\n]+")[^>\r\n]*\bstate="(?:completed|cancelled|error)"(?= |>)/;
+const BACKGROUND_RESULT_CLOSE = "\n</background-result>";
+/**
+ * The raw `command` attribute may hold `>` and newlines, so the opening tag
+ * ends at the first `>` before a line break. Both ends are found by one linear
+ * scan: host text is untrusted, and one regex over the whole note rescans the
+ * rest from every `>`.
+ */
+function isBackgroundResult(body) {
+    const open = BACKGROUND_RESULT_OPEN.exec(body);
+    if (!open || !body.endsWith(BACKGROUND_RESULT_CLOSE))
+        return false;
+    const tagEnd = />\r?\n/g;
+    tagEnd.lastIndex = open[0].length;
+    return tagEnd.test(body) && tagEnd.lastIndex <= body.length - BACKGROUND_RESULT_CLOSE.length;
+}
+/** True when `text` is (or unwraps to) a final OpenCode background-result completion notice. */
+export function isBackgroundCompletionNote(text) {
+    const body = hostNoteBody(text);
+    if (isBackgroundResult(body))
+        return true;
+    if (body === text.trim())
+        return false;
+    return body.split(/\n\n/).some((part) => isBackgroundResult(part.trim()));
+}
+/** True when a host message part is a final background-result notice (for `hostTailNote`). */
+export function isBackgroundResultHostNote(text) {
+    return isBackgroundResult(text.trim());
+}
+export function isShellCompletionNote(text) {
+    const body = hostNoteBody(text);
+    return body.startsWith('<background-result kind="shell" ') && isBackgroundResultHostNote(body);
+}
+/**
+ * Format one managed-shell completion in the host's background-result shape so
+ * recognition, compaction filtering, and native OpenCode notices share one path.
+ */
+export function formatShellCompletionNote(input) {
+    return `<background-result kind="shell" id="${input.shellId}" state="${input.state}" command="${input.command}">\n${input.text}\n</background-result>`;
 }

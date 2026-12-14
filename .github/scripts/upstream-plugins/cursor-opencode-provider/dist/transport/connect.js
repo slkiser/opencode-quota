@@ -3,7 +3,7 @@ import { decodeFramePayload, encodeFrame, encodeGzipFrame, FLAG_END_STREAM, stre
 import { createCursorChecksumHeader } from "../protocol/checksum.js";
 import { getDeviceIds } from "../protocol/device-id.js";
 import { resolveClientVersion } from "../protocol/client-version.js";
-import { trace, traceVerbose } from "../debug.js";
+import { errorMessage, trace, traceVerbose } from "../debug.js";
 import { CursorLocalCancellationError, CursorProtocolError, CursorTransportError, cursorGrpcError, cursorHttpError, errorCode, CursorProviderError, } from "../errors.js";
 import { withAbortDeadline } from "../deadline.js";
 import { processShared } from "../process-shared.js";
@@ -48,12 +48,12 @@ export function buildBaseHeaders(token, clientVersion, extra) {
     headers["x-request-id"] = crypto.randomUUID();
     return headers;
 }
-// ── Unary (AvailableModels) ──
-export async function unaryAvailableModels(token, options = {}) {
-    const base = resolveApiBaseURL(options);
-    const url = `${base}/aiserver.v1.AiService/AvailableModels`;
-    const timeoutMs = unaryTimeoutMs("AvailableModels", options.timeoutMs);
-    return withUnaryDeadline("AvailableModels", timeoutMs, "CURSOR_AVAILABLE_MODELS_TIMEOUT", async (signal) => {
+/** One Connect unary call with a JSON body on `apiBaseURL`, read-only and replay-safe. */
+async function unaryJson(servicePath, operation, timeoutCode, token, body, options) {
+    const url = `${resolveApiBaseURL(options)}/${servicePath}`;
+    const timeoutMs = unaryTimeoutMs(operation, options.timeoutMs);
+    return withUnaryDeadline(operation, timeoutMs, timeoutCode, async (deadline) => {
+        const signal = options.signal ? AbortSignal.any([deadline, options.signal]) : deadline;
         const clientVersion = await resolveClientVersion();
         const headers = buildBaseHeaders(token, clientVersion, options.headers);
         let res;
@@ -65,17 +65,12 @@ export async function unaryAvailableModels(token, options = {}) {
                     "content-type": "application/json",
                     accept: "application/json",
                 },
-                // Request parameterized effort/context/fast variants like Cursor IDE.
-                body: JSON.stringify({
-                    includeLongContextModels: true,
-                    useModelParameters: true,
-                    useCloudAgentEffortModes: true,
-                }),
+                body: JSON.stringify(body),
                 signal,
             });
         }
         catch (cause) {
-            throw new CursorTransportError("AvailableModels network request failed", {
+            throw new CursorTransportError(`${operation} network request failed`, {
                 transient: true,
                 replaySafe: true,
                 code: errorCode(cause),
@@ -83,15 +78,27 @@ export async function unaryAvailableModels(token, options = {}) {
             });
         }
         if (!res.ok) {
-            throw await cursorHttpResponseError("AvailableModels failed:", res);
+            throw await cursorHttpResponseError(`${operation} failed:`, res);
         }
         try {
             return (await res.json());
         }
         catch (cause) {
-            throw new CursorProtocolError("AvailableModels returned malformed JSON", { cause });
+            throw new CursorProtocolError(`${operation} returned malformed JSON`, { cause });
         }
     });
+}
+export async function unaryAvailableModels(token, options = {}) {
+    return unaryJson("aiserver.v1.AiService/AvailableModels", "AvailableModels", "CURSOR_AVAILABLE_MODELS_TIMEOUT", token, 
+    // Request parameterized effort/context/fast variants like Cursor IDE.
+    {
+        includeLongContextModels: true,
+        useModelParameters: true,
+        useCloudAgentEffortModes: true,
+    }, options);
+}
+export async function unaryDashboard(method, token, options = {}, body = {}) {
+    return unaryJson(`aiserver.v1.DashboardService/${method}`, method, "CURSOR_DASHBOARD_TIMEOUT", token, body, options);
 }
 // ── Unary (GetServerConfig) ──
 /**
@@ -284,6 +291,12 @@ function cursorRunGrpcError(grpcStatus, headers, trailers) {
 // connection opened to the default agent host — and vice versa.
 const _http2Sessions = new Map();
 const _http2SessionCreatedAt = new WeakMap();
+const _http2SessionLastInboundAt = new WeakMap();
+const _http2SessionGoawayLastStreamId = new WeakMap();
+// The socket ended or closed, or the session failed: not set by a graceful close() of its own.
+const _http2SessionTransportLost = new WeakSet();
+// Opened through HTTPS_PROXY. Cursor CLI sends a request on such a connection without a ping.
+const _http2SessionProxied = new WeakSet();
 const _http2SessionListenerCleanup = new WeakMap();
 // As in Cursor CLI's transport (@connectrpc/connect-node 1.6.1
 // Http2SessionManager), a cached session keeps the process alive only while a
@@ -300,6 +313,8 @@ const CONNECT_TIMEOUT_MS = 15_000;
 const DEFAULT_SESSION_PING_TIMEOUT_MS = 5_000;
 const DEFAULT_READ_IDLE_MS = 120_000;
 export const HTTP2_SESSION_MAX_AGE_MS = 15 * 60_000;
+// Cursor CLI pings a direct agent connection before use only after 10 s without a response or ping reply.
+export const HTTP2_SESSION_LIVE_WINDOW_MS = 10_000;
 // Every Run shares one session per origin. Node and Bun count its unsent bytes
 // against maxSessionMemory (10 MB by default) and, once over it, fail every new
 // stream with ENHANCE_YOUR_CALM (Bun before sending it, Node by refusing its
@@ -311,6 +326,22 @@ export const HTTP2_SESSION_MAX_AGE_MS = 15 * 60_000;
 const RUN_SESSION_OPTIONS = { maxSessionMemory: 256 };
 export function shouldReuseHttp2Session(state, createdAt, now = Date.now()) {
     return !state.destroyed && !state.closed && now - createdAt < HTTP2_SESSION_MAX_AGE_MS;
+}
+/** Whether a session that last received data at `lastInboundAt` can skip its health-check ping. */
+export function receivedRecently(lastInboundAt, now = Date.now()) {
+    if (lastInboundAt === undefined)
+        return false;
+    const idleMs = now - lastInboundAt;
+    return idleMs >= 0 && idleMs < HTTP2_SESSION_LIVE_WINDOW_MS;
+}
+// Wall-clock time on purpose: a machine that slept counts the sleep as idle time.
+function noteSessionInbound(session) {
+    _http2SessionLastInboundAt.set(session, Date.now());
+}
+let _testConnection;
+/** Test hook: open direct (non-proxy) Run connections over the given socket instead of TLS. */
+export function routeHttp2ConnectionsForTests(createConnection) {
+    _testConnection = createConnection;
 }
 /** Resolve the HTTP/2 connect origin for a Run stream (exported for tests). */
 export function resolveAgentOrigin(baseURL) {
@@ -411,19 +442,23 @@ function installSessionInvalidation(origin, session) {
     };
     const onSessionGoaway = (errorCode, lastStreamID) => {
         trace(`h2 session GOAWAY: origin=${origin} errorCode=${errorCode} lastStreamID=${lastStreamID}`);
+        _http2SessionGoawayLastStreamId.set(session, lastStreamID);
         // Existing streams may drain, but future Runs must use a fresh session.
         dropSession(origin, session);
     };
     const onSessionError = (error) => {
         trace(`h2 session error: origin=${origin} err=${error.message}`);
+        _http2SessionTransportLost.add(session);
         dropSession(origin, session);
     };
     const onSocketEnd = () => {
         trace(`h2 socket ended: origin=${origin}`);
+        _http2SessionTransportLost.add(session);
         dropSession(origin, session);
     };
     const onSocketClose = () => {
         trace(`h2 socket closed: origin=${origin}`);
+        _http2SessionTransportLost.add(session);
         dropSession(origin, session);
     };
     session.once("close", onSessionClose);
@@ -574,7 +609,10 @@ function connectSession(origin) {
                 return;
             }
             // The TLS socket (if any) is owned by the HTTP/2 session from here on.
+            if (tunnelSocket)
+                _http2SessionProxied.add(session);
             tunnelSocket = undefined;
+            noteSessionInbound(session);
             cacheReadySession(origin, session);
             trace(`h2 session connected: origin=${origin}`);
             resolve(session);
@@ -610,6 +648,13 @@ function connectSession(origin) {
                         createConnection: () => tlsSocket,
                     });
                 }
+                else if (_testConnection) {
+                    const createTestConnection = _testConnection;
+                    session = http2.connect(origin, {
+                        ...RUN_SESSION_OPTIONS,
+                        createConnection: () => createTestConnection(origin),
+                    });
+                }
                 else {
                     session = http2.connect(origin, RUN_SESSION_OPTIONS);
                 }
@@ -632,11 +677,28 @@ function connectSession(origin) {
     });
 }
 export function getSession(baseURL, options = {}) {
+    return acquireSession(baseURL, options).then((lease) => lease.session);
+}
+function acquireSession(baseURL, options) {
     const origin = resolveAgentOrigin(baseURL);
     const pingTimeoutMs = timeoutMs("Cursor provider pingTimeoutMs", options.pingTimeoutMs, DEFAULT_SESSION_PING_TIMEOUT_MS);
     const inflight = _http2Connecting.get(origin);
     if (inflight)
-        return inflight;
+        return inflight.then((session) => ({ session, verified: true }));
+    // As in Cursor CLI: a proxy connection is never pinged before a request, and a direct one only
+    // once it has received nothing for the live window.
+    const cached = _http2Sessions.get(origin);
+    if (cached
+        && !options.verify
+        && shouldReuseHttp2Session(cached, _http2SessionCreatedAt.get(cached) ?? 0)) {
+        const lastInboundAt = _http2SessionLastInboundAt.get(cached);
+        const proxied = _http2SessionProxied.has(cached);
+        if (proxied || receivedRecently(lastInboundAt)) {
+            trace(`h2 cached session reused without ping: origin=${origin} ` +
+                (proxied ? "proxied" : `idleMs=${Date.now() - lastInboundAt}`));
+            return Promise.resolve({ session: cached, verified: false });
+        }
+    }
     const promise = (async () => {
         const existing = _http2Sessions.get(origin);
         if (existing) {
@@ -656,6 +718,7 @@ export function getSession(baseURL, options = {}) {
                     }
                     if (_http2Sessions.get(origin) === existing && !existing.destroyed && !existing.closed) {
                         trace(`h2 cached session ping ok: origin=${origin}`);
+                        noteSessionInbound(existing);
                         return existing;
                     }
                 }
@@ -675,7 +738,7 @@ export function getSession(baseURL, options = {}) {
             _http2Connecting.delete(origin);
     };
     promise.then(cleanup, cleanup);
-    return promise;
+    return promise.then((session) => ({ session, verified: true }));
 }
 /** Process-wide order in which Run frames came off the network, before any reader takes them. */
 const frameArrivals = new WeakMap();
@@ -689,8 +752,9 @@ export function lastFrameArrival() {
 export async function bidiRunStream(token, options) {
     const origin = resolveAgentOrigin(options.baseURL);
     const readIdleMs = timeoutMs("Cursor provider readIdleMs", options.readIdleMs, DEFAULT_READ_IDLE_MS);
-    const [session, clientVersion] = await Promise.all([
-        getSession(options.baseURL, { pingTimeoutMs: options.pingTimeoutMs }),
+    const sessionOptions = { pingTimeoutMs: options.pingTimeoutMs, verify: options.verifiedConnection };
+    const [lease, clientVersion] = await Promise.all([
+        acquireSession(options.baseURL, sessionOptions),
         resolveClientVersion(),
     ]);
     const compress = !uncompressedRunOrigins.has(origin);
@@ -725,10 +789,40 @@ export async function bidiRunStream(token, options) {
         "x-cursor-streaming": "true",
         "user-agent": "connect-es/1.6.1",
     };
-    const stream = session.request(headers, {
-        endStream: false,
-    });
-    holdHttp2Session(session);
+    let session = lease.session;
+    const openStream = () => {
+        const opened = session.request(headers, { endStream: false });
+        holdHttp2Session(session);
+        return opened;
+    };
+    // A Run on a connection reused without its ping keeps the frames it wrote until Cursor answers,
+    // so it can go out once more on a new connection if that one turns out dead.
+    let unanswered = lease.verified ? undefined : [];
+    // Frames written while that new connection opens.
+    let resending;
+    const resendListeners = new Set();
+    let streamGeneration = 0;
+    // Set at the stream's first terminal event: Node and Bun destroy a closed session (this Run's own
+    // close, a GOAWAY, rotation or a failed ping) once its last stream ends, even one Cursor cancelled.
+    let connectionLost = false;
+    // Read at the stream's terminal events too: Bun no longer reports the refusal once the session closed.
+    let refusedByCursor = false;
+    let streamCloseSeen = false;
+    // The Run cannot go out again from here, so its replacement connection is pinged if reused.
+    const resendSessionOptions = { ...sessionOptions, verify: true };
+    let stream;
+    try {
+        stream = openStream();
+    }
+    catch (error) {
+        if (!unanswered)
+            throw error;
+        trace(`h2 Run stream did not open on a session reused without ping (${errorMessage(error)}) — reconnecting`);
+        retireCachedSession(origin, session);
+        unanswered = undefined;
+        session = await getSession(options.baseURL, resendSessionOptions);
+        stream = openStream();
+    }
     let writable = true;
     let locallyClosed = false;
     let remotelyClosed = false;
@@ -844,15 +938,91 @@ export async function bidiRunStream(token, options) {
         else
             inboundFrames.push(frame);
     };
+    const notifyResend = (resent) => {
+        const listeners = [...resendListeners];
+        resendListeners.clear();
+        for (const listener of listeners)
+            listener(resent);
+    };
+    // Why Cursor cannot have taken the Run: it refused the stream, or the connection died before
+    // Cursor answered and no GOAWAY said the stream might still be processed.
+    const notTakenByCursor = () => {
+        const goawayLastStreamId = _http2SessionGoawayLastStreamId.get(session);
+        if (goawayLastStreamId !== undefined && (stream.id === undefined || goawayLastStreamId >= stream.id)) {
+            return undefined;
+        }
+        if (refusedByCursor || stream.rstCode === http2.constants.NGHTTP2_REFUSED_STREAM)
+            return "stream refused";
+        if (goawayLastStreamId !== undefined)
+            return `GOAWAY lastStreamID=${goawayLastStreamId}`;
+        if (connectionLost)
+            return "connection lost";
+        return undefined;
+    };
+    const resendOnNewConnection = async (reason) => {
+        const frames = unanswered ?? [];
+        unanswered = undefined;
+        resending = frames;
+        streamGeneration++;
+        if (inboundReaderStarted)
+            stream.removeListener("data", onInboundChunk);
+        trace(`h2 Run stream failed before Cursor answered on a session reused without ping (${reason}) — ` +
+            `sending it again on a new connection (${frames.length} frame(s))`);
+        // A refused stream leaves the connection serving other Runs; close() lets them drain.
+        retireCachedSession(origin, session);
+        rawStreamError = undefined;
+        writable = true;
+        remotelyClosed = false;
+        connectionLost = false;
+        refusedByCursor = false;
+        streamCloseSeen = false;
+        let next;
+        try {
+            session = await getSession(options.baseURL, resendSessionOptions);
+            if (!locallyClosed && !terminalEvent && !streamFailure)
+                next = openStream();
+        }
+        catch (error) {
+            rawStreamError = error;
+            writable = false;
+        }
+        resending = undefined;
+        if (!next) {
+            notifyResend(false);
+            scheduleTerminalSettlement();
+            return;
+        }
+        stream = next;
+        attachStreamListeners(next);
+        if (inboundReaderStarted) {
+            next.on("data", onInboundChunk);
+            armReadIdleWatchdog();
+        }
+        for (const frame of frames)
+            backpressured = !next.write(frame);
+        notifyResend(true);
+    };
     const settleObservedTerminal = () => {
         terminalSettlementScheduled = false;
-        if (terminalEvent)
+        if (terminalEvent || resending)
             return;
         if (locallyClosed) {
             finishInbound();
             stopInboundReader();
             settleTerminal({ kind: "local-close" });
             return;
+        }
+        if (unanswered) {
+            // Bun can end a refused stream a turn before it reports the refusal; its `close` comes last.
+            if (!streamCloseSeen && !streamFailure)
+                return;
+            const reason = streamFailure ? undefined : notTakenByCursor();
+            if (reason) {
+                void resendOnNewConnection(reason);
+                return;
+            }
+            unanswered = undefined;
+            notifyResend(false);
         }
         const failure = observedFailure();
         finishInbound(failure);
@@ -892,6 +1062,7 @@ export async function bidiRunStream(token, options) {
     };
     const onInboundChunk = (chunk) => {
         armReadIdleWatchdog();
+        noteSessionInbound(session);
         if (inboundEnded || inboundFailure)
             return;
         pendingChunks.push(new Uint8Array(chunk));
@@ -918,63 +1089,95 @@ export async function bidiRunStream(token, options) {
     // Capture the HTTP/2 response status/headers and any stream-level error.
     // Without this, a non-200 or RST_STREAM surfaces as a silent clean end
     // (frames() just stops) — which looks exactly like "no response, no error".
-    stream.on("response", (h) => {
-        responseHeaders = h;
-        responseStatus = h[":status"] !== undefined ? Number(h[":status"]) : 0;
-        trace(`h2 response: status=${responseStatus} headers=${JSON.stringify(stripPseudo(h))}`);
-        noteCompressionHeaders(h);
-    });
-    stream.on("trailers", (h) => {
-        responseTrailers = h;
-        trace(`h2 trailers: ${JSON.stringify(stripPseudo(h))}`);
-        noteCompressionHeaders(h);
-    });
-    stream.on("error", (err) => {
-        writable = false;
-        // Bun 1.3 also reports our own CANCEL reset as a stream error while the
-        // response is still open; it is not a failure of a Run we closed.
-        if (locallyClosed)
-            return;
-        rawStreamError = err;
-        trace(`h2 stream error: ${err?.name}: ${err?.message}`);
-        scheduleTerminalSettlement();
-    });
-    stream.on("aborted", () => {
-        writable = false;
-        // Node and Bun also emit `aborted` for our own CANCEL reset while the
-        // request side is still open; every local close sets the flag first.
-        if (locallyClosed)
-            return;
-        rawStreamError ??= new CursorTransportError("Cursor Run stream aborted by remote", {
-            transient: true,
-            replaySafe: true,
-            rstCode: stream.rstCode,
-            code: "ERR_HTTP2_STREAM_CANCEL",
+    // A stream replaced by a resend reports nothing more, but still releases its session.
+    function attachStreamListeners(target) {
+        const generation = streamGeneration;
+        const owner = session;
+        const replaced = () => generation !== streamGeneration;
+        let terminalSeen = false;
+        const noteConnectionState = () => {
+            if (target.rstCode === http2.constants.NGHTTP2_REFUSED_STREAM)
+                refusedByCursor = true;
+            if (terminalSeen)
+                return;
+            terminalSeen = true;
+            connectionLost = owner.destroyed || _http2SessionTransportLost.has(owner);
+        };
+        target.on("response", (h) => {
+            if (replaced())
+                return;
+            unanswered = undefined;
+            noteSessionInbound(owner);
+            responseHeaders = h;
+            responseStatus = h[":status"] !== undefined ? Number(h[":status"]) : 0;
+            trace(`h2 response: status=${responseStatus} headers=${JSON.stringify(stripPseudo(h))}`);
+            noteCompressionHeaders(h);
         });
-        scheduleTerminalSettlement();
-    });
-    stream.on("end", () => {
-        writable = false;
-        scheduleTerminalSettlement();
-    });
-    stream.on("close", () => {
-        writable = false;
-        releaseHttp2Session(session);
-        remotelyClosed = !locallyClosed;
-        if (remotelyClosed) {
-            dropSession(origin, session);
-            // Stop assigning sibling Runs to a connection that remotely lost one
-            // of its streams. close() drains existing streams without destroying
-            // them; the next Run opens a fresh HTTP/2 session.
-            try {
-                session.close();
+        target.on("trailers", (h) => {
+            if (replaced())
+                return;
+            noteSessionInbound(owner);
+            responseTrailers = h;
+            trace(`h2 trailers: ${JSON.stringify(stripPseudo(h))}`);
+            noteCompressionHeaders(h);
+        });
+        target.on("error", (err) => {
+            if (replaced())
+                return;
+            noteConnectionState();
+            writable = false;
+            // Bun 1.3 also reports our own CANCEL reset as a stream error while the
+            // response is still open; it is not a failure of a Run we closed.
+            if (locallyClosed)
+                return;
+            rawStreamError = err;
+            trace(`h2 stream error: ${err?.name}: ${err?.message}`);
+            scheduleTerminalSettlement();
+        });
+        target.on("aborted", () => {
+            if (replaced())
+                return;
+            noteConnectionState();
+            writable = false;
+            // Node and Bun also emit `aborted` for our own CANCEL reset while the
+            // request side is still open; every local close sets the flag first.
+            if (locallyClosed)
+                return;
+            rawStreamError ??= new CursorTransportError("Cursor Run stream aborted by remote", {
+                transient: true,
+                replaySafe: true,
+                rstCode: target.rstCode,
+                code: "ERR_HTTP2_STREAM_CANCEL",
+            });
+            scheduleTerminalSettlement();
+        });
+        target.on("end", () => {
+            if (replaced())
+                return;
+            noteConnectionState();
+            writable = false;
+            scheduleTerminalSettlement();
+        });
+        target.on("close", () => {
+            releaseHttp2Session(owner);
+            if (replaced())
+                return;
+            noteConnectionState();
+            streamCloseSeen = true;
+            writable = false;
+            remotelyClosed = !locallyClosed;
+            if (remotelyClosed) {
+                // Stop assigning sibling Runs to a connection that remotely lost one
+                // of its streams. close() drains existing streams without destroying
+                // them; the next Run opens a fresh HTTP/2 session.
+                retireCachedSession(origin, owner);
             }
-            catch { /* already closed */ }
-        }
-        trace(`h2 stream closed (status=${responseStatus}, local=${locallyClosed}, ` +
-            `err=${rawStreamError instanceof Error ? rawStreamError.message : "none"})`);
-        scheduleTerminalSettlement();
-    });
+            trace(`h2 stream closed (status=${responseStatus}, local=${locallyClosed}, ` +
+                `err=${rawStreamError instanceof Error ? rawStreamError.message : "none"})`);
+            scheduleTerminalSettlement();
+        });
+    }
+    attachStreamListeners(stream);
     // Reset with CANCEL, as Cursor CLI's transport does for an aborted call
     // (@connectrpc/connect-node 1.6.1). A plain close() leaves a stream whose
     // request write is still buffered open for good, which also keeps its
@@ -1003,8 +1206,15 @@ export async function bidiRunStream(token, options) {
             abortHandler();
     }
     startInboundReader();
+    const streamUnusable = () => !writable || remotelyClosed || stream.closed || stream.destroyed;
+    // Where a frame waits while the Run may still go out again on a new connection.
+    const resendQueue = () => {
+        if (locallyClosed || terminalEvent)
+            return undefined;
+        return resending ?? (streamUnusable() ? unanswered : undefined);
+    };
     const assertWritable = () => {
-        if (!writable || remotelyClosed || stream.closed || stream.destroyed) {
+        if (streamUnusable()) {
             if (locallyClosed) {
                 throw new CursorLocalCancellationError("Cursor Run stream is closed locally");
             }
@@ -1012,8 +1222,15 @@ export async function bidiRunStream(token, options) {
         }
     };
     const writeFrame = (frame) => {
+        const queue = resendQueue();
+        if (queue) {
+            // Goes out with the rest of the Run if it is sent again, and is dropped with it otherwise.
+            queue.push(frame);
+            return true;
+        }
         try {
             const accepted = stream.write(frame);
+            unanswered?.push(frame);
             backpressured = !accepted;
             return accepted;
         }
@@ -1030,7 +1247,8 @@ export async function bidiRunStream(token, options) {
     let queuedWrites;
     return {
         write(msg) {
-            assertWritable();
+            if (!resendQueue())
+                assertWritable();
             const gzip = compress && msg.length >= RUN_COMPRESS_MIN_BYTES;
             const ready = gzip ? compressedAhead.get(msg) : undefined;
             if ((!gzip || ready) && !queuedWrites)
@@ -1040,7 +1258,7 @@ export async function bidiRunStream(token, options) {
                 if (locallyClosed)
                     throw new CursorLocalCancellationError("Cursor Run stream is closed locally");
                 // Cursor ended the Run meanwhile. As for a message buffered just before that, the Run's own error reports it.
-                if (!writable || remotelyClosed || stream.closed || stream.destroyed)
+                if (!resendQueue() && streamUnusable())
                     return true;
                 return writeFrame(frame);
             });
@@ -1060,13 +1278,26 @@ export async function bidiRunStream(token, options) {
                 return Promise.reject(drainTerminalError(terminalEvent));
             return new Promise((resolve, reject) => {
                 let settled = false;
+                let target = stream;
+                let failLater;
+                const detach = () => {
+                    target.removeListener("drain", onDrain);
+                    target.removeListener("error", onError);
+                    target.removeListener("close", onClose);
+                    resendListeners.delete(onResend);
+                };
+                const attach = () => {
+                    target.once("drain", onDrain);
+                    target.once("error", onError);
+                    target.once("close", onClose);
+                    if (unanswered || resending)
+                        resendListeners.add(onResend);
+                };
                 const finish = (error) => {
                     if (settled)
                         return;
                     settled = true;
-                    stream.removeListener("drain", onDrain);
-                    stream.removeListener("error", onError);
-                    stream.removeListener("close", onClose);
+                    detach();
                     terminalListeners.delete(onTerminal);
                     if (error)
                         reject(error);
@@ -1077,23 +1308,45 @@ export async function bidiRunStream(token, options) {
                     backpressured = false;
                     finish();
                 };
-                const onError = (cause) => {
+                const failOnError = (cause) => {
                     streamFailure ??= toTransportError(cause, "Cursor Run stream drain failed");
                     streamFailure.replaySafe = false;
                     finish(streamFailure);
                 };
-                const onClose = () => {
+                const failOnClose = () => {
                     finish(locallyClosed
                         ? new CursorLocalCancellationError("Cursor Run stream closed locally during drain")
                         : observedFailure() ?? new CursorRunInterruptedError("Cursor Run stream closed before drain"));
+                };
+                // While the Run may still go out on a new connection, that decision settles the wait.
+                const mayResend = () => !locallyClosed && (unanswered !== undefined || resending !== undefined);
+                const onError = (cause) => {
+                    if (!mayResend())
+                        return failOnError(cause);
+                    failLater ??= () => failOnError(cause);
+                };
+                const onClose = () => {
+                    if (!mayResend())
+                        return failOnClose();
+                    failLater ??= failOnClose;
+                };
+                const onResend = (resent) => {
+                    if (settled)
+                        return;
+                    if (!resent)
+                        return (failLater ?? failOnClose)();
+                    detach();
+                    target = stream;
+                    failLater = undefined;
+                    if (!backpressured)
+                        return finish();
+                    attach();
                 };
                 // The Run's end settles it too: Node holds back `close` while a write
                 // is buffered, and a response can end while the request is still
                 // blocked, after which the read-idle watchdog no longer runs.
                 const onTerminal = (event) => finish(drainTerminalError(event));
-                stream.once("drain", onDrain);
-                stream.once("error", onError);
-                stream.once("close", onClose);
+                attach();
                 terminalListeners.add(onTerminal);
             });
         },
@@ -1158,8 +1411,11 @@ export async function bidiRunStream(token, options) {
             closeLocally();
         },
         isClosed() {
+            // A Run that may still go out on a new connection takes writes until that is decided.
+            if (resendQueue())
+                return false;
             // `end` (Cursor finished the response) stops writes before the stream's `close`.
-            return !writable || remotelyClosed || locallyClosed || stream.closed || stream.destroyed;
+            return streamUnusable() || locallyClosed;
         },
         onTerminal(listener) {
             if (terminalEvent) {

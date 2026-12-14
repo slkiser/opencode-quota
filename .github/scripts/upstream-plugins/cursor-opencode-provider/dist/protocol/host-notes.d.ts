@@ -29,3 +29,26 @@ export declare function wrapHostNoteForCursor(text: string): string;
 export declare function wrapHostNotesForCursor(notes: readonly string[]): string[];
 export declare function encodePersistedHostNotes(notes: readonly string[]): string | undefined;
 export declare function decodePersistedHostNotes(blob: string | undefined): string[];
+/**
+ * Unwrap OpenCode `<system-update>` blocks. One host message may hold several
+ * (joined by `hostTailNote`); text that is not only such blocks stays as is.
+ * Each block ends at the first closing tag after its opening tag. The scan is
+ * linear: host text is untrusted, and a lazy regex rescans from every unclosed
+ * opening tag.
+ */
+export declare function hostNoteBody(text: string): string;
+/** True when `text` is (or unwraps to) a final OpenCode background-result completion notice. */
+export declare function isBackgroundCompletionNote(text: string): boolean;
+/** True when a host message part is a final background-result notice (for `hostTailNote`). */
+export declare function isBackgroundResultHostNote(text: string): boolean;
+export declare function isShellCompletionNote(text: string): boolean;
+/**
+ * Format one managed-shell completion in the host's background-result shape so
+ * recognition, compaction filtering, and native OpenCode notices share one path.
+ */
+export declare function formatShellCompletionNote(input: {
+    shellId: string;
+    command: string;
+    state: "completed" | "cancelled" | "error";
+    text: string;
+}): string;

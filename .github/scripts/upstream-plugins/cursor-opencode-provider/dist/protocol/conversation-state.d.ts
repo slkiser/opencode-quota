@@ -26,7 +26,7 @@ type ConversationStateSave = {
     hostAgent?: string;
     systemPromptHash?: string;
     hostNote?: string;
-    /** Only with `runInProgress`: notes that Run's own request delivered. */
+    /** Notes the saved checkpoint holds and a next Run without it must send again. */
     runHostNote?: string;
     runInProgress?: boolean;
 };

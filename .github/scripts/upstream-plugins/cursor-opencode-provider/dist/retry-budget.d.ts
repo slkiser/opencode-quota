@@ -5,13 +5,15 @@ export type RetryBudget = {
     transport: number;
     retries: number;
     stallStartedAt?: number;
-    /** A plain-text host continuation is admitted only after we requested a host retry. */
-    hostRetryPending?: boolean;
-    hostRetryKey?: string;
 };
 export declare function newRetryBudget(): RetryBudget;
-/** A host retry or tool continuation must not mint a fresh retry allowance. */
-export declare function turnRetryBudget(sessionKey: string | undefined, turnKey: string, continuationKey?: string): RetryBudget;
+/**
+ * A host retry or tool continuation must not mint a fresh retry allowance. The
+ * turn key covers the prompt up to its last user message (`retryTurnKey`), so
+ * tool steps keep it, and so does a host retry: OpenCode 2.5.1 cuts a failed
+ * reply back to its last tool result that ran, adding no message of its own.
+ */
+export declare function turnRetryBudget(sessionKey: string | undefined, turnKey: string): RetryBudget;
 export declare function forgetRetryBudget(sessionKey: string | undefined, budget?: RetryBudget): void;
 export declare function endlessRetriesEnabled(): boolean;
 /** CLI's incomplete-stream error is explicitly transport; an idle deadline is server. */

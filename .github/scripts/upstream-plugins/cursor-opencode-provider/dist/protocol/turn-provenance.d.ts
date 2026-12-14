@@ -15,6 +15,13 @@ type EmittedStep = {
     textWithReasoning: string;
     /** Exact text of a local tool acknowledgment the host may keep or drop. */
     settledToolNotice?: string;
+    /** A history import seeded this step with its tool results: no Run waits for them. */
+    imported?: true;
+};
+/** The latest assistant step a history import seeded. */
+export type ImportedStep = {
+    text: string;
+    toolCallIds: readonly string[];
 };
 /** The latest non-empty step, as fields of the record itself. */
 export type TurnProvenance = EmittedStep & {
@@ -26,8 +33,13 @@ export type TurnProvenance = EmittedStep & {
     unfinished?: boolean;
     /** The step before an unfinished one, which the host's history may still end on. */
     previous?: EmittedStep;
-    /** A closed Run left delivered tool results outside this conversation's checkpoint. */
+    /** A turn ended and left tool results Cursor received outside this conversation's checkpoint. */
     checkpointIncomplete?: true;
+    /**
+     * Cursor received tool results in a turn that has not ended, and no checkpoint
+     * holds them yet. When that turn's Run is gone, only host history has them.
+     */
+    unsavedResults?: true;
 };
 export type ForeignHistoryReason = "foreign-assistant";
 /**
@@ -48,10 +60,13 @@ export declare function finishEmittedStep(sessionKey: string, conversationId: st
 export declare function resumeEmittedStep(sessionKey: string, conversationId: string): void;
 /**
  * Bind provenance to the conversation a Run was opened on. A reminted
- * conversation can recognize the latest assistant text it actually imported.
+ * conversation can recognize the latest assistant step it actually imported.
  */
-export declare function trackTurnProvenance(sessionKey: string, conversationId: string, importedAssistant?: string): void;
-export declare function markTurnCheckpointIncomplete(sessionKey: string, conversationId: string): void;
+export declare function trackTurnProvenance(sessionKey: string, conversationId: string, imported?: ImportedStep): void;
+/** Tool results reached Cursor, or a checkpoint now holds every one it received. */
+export declare function noteUnsavedResults(sessionKey: string, conversationId: string, unsaved: boolean): void;
+/** The turn ended: results still unsaved now stay outside the conversation's checkpoint. */
+export declare function endTurnResults(sessionKey: string, conversationId: string): void;
 export declare function recordSettledToolNotice(sessionKey: string, conversationId: string, notice: string): boolean;
 export declare function getTurnProvenance(sessionKey: string): TurnProvenance | undefined;
 export declare function restoreTurnProvenance(sessionKey: string, value: TurnProvenance): void;

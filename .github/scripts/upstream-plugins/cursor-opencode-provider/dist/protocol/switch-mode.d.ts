@@ -76,6 +76,8 @@ export declare const SESSION_EDITS_DENIED_SWITCH_REASON: string;
 /** Chronological reminder while that rule is set. It is not part of the frozen baseline. */
 export declare const SESSION_EDITS_DENIED_REMINDER: string;
 export declare const SESSION_EDITS_ALLOWED_REMINDER: string;
+/** A host note that only states the session's edit rule, allowed or denied. */
+export declare function isSessionEditsReminder(note: string): boolean;
 export type SwitchModeHostTool = "plan_enter" | "plan_exit";
 /**
  * How a SwitchMode query is satisfied this turn.

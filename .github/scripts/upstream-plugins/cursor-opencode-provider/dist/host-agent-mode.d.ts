@@ -28,6 +28,8 @@ export type HostAgentModeSwitchFn = (input: HostAgentModeSwitchRequest) => void 
 export type HostAgentModeSwitchOptions = {
     /** The switch also starts the host turn that continues the conversation. */
     resumesTurn?: boolean;
+    /** Selects the agent without starting a turn, for a turn the host continues itself. */
+    select?: HostAgentModeSwitchFn;
     /** Queue-time filter: a request the switch would not apply stays provider-owned. */
     accepts?: (input: HostAgentModeSwitchRequest) => boolean;
 };
@@ -93,4 +95,12 @@ export declare function flushHostAgentModeSwitch(sessionID: string | undefined, 
     pumpActive?: boolean;
     pendingExecs?: number;
 }): Promise<boolean>;
+/**
+ * The owning Run ended inside a host compaction, and the host continues the
+ * turn itself afterwards. Select the agent now where the host can do that alone
+ * (OpenCode 2 reads the session's agent again after compacting). OpenCode 1.x
+ * changes agents with a user message and continues under the old one, so there
+ * the switch waits until the continued turn ends, as after a failed apply.
+ */
+export declare function handOverHostAgentModeSwitch(sessionID: string | undefined, cursorSessionID: string): Promise<void>;
 export declare function resetHostAgentModeSwitchForTests(): void;

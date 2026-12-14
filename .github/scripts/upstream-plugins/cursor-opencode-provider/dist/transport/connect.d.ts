@@ -1,12 +1,19 @@
 import { CursorTransportError, CursorProviderError } from "../errors.js";
 import http2 from "node:http2";
+import type { Duplex } from "node:stream";
 export declare function buildBaseHeaders(token: string, clientVersion: string, extra?: Record<string, string>): Record<string, string>;
-export declare function unaryAvailableModels(token: string, options?: {
+interface UnaryJsonOptions {
     apiBaseURL?: string;
     baseURL?: string;
     headers?: Record<string, string>;
     timeoutMs?: number;
-}): Promise<Record<string, unknown>>;
+    /** Cancels the call alongside its deadline, for a caller that no longer needs the answer. */
+    signal?: AbortSignal;
+}
+export declare function unaryAvailableModels(token: string, options?: UnaryJsonOptions): Promise<Record<string, unknown>>;
+/** Account usage reads Cursor IDE's usage view makes (`usageDataService`); both take an empty request. */
+export type DashboardUsageMethod = "GetCurrentPeriodUsage" | "GetPlanInfo" | "GetFilteredUsageEvents";
+export declare function unaryDashboard(method: DashboardUsageMethod, token: string, options?: UnaryJsonOptions, body?: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>>;
 /**
  * Cursor Run stream hosts from GetServerConfig / agentBaseURL.
  * Any HTTPS subdomain of cursor.sh is accepted — hostnames vary
@@ -88,10 +95,15 @@ export declare function cursorRunTerminationError(input: {
     streamError?: Error | null;
 }): CursorProviderError;
 export declare const HTTP2_SESSION_MAX_AGE_MS: number;
+export declare const HTTP2_SESSION_LIVE_WINDOW_MS = 10000;
 export declare function shouldReuseHttp2Session(state: {
     destroyed: boolean;
     closed: boolean;
 }, createdAt: number, now?: number): boolean;
+/** Whether a session that last received data at `lastInboundAt` can skip its health-check ping. */
+export declare function receivedRecently(lastInboundAt: number | undefined, now?: number): boolean;
+/** Test hook: open direct (non-proxy) Run connections over the given socket instead of TLS. */
+export declare function routeHttp2ConnectionsForTests(createConnection?: (origin: string) => Duplex): void;
 /** Resolve the HTTP/2 connect origin for a Run stream (exported for tests). */
 export declare function resolveAgentOrigin(baseURL: string): string;
 /** Test cleanup for local HTTP/2 fixtures; production sessions stay process-cached. */
@@ -100,9 +112,12 @@ export declare function closeCachedHttp2SessionsForTests(): void;
 export declare function installSessionInvalidationForTests(origin: string, session: http2.ClientHttp2Session): void;
 /** Node-runtime regression hook: cache a connected local session for `origin`. */
 export declare function cacheHttp2SessionForTests(origin: string, session: http2.ClientHttp2Session): void;
-export declare function getSession(baseURL: string, options?: {
+type SessionOptions = {
     pingTimeoutMs?: number;
-}): Promise<http2.ClientHttp2Session>;
+    /** Ping a reused connection even when Cursor CLI would send on it without one. */
+    verify?: boolean;
+};
+export declare function getSession(baseURL: string, options?: SessionOptions): Promise<http2.ClientHttp2Session>;
 export declare function frameArrival(frame: object): number | undefined;
 export declare function lastFrameArrival(): number;
 export declare function bidiRunStream(token: string, options: {
@@ -111,5 +126,11 @@ export declare function bidiRunStream(token: string, options: {
     headers?: Record<string, string>;
     readIdleMs?: number;
     pingTimeoutMs?: number;
+    /**
+     * Ping a reused connection first and never send the Run again on another one: a compaction's
+     * caller owns every attempt of its Runs, with no retry below it.
+     */
+    verifiedConnection?: boolean;
 }): Promise<BidiStream>;
 export declare function makeRequestId(): string;
+export {};

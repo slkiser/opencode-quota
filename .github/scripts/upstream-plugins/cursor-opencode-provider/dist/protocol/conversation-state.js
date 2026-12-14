@@ -15,6 +15,7 @@ import { forgetTurnProvenance, getTurnProvenance, parseTurnProvenance, restoreTu
 import { heldHistoryImagesSnapshot, restoreHeldHistoryImages } from "./sent-history-images.js";
 import { restoreSessionEditsDenySent, sessionEditsDenySent } from "./session-edits.js";
 import { deletePersistedConversation, discardPersistedConversation, forgetCachedConversation, getPersistedConversation, getPersistedTurnProvenance, loadPersistedConversation, persistConversation, } from "./conversation-persistence.js";
+import { encodeShellCompletions, restoreShellCompletions } from "../shell-completion.js";
 const copyId = randomUUID();
 const snapshots = processShared("conversation-snapshot-generations.v1", () => ({
     next: 0,
@@ -250,6 +251,7 @@ export async function hydrateConversationState(cacheDir, sessionKey) {
         checkpoint: persisted.sentImagesCheckpoint,
         hashes: persisted.sentImageHashes,
     });
+    restoreShellCompletions(sessionKey, persisted.shellCompletions);
     trace(`conversation persistence: restored sessionKey=${sessionKey} ` +
         `conversationId=${persisted.conversationId} checkpoint=${persisted.checkpoint?.length ?? 0}B ` +
         `blobs=${persisted.blobs.length} heldImages=${persisted.sentImageHashes?.length ?? 0}` +
@@ -314,6 +316,7 @@ export async function persistSettledToolReplay(cacheDir, sessionKey, conversatio
             ...snapshot,
             hostNote: update.hostNote,
             turnProvenance: serializeTurnProvenance(provenance),
+            shellCompletions: encodeShellCompletions(sessionKey),
         });
         return true;
     });
@@ -349,6 +352,7 @@ async function saveConversationState(cacheDir, input) {
     const requestContext = getFrozenRequestContext(input.conversationId) ?? input.requestContext;
     const provenance = getTurnProvenance(input.sessionKey);
     const heldImages = heldHistoryImagesSnapshot(input.sessionKey, input.conversationId, checkpoint);
+    const shellCompletions = encodeShellCompletions(input.sessionKey);
     await persistConversation(cacheDir, {
         sessionKey: input.sessionKey,
         conversationId: input.conversationId,
@@ -362,7 +366,7 @@ async function saveConversationState(cacheDir, input) {
         hostAgent: input.hostAgent,
         systemPromptHash: input.systemPromptHash,
         hostNote: input.hostNote,
-        ...(input.runInProgress && input.runHostNote ? { runHostNote: input.runHostNote } : {}),
+        runHostNote: input.runHostNote,
         earlySteers: serializeEarlySteers(input.sessionKey),
         lostRequest: serializeLostRequest(input.sessionKey),
         planOperations: serializePlanOperations(input.sessionKey),
@@ -372,6 +376,7 @@ async function saveConversationState(cacheDir, input) {
         ...(provenance?.conversationId === input.conversationId
             ? { turnProvenance: serializeTurnProvenance(provenance) }
             : {}),
+        ...(shellCompletions ? { shellCompletions } : {}),
     });
     trace(`conversation persistence: saved${input.runInProgress ? " in-progress" : ""} sessionKey=${input.sessionKey} ` +
         `conversationId=${input.conversationId} checkpoint=${checkpoint?.length ?? 0}B ` +

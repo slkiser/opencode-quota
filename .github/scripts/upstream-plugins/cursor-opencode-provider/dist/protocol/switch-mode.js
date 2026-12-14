@@ -85,6 +85,10 @@ export const SESSION_EDITS_DENIED_REMINDER = "Execution remains blocked by the s
     + "Do not implement, and do not write files through the shell. The user changes that rule in the client.";
 export const SESSION_EDITS_ALLOWED_REMINDER = "The session has no global edit deny. This supersedes earlier session-edit-deny reminders only; "
     + "follow the current agent's permissions and required plan approval.";
+/** A host note that only states the session's edit rule, allowed or denied. */
+export function isSessionEditsReminder(note) {
+    return note === wrapReminder(SESSION_EDITS_DENIED_REMINDER) || note === wrapReminder(SESSION_EDITS_ALLOWED_REMINDER);
+}
 const activeCursorModeBySession = new Map();
 const MAX_ACTIVE_CURSOR_MODES = 256;
 function asRecord(value) {

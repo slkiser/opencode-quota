@@ -1,4 +1,4 @@
-import { CURSOR_API_HOST, CURSOR_COMPACTION_LATEST_ANSWER_OPTION, CURSOR_COMPACTION_TOOL_RESULTS_OPTION, CURSOR_COMPACTION_OPTION, CURSOR_HOST_AGENT_OPTION, CURSOR_PROVIDER_ID, CURSOR_SESSION_EDITS_DENIED_OPTION, CURSOR_SESSION_PERMISSIONS_UNAVAILABLE_OPTION, CURSOR_WEBSITE_HOST, } from "./shared.js";
+import { CURSOR_API_HOST, CURSOR_COMPACTION_LATEST_ANSWER_OPTION, CURSOR_COMPACTION_TOOL_RESULTS_OPTION, CURSOR_COMPACTION_OPTION, CURSOR_DROPPED_VARIANT_OPTION, CURSOR_HOST_AGENT_OPTION, CURSOR_PROVIDER_ID, CURSOR_SESSION_EDITS_DENIED_OPTION, CURSOR_SESSION_PERMISSIONS_UNAVAILABLE_OPTION, CURSOR_WEBSITE_HOST, } from "./shared.js";
 import { cursorApiBaseURL, cursorGetServerConfigTelemetryEnabled } from "./plugin-core.js";
 import { pollForTokens, exchangeApiKey, isExpiringSoon, generatePkceParams, generatePkceChallenge, buildLoginUrl, decodeJwtExpiryMs, isExchangeableApiKey } from "./auth.js";
 import { renewSessionIfDue, resolveApiKeyToken, } from "./auth-renewal.js";
@@ -17,7 +17,28 @@ import { dispatchHostEventBridge } from "./host-event-bridge.js";
 import { createPromptHostAgentModeSwitch, setHostAgentModeSwitch } from "./host-agent-mode.js";
 import { isHostPlanFileResolved, resolveHostPlanFile } from "./host-plan-file.js";
 import { loadSessionForPermissions, permissionsFromSession, sessionRulesDenyEdits } from "./protocol/session-edits.js";
+import { forgetShellCompletions, restoreClassicShellWatches, setShellCompletionIdleDeliver } from "./shell-completion.js";
 const MODULE_URL = new URL("./index.js", import.meta.url).href;
+/**
+ * The variant a user message names that its model no longer offers. OpenCode
+ * 1.x then sends the model's options without any variant (upstream
+ * `session/llm/request.ts`, `input.model.variants[input.user.model.variant]`),
+ * which would run the default variant in its place. The title agent's small
+ * call never applies the variant, so it is not dropped there.
+ */
+function droppedVariant(input) {
+    if (input.agent === "title")
+        return undefined;
+    const model = input.model;
+    const named = input.message?.model;
+    const variant = named?.variant;
+    if (typeof variant !== "string" || variant === "" || variant === "default")
+        return undefined;
+    if (named?.providerID !== model.providerID || named?.modelID !== model.id)
+        return undefined;
+    const variants = model.variants;
+    return variants && typeof variants === "object" && Object.hasOwn(variants, variant) ? undefined : variant;
+}
 /**
  * The tool results of one OpenCode 1.x assistant message, as the request path
  * gives them to Cursor: stored parts go through `normalizeClassicInterruptedResults`
@@ -123,6 +144,18 @@ export async function CursorPlugin(input) {
     // primary agent the OpenCode 1.x way once its Run has ended. The OpenCode 2.0
     // entrypoint replaces this with `session.switchAgent` in its own setup().
     const refreshHostAgents = installPromptHostAgentModeSwitch(input, sessionClient, promptAsync);
+    // Capability-gated idle delivery for Cursor-managed background-shell completions (#150).
+    let disposeShellCompletions;
+    if (typeof promptAsync === "function") {
+        disposeShellCompletions = setShellCompletionIdleDeliver(async (sessionID, notes) => {
+            await promptAsync.call(sessionClient, {
+                path: { id: sessionID },
+                body: { parts: notes.map((text) => ({ type: "text", text, synthetic: true })) },
+                throwOnError: true,
+            });
+        });
+        void restoreClassicShellWatches(cacheDir);
+    }
     let hostAgentsLoaded;
     const sessionGet = sessionClient?.get;
     const getSession = typeof sessionGet === "function"
@@ -329,6 +362,9 @@ export async function CursorPlugin(input) {
             // not give any model a way to write arbitrary files — see image-save.ts.
             cursor_image_save: classicTools.imageSave,
         },
+        async dispose() {
+            disposeShellCompletions?.();
+        },
         async event({ event }) {
             // The SDK's event union predates these prompt events; read them untyped.
             applyHostPromptEvent(sessionActivity, event.type, event.properties);
@@ -342,6 +378,7 @@ export async function CursorPlugin(input) {
                     sessionActivity.linkSession(event.properties.info.id, event.properties.info.parentID);
                     break;
                 case "session.deleted":
+                    forgetShellCompletions(event.properties.info.id);
                     sessionActivity.removeSession(event.properties.info.id);
                     break;
                 case "message.updated":
@@ -417,6 +454,11 @@ export async function CursorPlugin(input) {
             // Carry the canonical OpenCode id so an incompatible Cursor checkpoint
             // is rotated instead of resuming the prior agent's prompt.
             output.options[CURSOR_HOST_AGENT_OPTION] = hookInput.agent;
+            const dropped = droppedVariant(hookInput);
+            if (dropped === undefined)
+                delete output.options[CURSOR_DROPPED_VARIANT_OPTION];
+            else
+                output.options[CURSOR_DROPPED_VARIANT_OPTION] = dropped;
             delete output.options[CURSOR_SESSION_EDITS_DENIED_OPTION];
             delete output.options[CURSOR_SESSION_PERMISSIONS_UNAVAILABLE_OPTION];
             // First Cursor request: the host now serves its API, so read its agents

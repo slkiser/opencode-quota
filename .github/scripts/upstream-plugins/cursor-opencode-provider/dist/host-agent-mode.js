@@ -178,6 +178,26 @@ export async function flushHostAgentModeSwitch(sessionID, options = {}) {
             `owner=${state.cursorSessionID} terminal=${options.cursorSessionID}`);
         return false;
     }
+    return applySwitch(key, state, apply);
+}
+/**
+ * The owning Run ended inside a host compaction, and the host continues the
+ * turn itself afterwards. Select the agent now where the host can do that alone
+ * (OpenCode 2 reads the session's agent again after compacting). OpenCode 1.x
+ * changes agents with a user message and continues under the old one, so there
+ * the switch waits until the continued turn ends, as after a failed apply.
+ */
+export async function handOverHostAgentModeSwitch(sessionID, cursorSessionID) {
+    const key = sessionID?.trim();
+    const state = key ? pending.get(key) : undefined;
+    if (!key || !state || state.cursorSessionID !== cursorSessionID || applying.has(key))
+        return;
+    delete state.cursorSessionID;
+    const select = activeSwitch()?.options.select;
+    if (select)
+        await applySwitch(key, state, select);
+}
+async function applySwitch(key, state, apply) {
     state.attempts += 1;
     applying.set(key, state);
     try {

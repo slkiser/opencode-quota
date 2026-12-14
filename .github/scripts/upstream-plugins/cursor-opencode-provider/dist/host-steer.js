@@ -182,6 +182,9 @@ export function forgetEarlySteerRecords(sessionID, records) {
 export function needsHostHistory(sessionID, openRun) {
     return !!sessionID && !!state.injected.get(sessionID)?.some((record) => !record.answered && record.run !== openRun && (record.promoted || record.checkpointed));
 }
+export function earlySteerRecords(sessionID) {
+    return state.injected.get(sessionID) ?? [];
+}
 /** Keep answered receipts until the new turn succeeds, so a host retry still omits its copies. */
 export function clearUnansweredEarlySteers(sessionID) {
     if (sessionID)

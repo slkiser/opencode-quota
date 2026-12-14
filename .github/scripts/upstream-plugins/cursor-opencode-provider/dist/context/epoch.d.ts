@@ -14,6 +14,12 @@ export type ContextEpoch = {
     recovered: boolean;
     /** Set by a history-import Run; the first ordinary Run replaces the baseline. */
     provisional?: boolean;
+    /**
+     * Source observation at freeze (or empty components after recovery). Mid-turn
+     * admits advance `snapshot`; an in-place summary drops Cursor's copy of those
+     * updates, so `reopenContextAdmissionAfterSummary` restores this.
+     */
+    baselineSnapshot: ContextSourceSnapshot;
     snapshot: ContextSourceSnapshot;
 };
 export type AdmitContextEpochInput = {
@@ -46,6 +52,8 @@ export type AdmitContextEpochResult = {
     midConversationMessage?: string;
     epoch: ContextEpoch;
 };
+/** Test / live A/B: omit the restart recovery reminder on the next admits. */
+export declare function setOmitRecoveryReminderForAbForTests(omit: boolean): void;
 /**
  * Admit System Context at a Safe Provider-Turn Boundary.
  *
@@ -57,6 +65,13 @@ export type AdmitContextEpochResult = {
  */
 export declare function admitContextEpoch(input: AdmitContextEpochInput): AdmitContextEpochResult;
 export declare function getContextEpoch(conversationId: string): ContextEpoch | undefined;
+/**
+ * An in-place `summarize_action` replaces the checkpoint that held chronological
+ * context updates. Reset the admitted source observation to the frozen baseline
+ * so the next turn re-sends only what still differs from that baseline. No-op
+ * when nothing beyond the freeze was admitted, or the epoch is still provisional.
+ */
+export declare function reopenContextAdmissionAfterSummary(conversationId: string): void;
 /** Whether `conversationId`'s baseline is still a history import's, to be replaced. */
 export declare function isProvisionalContextEpoch(conversationId: string): boolean;
 /** A snapshot restored a provisional baseline: the next ordinary Run replaces it. */

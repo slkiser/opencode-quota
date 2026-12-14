@@ -53,10 +53,27 @@ export type SummarizeRunDeps = {
     /** Decodes a Connect end-stream payload into the provider's error. */
     endStreamError: (payload: string) => CursorProviderError;
 };
+export declare const compactionFailureMessages: {
+    readonly "model-resolution": "Cursor compaction could not resolve the selected model and variant";
+    readonly "run-target": "Cursor compaction could not prepare its Run";
+    readonly "run-owner": "Cursor compaction could not proceed while another provider instance owns the session's Run";
+    readonly "run-busy": "Cursor compaction could not proceed while the session's Run is busy";
+    readonly "held-run": "Cursor compaction could not finish the held Run";
+    readonly "history-import": "Cursor compaction could not import the session history";
+    readonly "session-changed": "Cursor compaction stopped because the session changed";
+    readonly "summary-run": "Cursor compaction could not complete its summary Run";
+    readonly login: "Cursor compaction could not authenticate the request";
+    readonly cancelled: "Cursor compaction was cancelled";
+};
+export type CompactionFailure = keyof typeof compactionFailureMessages;
+export declare function markCompactionFailure(error: unknown, failure: CompactionFailure): void;
+/** The host receives only an enumerated reason. The detailed cause stays in the provider trace. */
+export declare function compactionFailure(error: unknown, fallback: CompactionFailure): CompactionFailure;
 /** A summarize Run that ended without a usable summary. Final: the compaction fails. */
 export declare class CursorSummarizeError extends CursorProviderError {
     constructor(message: string, options?: {
         cause?: unknown;
+        failure?: CompactionFailure;
     });
 }
 /**
