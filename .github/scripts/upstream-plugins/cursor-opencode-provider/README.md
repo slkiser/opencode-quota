@@ -34,6 +34,7 @@ Host guides: [OpenCode clones](https://github.com/oakimov/opencode-plugin-compat
 - Tools from the advertised OpenCode catalog (Task → `task` / `subagent`; OCP translates other host vocabularies)
 - Native Cursor compaction (`summarize_action`) for Cursor models; image input only where live probes recorded a positive result
 - Reasoning deltas, plan/todo display bridges, and priced Fast / long-context catalog entries
+- OpenCode 2.x: Cursor plan usage (lanes, pace, reset, 7-day spend, extra usage) in the TUI sidebar and prompt footer, as a desktop app composer pill, and as the `cursor.usage` RPC ([guide](docs/opencode-2.md#usage-limits))
 
 ## Requirements
 
@@ -97,6 +98,7 @@ Resolved in order: `createCursor({ cacheDir })` → structural host path bridge 
 | Kind | Default (OpenCode) |
 |------|--------------------|
 | Model / conversation cache | `~/.cache/opencode/` |
+| Cursor usage (one file per account, no token) | `~/.cache/opencode/cursor-usage/` |
 | Project metadata (`agent-tools`, terminals, …) | `~/.cache/opencode/projects/<slug>/` |
 | Auth (`auth.json`) | `~/.local/share/opencode/` (`$XDG_DATA_HOME/opencode/` when set) |
 | Config | `~/.config/opencode/` |
@@ -111,7 +113,9 @@ opencode run --model cursor/composer-2.5 "Hello from Cursor via OpenCode"
 
 Cursor parameters (effort, thinking, fast, context tier, …) appear as OpenCode model variants. The TUI variant dialog / `variant_cycle` (default `ctrl+t`) selects them; the map is sent as `requested_model.parameters`.
 
-Picker keys are the **delta after the model name** (`High`, `No Thinking Low`, `High 500k`), not Cursor's full display string. Fast / dedicated-tier entries also drop a redundant `Fast` or tier token. An empty delta is keyed `Standard` (OpenCode reserves `default` for "no variant"). A pick saved under an old full-name key (for example `grok-4.7#Grok 4.7 High 500k`) no longer matches until re-selected: 1.x uses the entry default meanwhile; 2.x rejects the prompt.
+Picker keys are the **delta after the model name** (`High`, `No Thinking Low`, `High 500k`), not Cursor's full display string. Fast / dedicated-tier entries also drop a redundant `Fast` or tier token. An empty delta is keyed `Standard` (OpenCode reserves `default` for "no variant"). A pick saved under an old full-name key (for example `grok-4.7#Grok 4.7 High 500k`) no longer matches until re-selected: both hosts reject the prompt instead of running another variant.
+
+A pick from a model list that predates a parameter Cursor added later keeps its values only when the new parameter cannot raise spend: `fast` becomes `false`, and a missing context tier is filled only outside max mode. A pick that names its context tier keeps it. Any other new parameter, a value Cursor changed or removed, or more than one fitting variant fails until you pick a variant again. A `reasoningEffort` option the model does not offer (in max mode, when `maxMode` is set) fails the same way; a model without an effort parameter ignores it.
 
 #### 1M / long context and Fast
 
@@ -131,6 +135,22 @@ Max mode follows Cursor's variant markers (including `*-1m` and other max tiers)
 
 On a Cursor model, OpenCode compaction uses Cursor's own `summarize_action`. Mid-turn compaction ends the held turn first. It summarizes in place when Cursor's checkpoint covers the host history, and imports the transcript first when the checkpoint lacks it. OpenCode 2.x answers the `compaction` hook with that summary. Compaction on another provider rebases the next Cursor turn from the compacted host history. See the [OpenCode 2.x guide](docs/opencode-2.md#compaction-with-another-provider).
 
+A history import follows the provider's Run retry policy. Its reply is discarded.
+
+### Progress notes
+
+On OpenCode 1.x and 2.x, a progress note appears as ordinary assistant text
+even with reasoning hidden. This works across models. Cursor can mark a note
+only at the end of a thinking block, so on tool-enabled turns thinking appears
+one block at a time. An explicit `narration: false` keeps the block in reasoning.
+
+When the marker is absent, the provider infers a note only from a pair of
+completed, nonempty default-style blocks just before a tool, question, answer
+or turn end. The second can still be a reasoning summary. Other unmarked
+styles and incomplete blocks stay in reasoning. Tool-free titles and summaries
+never promote thinking. As with other text, a visible note can enter assistant
+history when a conversation is rebuilt.
+
 ## Programmatic usage
 
 ```ts
@@ -147,7 +167,7 @@ const model = cursor.languageModel("composer-2.5")
 
 One credential source, first wins: `getAccessToken` (renewable), then `accessToken` (JWT as-is), then `apiKey` (`crsr_…` or `grok_…`, exchanged near expiry). Legacy `baseURL` aliases `agentBaseURL`. Without an explicit agent host, `GetServerConfig` resolves an HTTPS `*.cursor.sh` Run host once per process (in memory only).
 
-Shell results, terminal files, and `agent-tools/` spills are covered in [OpenCode 1.x](docs/opencode-1.md#shell-failures-and-interruption) and [OpenCode 2.x](docs/opencode-2.md#feature-parity-vs-the-classic-plugin). Retry budgets and `CURSOR_ENDLESS_RETRIES` match Cursor CLI's Run loop with the same safety cutoffs (two stream-without-checkpoint resumes; 180 s stall window).
+Shell results, terminal files, and `agent-tools/` spills are covered in [OpenCode 1.x](docs/opencode-1.md#shell-failures-and-interruption) and [OpenCode 2.x](docs/opencode-2.md#feature-parity-vs-the-classic-plugin). On OpenCode 2.x, soft-background and spawn use the host shell tool with a synthetic AwaitShell view and filtered host completion notices; OpenCode 1.x keeps the classic supervisor fallback. Retry budgets and `CURSOR_ENDLESS_RETRIES` match Cursor CLI's Run loop with the same safety cutoffs (two stream-without-checkpoint resumes; a 180 s window for stalls with no host step between them).
 
 ## Environment variables
 
@@ -213,6 +233,9 @@ Module ownership and invariants live in [AGENTS.md](AGENTS.md). Cache / token / 
 | `./plugin` | Classic OpenCode 1.x plugin |
 | `./plugin/v2` | OpenCode 1.18 v2 (load beside classic) |
 | `./plugin/opencode2` / `./server` | OpenCode 2.x plugin (`server` also re-exports classic for the 1.18 loader) |
+| `./tui` | OpenCode 2.x TUI plugin: Cursor usage in the sidebar and prompt footer |
+| `./rpc` | `cursorUsageRpc` definition for `client.rpc(...)` callers |
+| `./gui-experimental` | OpenCode 2.x desktop app plugin (experimental host API): Cursor usage as a composer pill |
 | `./errors`, `./models`, `./pricing`, `./auth`, `./image-save` | Subpath APIs |
 
 ## Troubleshooting
@@ -221,6 +244,7 @@ Module ownership and invariants live in [AGENTS.md](AGENTS.md). Cache / token / 
 |---------|-------------|
 | Disconnects / sleep-wake | `CURSOR_PROVIDER_RECOVERY_DEBUG=1`; search `recovery:` by `hostSessionId` |
 | Auth / 401 mid-session | Browser sessions renew via `/oauth/token`; API keys re-exchange near JWT expiry. Sign in again if the session or key was rejected |
+| Content refusal that looks like auth | A model-provider content refusal can reuse Cursor's unauthenticated/login shape. It is reported as refused (OpenCode 2: content-filter), final, with no token renewal — do not re-authenticate for that message |
 | Local 2.x loads npm package | Rebuild, load the worktree plugin (not `node_modules`), unset `CURSOR_OPENCODE2_USE_LOCAL_DIST`, restart; or set `CURSOR_OPENCODE2_DEV_ENTRY` |
 | Silent HTTP 200 | Need `turn_ended` / trailers; enable `CURSOR_PROVIDER_DEBUG=1` |
 | Wire dumps | `CURSOR_PROVIDER_DEBUG=1` or `2`; optional `CURSOR_PROVIDER_DEBUG_FILE` |

@@ -9,6 +9,12 @@ export declare const CURSOR_WEBSITE_HOST = "cursor.com";
 export declare const CURSOR_OAUTH_CLIENT_ID = "KbZUR41cY7W6zRSdpSUJ7I7mLYBKOCmB";
 export declare const FALLBACK_CLIENT_VERSION = "cli-2026.07.09-a3815c0";
 export declare const CURSOR_PROVIDER_ID = "cursor";
+/**
+ * OpenCode 1.x: the variant the user's message names, set only when the model
+ * no longer offers it. The host then sends no variant at all, so the provider
+ * ends the turn instead of running the model's default.
+ */
+export declare const CURSOR_DROPPED_VARIANT_OPTION = "cursorDroppedVariant";
 /** Private provider option injected by the OpenCode plugin for summary turns. */
 export declare const CURSOR_COMPACTION_OPTION = "opencodeCompaction";
 /** OpenCode host rebuilt its history without a provider compaction turn. */
@@ -19,6 +25,8 @@ export declare const CURSOR_HISTORY_REWRITE_OPTION = "opencodeHistoryRewrite";
  * once, without a Run. `"hook"` marks the hook's own call into the model.
  */
 export declare const CURSOR_COMPACTION_HOOK_OPTION = "opencodeCompactionHook";
+/** A safe, fixed failure reason for the host request after a failed compaction hook. */
+export declare const CURSOR_COMPACTION_FAILURE_OPTION = "opencodeCompactionFailure";
 /**
  * OpenCode 1.x compaction: which provider gave the session's latest answer
  * before the compaction (`"cursor"`, `"other"`, or `"unknown"` when the
@@ -52,6 +60,8 @@ export declare const MODEL_CACHE_FILE = "cursor-models.json";
 export declare const MODEL_CACHE_SCHEMA_VERSION = 6;
 export declare const MODEL_CACHE_TTL_MS = 86400000;
 export declare const CONVERSATION_CACHE_DIR = "cursor-conversations";
+/** Account usage snapshots shared by every session and process, one file per account. */
+export declare const USAGE_CACHE_DIR = "cursor-usage";
 export declare const CONVERSATION_CACHE_SCHEMA_VERSION = 4;
 /** Default retention for a persisted conversation snapshot (24 h). */
 export declare const CONVERSATION_CACHE_TTL_MS = 86400000;

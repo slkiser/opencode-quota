@@ -255,7 +255,7 @@ function soleField(bytes, fn) {
  * code, an error, a regex match, a wake reason, a shorter sleep and any unknown field all carry
  * something history lacks, so they stay unaccounted for.
  */
-function cursorWaitArgs(topLevel, completed) {
+function cursorWait(topLevel, completed) {
     const update = nestedFields(topLevel, 1).find(field => field.fn === (completed ? 3 : 2));
     const lifecycle = update?.bytes && readAllFieldsStrict(update.bytes);
     const call = lifecycle && lifecycle.find(field => field.fn === 2);
@@ -279,18 +279,23 @@ function cursorWaitArgs(topLevel, completed) {
     const key = JSON.stringify(args.sort((a, b) => a.fn - b.fn).map(field => [field.fn, field.bytes ? Buffer.from(field.bytes).toString("base64") : field.varint?.toString()]));
     const result = wait.find(field => field.fn === 2)?.bytes;
     if (!completed)
-        return result === undefined ? key : undefined;
+        return result === undefined ? { waitArgs: key } : undefined;
     const success = soleField(result, 4);
     const outcome = success && readAllFieldsStrict(success);
     if (outcome?.length !== 1 || outcome[0].wt !== 2)
         return;
     if (!sleep) {
-        const running = outcome[0].fn === 2 ? onlyFields(outcome[0].bytes, AWAIT_STILL_RUNNING) : undefined;
-        const resultTask = running?.find(field => field.fn === 1)?.bytes;
-        return task && resultTask && Buffer.from(task).equals(resultTask) ? key : undefined;
+        const variant = outcome[0];
+        const fields = variant.fn === 2 ? onlyFields(variant.bytes, AWAIT_STILL_RUNNING)
+            : variant.fn === 1 ? onlyFields(variant.bytes, { ...AWAIT_STILL_RUNNING, 6: 2, 7: 0, 8: 0 })
+                : undefined;
+        const resultTask = fields?.find(field => field.fn === 1)?.bytes;
+        if (!task || !resultTask || !Buffer.from(task).equals(resultTask))
+            return;
+        return variant.fn === 1 ? { finalWaitArgs: key } : { waitArgs: key };
     }
     const slept = outcome[0].fn === 1 ? onlyFields(outcome[0].bytes, { 2: 0 }) : undefined;
-    return slept?.length === 1 && slept[0].varint === blockUntil ? key : undefined;
+    return slept?.length === 1 && slept[0].varint === blockUntil ? { waitArgs: key } : undefined;
 }
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
 // Cursor's echo of an injection carries, besides text #1 and message_id #2, a
@@ -326,15 +331,18 @@ function appendedEcho(topLevel) {
 // Field numbers follow Cursor CLI 2026.09.28 `agent.v1`; the extracted
 // agent.proto lags the live server.
 // `InteractionUpdate` oneof members this client recognizes. Besides the
-// declared ones: `thinking_completed` #5 (duration), `token_delta` #8 (count),
+// declared ones: `token_delta` #8 (count),
 // `tool_call_delta` #15 (argument stream, like `partial_tool_call` #7),
 // `context_injection_state` #23 (status of a client injection, which Cursor
 // CLI only shows for queued steers), `routed_model` #24 (display name) and
-// `tool_requests_listed` #27 (count) carry no output and no state. Other
+// `tool_requests_listed` #27 (count) carry no output and no state. Cursor's
+// in-turn summary of an input over the model's window (`summary` #9,
+// `summary_started` #10, `summary_completed` #11) changes the conversation only
+// through a later checkpoint; a replay without one summarizes again. Other
 // members stay barriers. `user_message_appended` #6 is recognized but stateful:
 // the shipped CLI commits its pending turn and starts one from the user message.
 // An echo of this client's own injection can still be rebuilt from host history.
-const INTERACTION_UPDATE_FIELDS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 13, 14, 15, 16, 17, 23, 24, 27]);
+const INTERACTION_UPDATE_FIELDS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 23, 24, 27]);
 /** `InteractionUpdate.message_started_at_ms` #25: a timestamp beside the oneof member. */
 const INTERACTION_UPDATE_STARTED_AT = 25;
 const INTERACTION_QUERY_FIELDS = new Set([2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14]);
@@ -392,6 +400,11 @@ function validInteractionUpdateWire(topLevel, decoded) {
     const update = fields.length === 1 ? fields[0] : undefined;
     if (!update || update.wt !== 2 || !INTERACTION_UPDATE_FIELDS.has(update.fn))
         return false;
+    if (update.fn === 5) {
+        // A duplicate or non-boolean flag must not turn reasoning into text.
+        const completion = onlyFields(update.bytes, { 1: 0, 2: 0 });
+        return !!completion && completion.every(field => field.fn !== 2 || field.varint === 0n || field.varint === 1n);
+    }
     if (update.fn === 6) {
         const appended = update.bytes ? readAllFieldsStrict(update.bytes) : undefined;
         return !!decoded.user_message_appended && appended?.length === 1
@@ -472,12 +485,12 @@ export function analyzeReplayFrame(payload, decoded) {
     if (started || completed) {
         const callId = (started ?? completed)?.call_id;
         const catalog = !malformed && inlineCatalog(topLevel, !!completed);
-        const waitArgs = !malformed && !catalog ? cursorWaitArgs(topLevel, !!completed) : undefined;
+        const wait = !malformed && !catalog ? cursorWait(topLevel, !!completed) : undefined;
         return {
             barrier: "display-tool-lifecycle",
             ...(!malformed && typeof callId === "string" && callId.length > 0
                 ? { toolLifecycle: { kind: started ? "started" : "completed", callId,
-                        ...(catalog ? { catalog: true } : waitArgs ? { waitArgs } : {}),
+                        ...(catalog ? { catalog: true } : wait),
                     } }
                 : {}),
         };

@@ -11,14 +11,26 @@ export type CursorShellPolicy = {
     hardTimeoutMs?: number;
     /** Immediate nohup detach for Cursor `background_shell_spawn_args`. */
     backgroundSpawn?: boolean;
+    /**
+     * OpenCode 2.x expresses soft-bg / spawn via host tool args (`timeout` /
+     * `background: true`). Skip supervisor wrappers and managed terminals.
+     */
+    nativeOpenCode2?: boolean;
+    /** Advertised terminals dir for synthesizing AwaitShell views on 2.x. */
+    terminalsFolder?: string;
+    /** OpenCode session id for #150 native notice filtering. */
+    sessionKey?: string;
     description?: string;
+    classicWatchCacheDir?: string;
+    managedTerminalFile?: string;
     managedCommand?: string;
     managedJobDirectory?: string;
     shellPath?: string;
 };
 export type CursorShellOutcome = {
     kind: "exit";
-    code: number;
+    code: number; /** The host shows a placeholder for a command that printed nothing. */
+    empty?: true;
 } | {
     kind: "aborted";
 } | {
@@ -87,6 +99,14 @@ export declare function buildSoftBackgroundCommand(policy: CursorShellPolicy): s
  */
 export declare function buildBackgroundShellCommand(command: string, shellPath?: string): string;
 /**
+ * OpenCode 2.x cancel-on-timeout helper.
+ *
+ * The host backgrounds a foreground command at its timeout instead of killing
+ * it. This wrapper owns Cursor's deadline: stop the payload at `timeoutMs` and
+ * emit a private timeout sentinel. No soft handoff / BACKGROUND marker.
+ */
+export declare function buildCancelTimeoutCommand(policy: CursorShellPolicy): string;
+/**
  * Prepare OpenCode Bash args before execution when Cursor requested wrapping.
  *
  * bash/zsh source the shell.env injector, so the original command remains in
@@ -112,15 +132,15 @@ export declare function releaseCursorShellEnv(toolCallId: string): void;
  */
 export declare function cursorShellEnvForCall(toolCallId: string | undefined): Record<string, string> | undefined;
 /**
- * OpenCode 2.0.27 calls create.before before its permission scanner, then
- * spawns the selected executable with [-c, command]; since 2.2.7 zsh gets
+ * OpenCode 2.5.1 calls create.before before its permission scanner, then
+ * spawns the selected executable with [-c, command], or for zsh with
  * [+o, nomatch, -c, command] (`ShellSelect.args`). Preserve that command
  * and the shell basename the scanner uses. The adapter runs only after host
  * approval, and uses the host's selected executable and options for the
  * actual payload.
- * Sources: upstream packages/core/src/shell.ts:274-305 and
- * packages/core/src/tool/plugin/shell.ts:125-145 at v2.0.27;
- * packages/core/src/shell/select.ts `args` at v2.2.7.
+ * Sources at upstream v2.5.1: packages/core/src/shell.ts:960-985,
+ * packages/core/src/tool/plugin/shell.ts:376-411 (`prepare`) and
+ * packages/core/src/shell/select.ts:173-180 (`args`).
  */
 export declare function prepareCursorShellCreate(event: {
     command: string;
@@ -135,6 +155,11 @@ export declare function prepareCursorShellCreate(event: {
 export declare function restoreOpenCodeTimeout(display: string, timeoutMs: number): string;
 /** The timeout recorded for a call whose result has not been consumed yet. */
 export declare function cursorShellTimeoutMs(toolCallId: string): number | undefined;
+/**
+ * Merge OpenCode 2.x structured shell fields into the capture metadata bag
+ * the after-hook already passes (`exit`, …).
+ */
+export declare function mergeShellCaptureMetadata(metadata: Record<string, unknown> | undefined, structured?: Record<string, unknown>): Record<string, unknown> | undefined;
 /**
  * Strip private wrapper sentinels / OpenCode timeout envelopes for display.
  * Does not record outcomes — use {@link captureCursorShellResult} for that.
@@ -157,14 +182,13 @@ export declare function captureCursorShellResult(toolCallId: string, output: str
 /** Record the host's authoritative error status, even if its SDK drops that flag. */
 export declare function captureCursorShellFailure(toolCallId: string, error: unknown): void;
 /**
- * OpenCode 2 appends `Exited with code N` as the result's last text block
- * (packages/core/src/shell/result.ts `notice`, v2.1.4), and sends that block
- * alone as a text result when the command printed nothing
- * (session/runner/to-llm-message.ts `toolResult`). Cursor gets the code
- * structurally and its stdout is only what the command printed, so the live
- * result drops that block, or the suffix the classic projection adds, when it
- * matches the captured exit. Stored history keeps it: a rebuilt transcript has
- * no other record of the code.
+ * OpenCode 2 appends `Exit code: N` as the result's last text block, and shows
+ * a placeholder for a command that printed nothing
+ * (packages/core/src/shell/result.ts `notice` and `noOutput`, v2.5.1). Cursor
+ * gets the code structurally and its stdout is only what the command printed,
+ * so the live result drops both, or the suffix the classic projection adds,
+ * when they match the captured exit. Stored history keeps them: a rebuilt
+ * transcript has no other record of the code.
  */
 export declare function withoutHostShellExitNotice(toolCallId: string, output: unknown): unknown;
 export declare function hostShellExitNotice(code: number): string;

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { decodeJwtPayload } from "./auth.js";
 import { fetchAgentUrl } from "./transport/connect.js";
 import { errorMessage, trace } from "./debug.js";
 import { CURSOR_API_HOST } from "./shared.js";
@@ -24,10 +24,11 @@ function normalizeApiBaseURL(baseURL) {
     return new URL(baseURL).origin;
 }
 function resolveCacheKey(token, options) {
-    // codeql[js/insufficient-password-hash] -- The token is a high-entropy JWT/API key,
-    // and this digest is only an ephemeral memoization key, never a password verifier.
-    const tokenHash = createHash("sha256").update(token).digest("hex").slice(0, 16);
-    return `${tokenHash}|${normalizeApiBaseURL(options.apiBaseURL ?? options.baseURL)}|telem:${options.telemetryEnabled === true}`;
+    // Cursor routes the account, so a renewed token reuses its origin. A token
+    // without a subject stands for itself. The key stays in this process.
+    const sub = decodeJwtPayload(token)?.sub;
+    const account = typeof sub === "string" && sub !== "" ? `sub:${sub}` : `token:${token}`;
+    return JSON.stringify([account, normalizeApiBaseURL(options.apiBaseURL ?? options.baseURL), options.telemetryEnabled === true]);
 }
 const _resolved = processShared("agent-url.resolved.v1", () => new Map());
 const _inflight = processShared("agent-url.inflight.v2", () => new Map());

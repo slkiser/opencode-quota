@@ -63,6 +63,7 @@ export declare function forgetEarlySteerRecords(sessionID: string, records: read
  * then send it twice), or a checkpoint holds it while OpenCode's copy is still to come.
  */
 export declare function needsHostHistory(sessionID: string | undefined, openRun: string | undefined): boolean;
+export declare function earlySteerRecords(sessionID: string): readonly EarlySteer[];
 /** Keep answered receipts until the new turn succeeds, so a host retry still omits its copies. */
 export declare function clearUnansweredEarlySteers(sessionID: string | undefined): void;
 /** Private restart metadata, saved atomically with the checkpoint it describes. */

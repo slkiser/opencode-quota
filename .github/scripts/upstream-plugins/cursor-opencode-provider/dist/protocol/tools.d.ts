@@ -400,7 +400,8 @@ export declare function unwrapReadOutput(output: string): string;
  * OpenCode's read tool appends newly discovered instructions after the
  * envelope's unnumbered `</content>`, in one `<system-reminder>` block.
  * The numbered-body parser stops before that block, so callers must lift it
- * out before the file text is encoded.
+ * out before the file text is encoded. The lifted text becomes a host note, so
+ * only the host's own form counts, never another note's shape.
  */
 export declare function extractOpenCodeReadInstruction(output: string): string | undefined;
 /**
@@ -440,9 +441,8 @@ export declare function buildRequestContextResult(execId: number, requestContext
  */
 export declare function buildMcpStateResult(execId: number, args: Record<string, unknown>, toolDescriptors: ReadonlyArray<Record<string, unknown>>): Uint8Array;
 /**
- * Total fallback for Cursor's native MCP-resource exec channel (agent.v1
- * fields #17/#18, tasks/plans/fix-cursor-mcp-resource-exec.md). Under Option B
- * `list_mcp_resources`/`read_mcp_resource` execute through the ordinary
+ * Fallback for Cursor's native MCP-resource exec channel (agent.v1 fields
+ * #17/#18). OpenCode's `list_mcp_resources`/`read_mcp_resource` use the ordinary
  * field-11 MCP path via the alias rules above, so any 17/18 that still reaches
  * this provider is Cursor emitting the native variant unsolicited (its own
  * client owns both executors unconditionally — there is no descriptor to

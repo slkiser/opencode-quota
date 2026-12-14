@@ -123,10 +123,21 @@ export declare function asyncResult(): AskQuestionResultMessage;
  * absent, which is treated as unanswered rather than guessed at.
  * `singleChoice` requires one string in each expected JSON answer row;
  * malformed structured results cannot become approval or refine feedback.
+ * OpenCode 2's separate choices are joined with ", " here; `parseHostAnswers`
+ * keeps them apart.
  */
 export declare function parseAnswerSegments(questions: readonly CursorAskQuestionItem[], output: string, options?: {
     singleChoice?: boolean;
 }): Array<string | undefined>;
+/**
+ * One question's answer as the host returned it: OpenCode 1.x prose, with
+ * every choice joined by ", ", or OpenCode 2's choices as separate strings.
+ */
+export type HostAnswer = string | readonly string[];
+/** `parseAnswerSegments`, with OpenCode 2's choices kept apart. */
+export declare function parseHostAnswers(questions: readonly CursorAskQuestionItem[], output: string, options?: {
+    singleChoice?: boolean;
+}): Array<HostAnswer | undefined>;
 /**
  * Map one question's answer labels back onto Cursor option ids.
  *
@@ -135,7 +146,7 @@ export declare function parseAnswerSegments(questions: readonly CursorAskQuestio
  * `freeform_text`. Cursor CLI's `iX` substitutes the literal "Other" when the
  * freeform row was chosen without text, so an empty custom answer does too.
  */
-export declare function answerForQuestion(question: CursorAskQuestionItem, segment: string | undefined): Record<string, unknown>;
+export declare function answerForQuestion(question: CursorAskQuestionItem, hostAnswer: HostAnswer | undefined): Record<string, unknown>;
 /**
  * Translate an OpenCode `question` tool result into an `AskQuestionResult`.
  *

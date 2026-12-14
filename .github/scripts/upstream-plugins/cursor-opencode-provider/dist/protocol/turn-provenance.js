@@ -46,6 +46,7 @@ function copyStep(step) {
         text: step.text,
         textWithReasoning: step.textWithReasoning,
         ...(step.settledToolNotice ? { settledToolNotice: step.settledToolNotice } : {}),
+        ...(step.imported ? { imported: true } : {}),
     };
 }
 function contentEntry(sessionKey, conversationId) {
@@ -58,6 +59,7 @@ function contentEntry(sessionKey, conversationId) {
         entry.text = "";
         entry.textWithReasoning = "";
         delete entry.settledToolNotice;
+        delete entry.imported;
     }
     return entry;
 }
@@ -104,17 +106,32 @@ export function resumeEmittedStep(sessionKey, conversationId) {
 }
 /**
  * Bind provenance to the conversation a Run was opened on. A reminted
- * conversation can recognize the latest assistant text it actually imported.
+ * conversation can recognize the latest assistant step it actually imported.
  */
-export function trackTurnProvenance(sessionKey, conversationId, importedAssistant) {
+export function trackTurnProvenance(sessionKey, conversationId, imported) {
     const entry = entryFor(sessionKey, conversationId);
-    if (importedAssistant) {
-        entry.text = appendCapped("", normalizeText(importedAssistant));
+    if (imported) {
+        entry.text = appendCapped("", normalizeText(imported.text));
         entry.textWithReasoning = entry.text;
+        entry.toolCallIds = imported.toolCallIds.slice(0, MAX_TOOL_CALL_IDS);
+        entry.imported = true;
     }
 }
-export function markTurnCheckpointIncomplete(sessionKey, conversationId) {
-    entryFor(sessionKey, conversationId).checkpointIncomplete = true;
+/** Tool results reached Cursor, or a checkpoint now holds every one it received. */
+export function noteUnsavedResults(sessionKey, conversationId, unsaved) {
+    const entry = entryFor(sessionKey, conversationId);
+    if (unsaved)
+        entry.unsavedResults = true;
+    else
+        delete entry.unsavedResults;
+}
+/** The turn ended: results still unsaved now stay outside the conversation's checkpoint. */
+export function endTurnResults(sessionKey, conversationId) {
+    const entry = provenanceBySession.get(sessionKey);
+    if (entry?.conversationId !== conversationId || !entry.unsavedResults)
+        return;
+    delete entry.unsavedResults;
+    entry.checkpointIncomplete = true;
 }
 export function recordSettledToolNotice(sessionKey, conversationId, notice) {
     const entry = entryFor(sessionKey, conversationId);
@@ -134,6 +151,7 @@ export function getTurnProvenance(sessionKey) {
         ...(entry.unfinished ? { unfinished: true } : {}),
         ...(entry.unfinished && entry.previous ? { previous: copyStep(entry.previous) } : {}),
         ...(entry.checkpointIncomplete ? { checkpointIncomplete: true } : {}),
+        ...(entry.unsavedResults ? { unsavedResults: true } : {}),
     };
 }
 export function restoreTurnProvenance(sessionKey, value) {
@@ -143,6 +161,7 @@ export function restoreTurnProvenance(sessionKey, value) {
         ...(value.unfinished ? { unfinished: true } : {}),
         ...(value.unfinished && value.previous ? { previous: copyStep(value.previous) } : {}),
         ...(value.checkpointIncomplete ? { checkpointIncomplete: true } : {}),
+        ...(value.unsavedResults ? { unsavedResults: true } : {}),
         stepPending: false,
     });
 }
@@ -167,6 +186,7 @@ function parseStep(value) {
         ...(typeof value.settledToolNotice === "string"
             ? { settledToolNotice: value.settledToolNotice.slice(0, MAX_TEXT_CHARS) }
             : {}),
+        ...(value.imported === true ? { imported: true } : {}),
     };
 }
 export function parseTurnProvenance(raw) {
@@ -184,6 +204,7 @@ export function parseTurnProvenance(raw) {
             ...(unfinished ? { unfinished } : {}),
             ...(previous ? { previous } : {}),
             ...(value.checkpointIncomplete === true ? { checkpointIncomplete: true } : {}),
+            ...(value.unsavedResults === true ? { unsavedResults: true } : {}),
         };
     }
     catch {

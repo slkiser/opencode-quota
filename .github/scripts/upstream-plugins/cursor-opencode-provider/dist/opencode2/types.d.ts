@@ -32,10 +32,13 @@ export type ProviderInfo = {
     package: string;
     activation: "auto" | "enabled" | "disabled";
     integrationID?: string;
+    settings?: Record<string, unknown>;
+    headers?: Record<string, string>;
 };
 export type ModelVariantInfo = {
     id: string;
     settings?: Record<string, any>;
+    headers?: Record<string, string>;
 };
 export type ModelInfo2 = {
     id: string;
@@ -74,6 +77,7 @@ export type ModelInfo2 = {
         output: number;
     };
     settings?: Record<string, any>;
+    headers?: Record<string, string>;
 };
 export type CredentialOAuth = {
     type: "oauth";
@@ -109,6 +113,11 @@ export type ProviderEditor = {
     }): void;
 };
 export type ProviderDomain = {
+    readonly get: (input: {
+        readonly providerID: string;
+    }) => Promise<{
+        readonly data: Pick<ProviderInfo, "settings" | "headers">;
+    }>;
     readonly transform: Transform<ProviderEditor>;
     readonly reload: () => Promise<void>;
 };
@@ -364,6 +373,12 @@ export type SessionInfo = {
     readonly location: {
         readonly directory: string;
     };
+    /** The session's selected model; absent until one is chosen. */
+    readonly model?: {
+        readonly providerID: string;
+        readonly id: string;
+        readonly variant?: string;
+    };
     /**
      * Rules evaluated after the agent catalog. The last rule whose action matches
      * `edit` and whose resource is `*` decides whether edits stay denied.
@@ -471,13 +486,39 @@ export type SkillDomain = {
 export type PluginLocation = {
     readonly directory: string;
 };
+/** A portable RPC definition: plain JSON Schema for every value. */
+export type RpcDefinition = {
+    readonly id: string;
+    readonly methods: Readonly<Record<string, {
+        readonly input: unknown;
+        readonly output: unknown;
+    }>>;
+    readonly events: Readonly<Record<string, {
+        readonly schema: unknown;
+    }>>;
+};
+export type RpcHandlers<D extends RpcDefinition> = {
+    readonly [Name in keyof D["methods"]]: (input: any, context: {
+        readonly signal: AbortSignal;
+    }) => Promise<unknown>;
+};
+export type RpcRegistration<D extends RpcDefinition> = {
+    readonly dispose: () => Promise<void>;
+    readonly events: {
+        readonly emit: (name: keyof D["events"] & string, data: Record<string, unknown>) => Promise<void>;
+    };
+};
+/** The registering half of OpenCode's public `ctx.rpc`. */
+export type RpcDomain = {
+    readonly register: <D extends RpcDefinition>(definition: D, handlers: RpcHandlers<D>) => Promise<RpcRegistration<D>>;
+};
 export type PluginContext = {
     readonly aisdk: AISDKDomain;
     readonly event: EventDomain;
     readonly integration: IntegrationDomain;
     readonly model?: {
         readonly list: () => Promise<{
-            readonly data: readonly Pick<ModelInfo2, "providerID" | "id" | "variants" | "limit">[];
+            readonly data: readonly Pick<ModelInfo2, "providerID" | "id" | "modelID" | "variants" | "limit" | "settings" | "headers">[];
         }>;
     };
     readonly provider: ProviderDomain;
@@ -491,6 +532,7 @@ export type PluginContext = {
     readonly websearch?: WebSearchDomain;
     readonly mcp?: McpDomain;
     readonly skill?: SkillDomain;
+    readonly rpc?: RpcDomain;
 };
 export type Cleanup = () => Promise<void> | void;
 export type Plugin2 = {

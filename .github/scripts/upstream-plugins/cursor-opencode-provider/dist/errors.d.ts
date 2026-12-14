@@ -4,6 +4,8 @@ export type CursorErrorDiagnostics = {
     grpcStatus?: number | string;
     rstCode?: number;
     code?: string;
+    /** Cursor's named reason, `aiserver.v1.ErrorDetails.error`; absent when it named none. */
+    cursorError?: number;
     retryAfterMs?: number;
 };
 export type CursorProviderErrorOptions = CursorErrorDiagnostics & {
@@ -29,6 +31,7 @@ export declare class CursorProviderError extends Error {
     readonly grpcStatus?: number | string;
     readonly rstCode?: number;
     readonly code?: string;
+    readonly cursorError?: number;
     readonly retryAfterMs?: number;
     /** Cursor's classified verdict, or false once provider retries must stop. */
     readonly retryable?: boolean;
@@ -74,6 +77,12 @@ export declare class CursorTransportError extends CursorProviderError {
 }
 export declare class CursorServerError extends CursorProviderError {
     constructor(message: string, options: Omit<CursorProviderErrorOptions, "origin">);
+}
+/** The model's provider refused the request for what it says. The credential works, and the same request is refused again. */
+export declare class CursorContentRefusalError extends CursorServerError {
+    constructor(explanation: string, code: string);
+    /** The refusal among Cursor's texts for a failure, most specific first. */
+    static from(code: string, texts: readonly unknown[]): CursorContentRefusalError | undefined;
 }
 export declare class CursorProtocolError extends CursorProviderError {
     constructor(message: string, options?: Partial<CursorErrorDiagnostics> & {

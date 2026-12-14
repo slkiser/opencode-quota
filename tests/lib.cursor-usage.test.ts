@@ -145,6 +145,15 @@ describe("getCurrentCursorUsageSummary", () => {
       { auto: [0, 0], api: [4, 5.5501132], total: 5, unknown: [], unpriced: 1 },
     ],
     [
+      "Cursor Astra 6.3 base and Fast prices alongside unpriced Muse Ember",
+      [
+        message("cursor", "gpt-6.3-astra-1m", 100_000, 10_000),
+        message("cursor", "gpt-6.3-astra-1m-fast", 100_000, 10_000),
+        message("cursor", "muse-ember-1.1-1m", 100_000, 10_000),
+      ],
+      { auto: [0, 0], api: [2, 3.6], total: 3, unknown: ["muse-ember-1.1-1m"], unpriced: 0 },
+    ],
+    [
       "Cursor-specific GPT and Claude rates in the API pool",
       [
         message("cursor", "gpt-5.6-sol", 100_000, 0),

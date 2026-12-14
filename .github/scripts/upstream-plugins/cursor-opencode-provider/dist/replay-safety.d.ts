@@ -136,6 +136,7 @@ export type ReplayToolLifecycle = {
     callId: string;
     catalog?: true;
     waitArgs?: string;
+    finalWaitArgs?: string;
 };
 export type AppendedUserMessage = {
     messageId: string;

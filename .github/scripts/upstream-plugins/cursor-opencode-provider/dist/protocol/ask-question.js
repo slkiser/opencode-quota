@@ -271,8 +271,15 @@ export function asyncResult() {
  * absent, which is treated as unanswered rather than guessed at.
  * `singleChoice` requires one string in each expected JSON answer row;
  * malformed structured results cannot become approval or refine feedback.
+ * OpenCode 2's separate choices are joined with ", " here; `parseHostAnswers`
+ * keeps them apart.
  */
 export function parseAnswerSegments(questions, output, options = {}) {
+    return parseHostAnswers(questions, output, options)
+        .map((answer) => typeof answer === "string" ? answer : answer?.join(", "));
+}
+/** `parseAnswerSegments`, with OpenCode 2's choices kept apart. */
+export function parseHostAnswers(questions, output, options = {}) {
     const fromJson = parseJsonAnswerSegments(output, questions.length, options.singleChoice);
     if (fromJson)
         return fromJson;
@@ -308,14 +315,14 @@ export function parseAnswerSegments(questions, output, options = {}) {
     }
     return answers;
 }
-function cellText(cell) {
+function cellAnswer(cell) {
     if (typeof cell === "string")
         return cell;
     if (typeof cell === "number" || typeof cell === "boolean")
         return String(cell);
     if (Array.isArray(cell)) {
-        const parts = cell.map((item) => (typeof item === "string" ? item : "")).filter(Boolean);
-        return parts.length > 0 ? parts.join(", ") : undefined;
+        const choices = cell.filter((item) => typeof item === "string" && item.length > 0);
+        return choices.length > 0 ? choices : undefined;
     }
     return undefined;
 }
@@ -341,10 +348,119 @@ function parseJsonAnswerSegments(output, count, singleChoice = false) {
     if (singleChoice && (cells.length !== count || cells.some(cell => !Array.isArray(cell) || cell.length !== 1 || typeof cell[0] !== "string"))) {
         return Array.from({ length: count }, () => undefined);
     }
-    return Array.from({ length: count }, (_, index) => cellText(cells[index]));
+    return Array.from({ length: count }, (_, index) => cellAnswer(cells[index]));
 }
 /** OpenCode's placeholder for a question the user left blank. */
 const UNANSWERED = "Unanswered";
+const JOINED_CHOICE_SEPARATOR = ", ";
+/**
+ * For each segment of `segments`, the number of segments in the longest label
+ * that starts there (0 for none). Labels and the answer both come unbounded
+ * from the model and the user, so this is one Aho-Corasick pass over segment
+ * ids, linear in their sizes. It runs backwards, so a match it finds ends
+ * where the label starts and each position needs only its longest match.
+ */
+function longestLabelAt(segments, labels) {
+    const ids = new Map();
+    const next = [new Map()];
+    const fail = [0];
+    const best = [0];
+    for (const label of labels) {
+        let node = 0;
+        for (let index = label.length - 1; index >= 0; index--) {
+            const segment = label[index];
+            let id = ids.get(segment);
+            if (id === undefined)
+                ids.set(segment, id = ids.size);
+            let child = next[node].get(id);
+            if (child === undefined) {
+                child = next.length;
+                next[node].set(id, child);
+                next.push(new Map());
+                fail.push(0);
+                best.push(0);
+            }
+            node = child;
+        }
+        best[node] = Math.max(best[node], label.length);
+    }
+    // Breadth first, so a node's fail link and its longest label are final
+    // before its children read them.
+    const queue = [...next[0].values()];
+    for (let head = 0; head < queue.length; head++) {
+        const node = queue[head];
+        for (const [id, child] of next[node]) {
+            let link = fail[node];
+            while (link !== 0 && !next[link].has(id))
+                link = fail[link];
+            fail[child] = next[link].get(id) ?? 0;
+            best[child] = Math.max(best[child], best[fail[child]]);
+            queue.push(child);
+        }
+    }
+    const longest = new Array(segments.length).fill(0);
+    let node = 0;
+    for (let index = segments.length - 1; index >= 0; index--) {
+        const id = ids.get(segments[index]) ?? -1;
+        while (node !== 0 && !next[node].has(id))
+            node = fail[node];
+        node = next[node].get(id) ?? 0;
+        longest[index] = best[node];
+    }
+    return longest;
+}
+/**
+ * Split OpenCode 1.x's ", "-joined choices. A single-select answer is one
+ * choice, an option or the user's own text, so it is never split. A
+ * multi-select answer is split only where an option label ends, the longest
+ * label first, so a label such as "Yes, lower it" stays whole; text between
+ * labels is the user's own answer.
+ *
+ * A label matches whole segments, because ", " cannot overlap itself: the
+ * separators inside a label are the answer's separators there. Segments are
+ * compared lowercased one by one, while every offset comes from the original
+ * answer ("İ" lowercases to two code units).
+ */
+function splitJoinedChoices(question, joined) {
+    if (!question.allowMultiple)
+        return [joined];
+    if (joined.length === 0)
+        return [];
+    const separator = JOINED_CHOICE_SEPARATOR;
+    const segments = joined.split(separator);
+    const starts = [];
+    let offset = 0;
+    for (const segment of segments) {
+        starts.push(offset);
+        offset += segment.length + separator.length;
+    }
+    const labels = displayOptions(question)
+        .map((option) => option.label)
+        .filter((label) => label.length > 0)
+        .map((label) => label.split(separator).map((segment) => segment.toLowerCase()));
+    const longest = longestLabelAt(segments.map((segment) => segment.toLowerCase()), labels);
+    // A trailing separator starts no choice, though a label may end with one.
+    const count = joined.endsWith(separator) ? segments.length - 1 : segments.length;
+    const choices = [];
+    let customStart;
+    for (let index = 0; index < count;) {
+        const size = longest[index];
+        if (size === 0) {
+            customStart ??= index;
+            index++;
+            continue;
+        }
+        if (customStart !== undefined)
+            choices.push(joined.slice(starts[customStart], starts[index] - separator.length));
+        customStart = undefined;
+        const last = index + size - 1;
+        choices.push(joined.slice(starts[index], starts[last] + segments[last].length));
+        index += size;
+    }
+    if (customStart !== undefined)
+        choices.push(joined.slice(starts[customStart]));
+    return choices;
+}
 /**
  * Map one question's answer labels back onto Cursor option ids.
  *
@@ -353,16 +469,17 @@ const UNANSWERED = "Unanswered";
  * `freeform_text`. Cursor CLI's `iX` substitutes the literal "Other" when the
  * freeform row was chosen without text, so an empty custom answer does too.
  */
-export function answerForQuestion(question, segment) {
+export function answerForQuestion(question, hostAnswer) {
     const answer = { question_id: question.id };
-    if (segment === undefined || segment.trim().length === 0 || segment.trim() === UNANSWERED) {
+    const choices = typeof hostAnswer === "string" ? [hostAnswer] : hostAnswer ?? [];
+    const text = choices.join(JOINED_CHOICE_SEPARATOR).trim();
+    if (text.length === 0 || text === UNANSWERED)
         return answer;
-    }
     const byLabel = new Map(displayOptions(question).map((option) => [option.label.trim().toLowerCase(), option.id]));
     const selected = [];
     const custom = [];
-    // `multiple: true` answers arrive joined with ", " (question tool `formatted`).
-    for (const piece of segment.split(", ")) {
+    const pieces = typeof hostAnswer === "string" ? splitJoinedChoices(question, hostAnswer) : choices;
+    for (const piece of pieces) {
         const label = piece.trim();
         if (!label)
             continue;
@@ -393,10 +510,10 @@ export function askQuestionResultFromToolOutput(args, output, isError) {
         const reason = output.trim();
         return rejectedResult(reason.length > 0 ? reason : DISMISSED_REASON);
     }
-    const segments = parseAnswerSegments(args.questions, output);
+    const answers = parseHostAnswers(args.questions, output);
     return {
         success: {
-            answers: args.questions.map((question, index) => answerForQuestion(question, segments[index])),
+            answers: args.questions.map((question, index) => answerForQuestion(question, answers[index])),
         },
     };
 }

@@ -119,7 +119,8 @@ function cloneConversation(value) {
  * lost_request_json=15, sent_image_hashes=16 (repeated), sent_images_checkpoint_sha256=17,
  * occupancy_checkpoint=18 (token-details-only checkpoint, never Run state),
  * session_edits_deny_sent=19, plan_operations_json=20, occupancy_guard_json=21,
- * run_host_note=22, provisional_baseline=23 (bool). The next field is 24.
+ * run_host_note=22, provisional_baseline=23 (bool), shell_completions_json=24.
+ * The next field is 25.
  * Blob: id=1, data=2. Tool: name=1, description=2,
  * input_schema_json=3, source_name=4.
  *
@@ -273,6 +274,8 @@ function encodeCacheFile(value) {
         writer.uint32(fieldTag(22, 2)).string(value.runHostNote);
     if (value.provisionalBaseline)
         writer.uint32(fieldTag(23, 0)).bool(true);
+    if (value.shellCompletions)
+        writer.uint32(fieldTag(24, 2)).string(value.shellCompletions);
     return { protobufBytes: writer.finish(), requestContextBytes: requestContext.length };
 }
 function decodeProtobuf(data) {
@@ -300,6 +303,7 @@ function decodeProtobuf(data) {
     let occupancyGuard;
     let runHostNote;
     let provisionalBaseline = false;
+    let shellCompletions;
     while (reader.pos < reader.len) {
         const tag = reader.uint32();
         const wireType = tag & 7;
@@ -419,6 +423,11 @@ function decodeProtobuf(data) {
                     throw new Error("invalid provisional baseline marker");
                 provisionalBaseline = reader.bool();
                 break;
+            case 24:
+                if (wireType !== 2)
+                    throw new Error("invalid shell completions");
+                shellCompletions = reader.string();
+                break;
             default:
                 reader.skipType(wireType);
         }
@@ -450,6 +459,7 @@ function decodeProtobuf(data) {
         ...(occupancyGuard ? { occupancyGuard } : {}),
         ...(runHostNote ? { runHostNote } : {}),
         ...(provisionalBaseline ? { provisionalBaseline: true } : {}),
+        ...(shellCompletions ? { shellCompletions } : {}),
     };
 }
 /**
@@ -985,16 +995,18 @@ function scheduleMaintenance(cacheDir, now, force = false) {
     const current = state;
     const signal = current.controller.signal;
     const task = (async () => {
+        // A timer, not an immediate: Bun can drop an unref'd immediate that is ref'd
+        // later, and then this task never settles.
         await new Promise((resolve) => {
             const abort = () => {
-                clearImmediate(current.scheduled);
+                clearTimeout(current.scheduled);
                 resolve();
             };
-            current.scheduled = setImmediate(() => {
+            current.scheduled = setTimeout(() => {
                 signal.removeEventListener("abort", abort);
                 current.scheduled = undefined;
                 resolve();
-            });
+            }, 0);
             current.scheduled.unref();
             signal.addEventListener("abort", abort, { once: true });
         });

@@ -10,6 +10,8 @@ import { CursorProviderError } from "./errors.js";
 import type { SeedHistoryMessage } from "./protocol/request.js";
 import { type CursorImageInput } from "./image-input.js";
 import { type HostNoteBatch } from "./protocol/host-notes.js";
+/** The newest notes kept per checkpoint: a long session must not refill its next context with old ones. */
+export declare const MAX_CHECKPOINT_HOST_NOTE_CHARS: number;
 type PromptIdentity = {
     hostAgent?: string;
     systemPromptHash?: string;
@@ -84,6 +86,7 @@ export declare function summarizeForHostCompaction(input: {
     history: LanguageModelV3CallOptions["prompt"];
     /** The host replays the summary as an assistant message (OpenCode 1.x). */
     recordStep: boolean;
+    retryPolicy: CursorRetryPolicy;
     requestedAt: number;
 }): Promise<{
     summary: string;
@@ -103,7 +106,8 @@ export declare function summarizeForHostCompaction(input: {
 export declare function compactionCallHistory(prompt: LanguageModelV3CallOptions["prompt"]): LanguageModelV3CallOptions["prompt"];
 export declare function pumpWithRecovery(input: {
     initialSession: CursorSession;
-    controller: ReadableStreamDefaultController<V3Part>;
+    /** Omitted for the compaction history import, whose reply is discarded. */
+    controller?: ReadableStreamDefaultController<V3Part>;
     abortSignal?: AbortSignal;
     retryPolicy?: CursorRetryPolicy;
     retryBudget?: RetryBudget;
@@ -113,12 +117,12 @@ export declare function pumpWithRecovery(input: {
     onSession?: (session: CursorSession) => void;
     maxRecoveries?: number;
     /**
-     * Set when the credential source can renew: called once per turn after
-     * Cursor rejects the token (401 / unauthenticated) before the attempt did
-     * anything, so the reopened Run uses a force-renewed token. This retry does
-     * not count against the transient-failure budget.
+     * Called after Cursor rejects the token (401 / unauthenticated) before the
+     * attempt did anything; true when the reopened Run gets a force-renewed one
+     * (`CallCredential.renewRejected`). This retry does not count against the
+     * transient-failure budget.
      */
-    renewRejectedCredential?: () => void;
+    renewRejectedCredential?: () => boolean;
 }): Promise<CursorSession>;
 export type CursorRunRecovery = {
     kind: "rebase";
@@ -241,15 +245,16 @@ export declare function deliverContinuationResults(session: CursorSession, trail
     sessionEditsDenied?: boolean;
     sessionPermissionsUnavailable?: boolean;
 }): Promise<CursorSession | undefined>;
-/** Notes the interrupted Run's own request delivered, older than the deferred ones. */
-export declare function restoreInterruptedRunHostNotes(sessionKey: string, persisted: string | undefined, deferred: string | undefined): void;
+/** Notes the saved checkpoint holds, older than the deferred ones. */
+export declare function restoreCheckpointHostNotes(sessionKey: string, persisted: string | undefined, deferred: string | undefined): void;
 /** Notes the restart snapshot kept for this session's next user turn. */
 export declare function restorePersistedHostNotes(sessionKey: string, persisted: string | undefined): void;
 /**
  * Host notes a new Run's user turn carries, as `<system_reminder>` blocks:
  * notes no earlier Run delivered, then notes OpenCode placed before this user
  * message (they exist only in host history, which a checkpointed Run does not
- * resend). Call `sent()` once the Run request is written.
+ * resend). Call `sent()` with the Run once its request is written: the Run then
+ * owns the carried notes until its checkpoint holds them.
  */
 export declare function prepareUserTurnHostNotes(input: {
     sessionKey?: string;
@@ -260,13 +265,21 @@ export declare function prepareUserTurnHostNotes(input: {
     resuming: boolean;
     /** The history actually seeded by a Run without a checkpoint. */
     seedHistory?: readonly SeedHistoryMessage[];
+    /** Notes trailing the interrupted tool step in a history rebuild. */
+    seededStepNotes?: readonly string[];
     /** Messages carried as the live action, rather than replayed in seed history. */
     liveTurnStart?: number;
 }): {
     reminders: string[];
     carriedNotes: HostNoteBatch[];
-    sent: () => void;
+    sent: (run: CursorSession) => void;
 };
+/**
+ * The same host history boundary must scope both answered copies and already-promoted receipts.
+ * OpenCode 2 lowers one message differently for a model request and for its compaction hook (tool
+ * outputs, part metadata), so only its role, text and tool call ids identify it.
+ */
+export declare function steerHostTurn(prompt: LanguageModelV3CallOptions["prompt"], start: number): string;
 /**
  * Read the held-open stream, emitting stream parts, until the turn boundary:
  *  - tool call(s) for one Cursor generation → emit each tool-call as it
@@ -278,7 +291,7 @@ export declare function prepareUserTurnHostNotes(input: {
  *    (after host tools were already emitted, finish "tool-calls" instead and
  *    let the continuation rebase).
  */
-export declare function pump(session: CursorSession, controller: ReadableStreamDefaultController<V3Part>, ids: {
+export declare function pump(session: CursorSession, controller: ReadableStreamDefaultController<V3Part> | undefined, ids: {
     textId: string;
     reasoningId: string;
 }, abortSignal?: AbortSignal): Promise<void>;
@@ -349,7 +362,7 @@ export declare function cursorTurnEndedProviderMetadata(te: Record<string, unkno
     };
 };
 /** Partial assistant output may grow on a host retry; it is not a new user turn. */
-export declare function retryTurnKey(prompt: LanguageModelV3CallOptions["prompt"], withoutLastInterruptionNotice?: boolean): string;
+export declare function retryTurnKey(prompt: LanguageModelV3CallOptions["prompt"]): string;
 /** All user messages after the last assistant/tool boundary form one live user turn. */
 export declare function liveUserTurn(prompt: LanguageModelV3CallOptions["prompt"], opts?: {
     omit?: (text: string) => boolean;
@@ -369,6 +382,8 @@ export declare function extractPromptHistory(prompt: LanguageModelV3CallOptions[
     preserveTrailingUser?: boolean;
     toolResults?: "omit" | "all" | "trailing";
     liveTurnStart?: number;
+    /** Receives the seed message each user, assistant and tool message went into, by prompt index. */
+    seeds?: Map<number, SeedHistoryMessage>;
 }): SeedHistoryMessage[];
 /** The seed budget of a route with a measured silent cutoff, or undefined (no check, like Cursor CLI). */
 export declare function measuredContextBudget(cursorModelId: string): number | undefined;

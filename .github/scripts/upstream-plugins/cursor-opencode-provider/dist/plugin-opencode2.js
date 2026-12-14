@@ -1,4 +1,4 @@
-import { CURSOR_PROVIDER_ID, CURSOR_COMPACTION_HOOK_OPTION, CURSOR_COMPACTION_OPTION, CURSOR_HOST_AGENT_OPTION, CURSOR_SESSION_EDITS_DENIED_OPTION, CURSOR_SESSION_PERMISSIONS_UNAVAILABLE_OPTION, } from "./shared.js";
+import { CURSOR_PROVIDER_ID, CURSOR_COMPACTION_FAILURE_OPTION, CURSOR_COMPACTION_HOOK_OPTION, CURSOR_COMPACTION_OPTION, CURSOR_HOST_AGENT_OPTION, CURSOR_SESSION_EDITS_DENIED_OPTION, CURSOR_SESSION_PERMISSIONS_UNAVAILABLE_OPTION, } from "./shared.js";
 import { createSdk, cursorApiBaseURL, cursorGetServerConfigTelemetryEnabled, isCursorPackage } from "./plugin-core.js";
 import { opencode2PlanDir, opencodeGlobalCacheDir, setNativePlansDir } from "./context/paths.js";
 import { discoverModelCache, isCacheFresh, readCache, } from "./models.js";
@@ -7,25 +7,29 @@ import { applyHostPromptEvent, applyHostToolEvent, sessionActivity } from "./act
 import { notifyHostInterrupt } from "./host-interrupt.js";
 import { announceHostSteer, forgetEarlySteerOfInbox, forgetEarlySteers, rememberQueuedSteer, takeQueuedSteer, } from "./host-steer.js";
 import { fetchOpenCodeWebSearchText, parseExaWebSearchResults, } from "./web-tools.js";
-import { armCursorShellCreate, captureCursorShellResult, captureCursorShellFailure, prepareCursorShellCreate, prepareCursorShellArgs, releaseCursorShellEnv, sanitizeRegisteredCursorShellOutput, } from "./shell-timeout.js";
+import { armCursorShellCreate, captureCursorShellResult, captureCursorShellFailure, mergeShellCaptureMetadata, prepareCursorShellCreate, prepareCursorShellArgs, releaseCursorShellEnv, sanitizeRegisteredCursorShellOutput, } from "./shell-timeout.js";
 import { applyCursorProviderInventory, CURSOR_INTEGRATION_ID, shortVariantAliases } from "./opencode2/catalog.js";
 import { applyCursorIntegration, requireCursorAccessToken, } from "./opencode2/integration.js";
 import { exposeDirectMcpTools, rememberDirectMcpNamespaces } from "./opencode2/mcp-direct.js";
 import { registerTodoTools } from "./opencode2/todo-tools.js";
 import { registerCursorImageSaveTool } from "./opencode2/image-save-tool.js";
+import { registerCursorUsage } from "./opencode2/usage.js";
 import { OPENCODE_2_TOOL_DIALECT } from "./protocol/tools.js";
 import { clearSessionTodos } from "./todo-store.js";
 import { markCompactionSession } from "./compaction-marker.js";
-import { hookPrompt, isBackgroundCompaction, modelRequestSettings, summarizeThroughModel } from "./opencode2/compaction-hook.js";
+import { compactionFailure } from "./compaction-run.js";
+import { compactionModelSettings, hookPrompt, isBackgroundCompaction, modelRequestSettings, summarizeThroughModel } from "./opencode2/compaction-hook.js";
 import { awaitHostHistoryRewrite, noteHostHistoryRewrite } from "./host-history-rewrite.js";
 import { getSessionDirectory, markSessionDirectory } from "./session-directory.js";
 import { rememberHostSkillFiles } from "./context/skills.js";
-import { trace } from "./debug.js";
+import { errorMessage, trace } from "./debug.js";
 import { withAbortDeadline } from "./deadline.js";
 import { CursorAuthError, CursorTransportError } from "./errors.js";
 import { processShared } from "./process-shared.js";
 import { loadSessionForPermissions, sessionRulesDenyEdits } from "./protocol/session-edits.js";
 import { cancelHostAgentModeSwitch, hostAgentSwitchPromptText, setHostAgentModeSwitch, } from "./host-agent-mode.js";
+import { forgetShellCompletions } from "./shell-completion.js";
+import { recordNativeShellExit } from "./shell-native.js";
 import { clearActiveCursorMode, } from "./protocol/switch-mode.js";
 import { isHostPlanAgent } from "./protocol/cursor-mode.js";
 import { CursorPlugin } from "./plugin.js";
@@ -97,8 +101,6 @@ const plugin = {
     server: CursorPlugin,
     setup: async (ctx) => {
         const cacheDir = opencodeGlobalCacheDir();
-        // Language models this copy built, by OpenCode model id and Cursor wire id.
-        const compactionLanguages = new Map();
         const workspaceRoot = ctx.location?.directory || process.cwd();
         // CreatePlan writes where OpenCode 2.0's Plan agent keeps plan files.
         // OpenCode 2.0 sets a plugin up once per location instance and again on a
@@ -218,6 +220,7 @@ const plugin = {
                 }
             }, {
                 ...(continueTurn ? { resumesTurn: true } : {}),
+                select: async ({ sessionID, agent }) => { await switchAgent({ sessionID, agent }); },
                 accepts: ({ hostAgent, agent }) => hostAgent !== agent,
             });
         }
@@ -307,28 +310,21 @@ const plugin = {
             trace(`opencode2 models: cache publication failed: ${String(error)}`);
         }
         // ── AI SDK wiring ────────────────────────────────────────
+        const createHostSdk = (providerID, hostOptions) => createSdk({
+            name: providerID || CURSOR_PROVIDER_ID,
+            // Per-request workspace comes from the session's directory header.
+            workspaceRoot,
+            cacheDir,
+            ...hostOptions,
+            // Resolve the current login for every Run, including during compaction.
+            getAccessToken: (request) => requireCursorAccessToken(ctx.integration, request),
+            defaultDialect: OPENCODE_2_TOOL_DIALECT,
+        });
         await track(ctx.aisdk.hook("sdk", async (event) => {
             if (!isCursorPackage(event.package, event.model.providerID))
                 return;
-            // The host's generic loader runs before plugin hooks and may already
-            // have created a Cursor SDK with a captured token. Own our package's
-            // SDK so current integration credentials are resolved on every Run.
-            event.sdk = createSdk({
-                name: event.model.providerID || CURSOR_PROVIDER_ID,
-                // Static fallback only. This hook fires once per model/package, not
-                // per session, and 2.0 runs one daemon across many projects — the
-                // real per-request directory comes from `x-opencode-directory`
-                // (set on `session.model.request`) and the session-directory mark.
-                workspaceRoot,
-                cacheDir,
-                ...event.options,
-                // Keep after host options: a captured resolver/token must not bypass
-                // the integration's current credential and renewal path.
-                getAccessToken: (request) => requireCursorAccessToken(ctx.integration, request),
-                // Keep after `event.options` so the OC2 plugin always selects the
-                // `path`/`shell` dialect when advertised schemas are opaque.
-                defaultDialect: OPENCODE_2_TOOL_DIALECT,
-            });
+            // Replace the generic loader's SDK, which may have captured a token.
+            event.sdk = createHostSdk(event.model.providerID, event.options);
         }));
         await track(ctx.aisdk.hook("language", (event) => {
             if (event.model.providerID !== CURSOR_PROVIDER_ID)
@@ -336,13 +332,6 @@ const plugin = {
             if (!event.language && typeof event.sdk?.languageModel === "function") {
                 // `modelID` is the Cursor wire id; `id` may be a synthetic long-context entry.
                 event.language = event.sdk.languageModel(event.model.modelID || event.model.id);
-            }
-            // The compaction hook asks the same language model for Cursor's summary.
-            const language = event.language;
-            if (typeof language?.doStream === "function") {
-                compactionLanguages.set(event.model.id, language);
-                if (event.model.modelID)
-                    compactionLanguages.set(event.model.modelID, language);
             }
         }));
         // ── Web search ───────────────────────────────────────────
@@ -418,13 +407,18 @@ const plugin = {
                 // per-tool output (shell: `{ output: string, ... }`) and the
                 // model-facing text lives on `content`. Sanitize every string
                 // location; non-strings pass through via the guards in shell-timeout.
+                // Merge structured shell fields (shellID / pid / status) so a host
+                // background-at-timeout can be classified without relying on text alone.
+                const captureMeta = mergeShellCaptureMetadata(result.metadata, result.output && typeof result.output === "object"
+                    ? result.output
+                    : undefined);
                 if (typeof result.output === "string") {
-                    result.output = captureCursorShellResult(executionID, result.output, result.metadata);
+                    result.output = captureCursorShellResult(executionID, result.output, captureMeta);
                 }
                 else if (result.output && typeof result.output === "object") {
                     const structured = result.output;
                     if (typeof structured.output === "string") {
-                        structured.output = captureCursorShellResult(executionID, structured.output, result.metadata);
+                        structured.output = captureCursorShellResult(executionID, structured.output, captureMeta);
                     }
                 }
                 if (typeof result.content === "string") {
@@ -478,11 +472,11 @@ const plugin = {
          * failed call marks the request so the host's model call fails at once.
          */
         const answerCursorCompaction = async (event) => {
-            event.options ??= {};
-            const decline = (reason) => {
-                trace(`compaction hook: ${reason} sessionID=${event.sessionID}`);
-                event.options[CURSOR_COMPACTION_HOOK_OPTION] = reason;
-            };
+            const providerOptions = { ...event.options };
+            delete providerOptions[CURSOR_COMPACTION_HOOK_OPTION];
+            delete providerOptions[CURSOR_COMPACTION_FAILURE_OPTION];
+            event.options = { ...providerOptions };
+            let phase = "model-resolution";
             try {
                 const context = ctx.session.context
                     ? await ctx.session.context({ sessionID: event.sessionID }).catch(() => undefined)
@@ -491,17 +485,35 @@ const plugin = {
                     // A background precompute runs beside the live step; Cursor summarizes
                     // in the background itself, as for Cursor CLI. OpenCode stops asking
                     // after two declines until the next compaction.
-                    return decline("declined");
+                    event.options[CURSOR_COMPACTION_HOOK_OPTION] = "declined";
+                    return;
                 }
-                const language = compactionLanguages.get(event.model.id);
-                if (!language)
-                    return decline("unavailable");
-                const { [CURSOR_COMPACTION_HOOK_OPTION]: _ignored, ...providerOptions } = event.options;
+                // OpenCode's hook supplies the selection, not the constructed SDK.
+                // Resolve the effective catalog entry every time. A language hook for
+                // another variant can run last, or the host can reuse its cached SDK.
+                const { providerID, id, variant: selected } = event.model;
+                const listed = await hostModels?.list();
+                const model = listed?.data.find((item) => item.providerID === providerID && item.id === id);
+                if (!model)
+                    throw new Error(`Cursor compaction model ${id} is missing from the host catalog`);
+                const variantID = selected === "default" ? undefined : selected;
+                const variant = model.variants.find((item) => item.id === variantID);
+                if (variantID && !variant)
+                    throw new Error(`Cursor compaction variant ${variantID} is missing from the host catalog`);
+                const { data: provider } = await ctx.provider.get({ providerID });
+                const settings = compactionModelSettings(provider.settings, model.settings, variant?.settings);
+                const headers = new Headers(provider.headers);
+                for (const source of [model.headers, variant?.headers]) {
+                    for (const [name, value] of Object.entries(source ?? {}))
+                        headers.set(name, value);
+                }
+                headers.delete("authorization");
+                const language = createHostSdk(providerID, {
+                    ...settings,
+                    headers: Object.fromEntries(headers),
+                }).languageModel(model.modelID || model.id);
                 const directory = getSessionDirectory(event.sessionID);
-                // The host's own call would carry the model's and its variant's settings
-                // through the AI SDK route; this direct call adds them itself.
-                const listed = hostModels ? await hostModels.list().catch(() => undefined) : undefined;
-                const model = listed?.data.find(({ providerID, id }) => providerID === event.model.providerID && id === event.model.id);
+                phase = "summary-run";
                 const { summary } = await summarizeThroughModel(language, {
                     prompt: hookPrompt(event.system, event.messages),
                     headers: {
@@ -510,7 +522,7 @@ const plugin = {
                     },
                     providerOptions: {
                         cursor: {
-                            ...modelRequestSettings(model, event.model.variant),
+                            ...modelRequestSettings(settings),
                             ...providerOptions,
                             [CURSOR_COMPACTION_OPTION]: true,
                             [CURSOR_COMPACTION_HOOK_OPTION]: "hook",
@@ -524,8 +536,10 @@ const plugin = {
                     `chars=${summary.length}`);
             }
             catch (error) {
-                decline("failed");
-                trace(`compaction hook: summary failed sessionID=${event.sessionID}: ${error instanceof Error ? error.message : String(error)}`);
+                const failure = compactionFailure(error, phase);
+                event.options[CURSOR_COMPACTION_HOOK_OPTION] = "failed";
+                event.options[CURSOR_COMPACTION_FAILURE_OPTION] = failure;
+                trace(`compaction hook: summary failed sessionID=${event.sessionID} reason=${failure}: ${error instanceof Error ? error.message : String(error)}`);
             }
         };
         let refreshModelsOnContext;
@@ -541,8 +555,9 @@ const plugin = {
             }
             delete event.options[CURSOR_SESSION_EDITS_DENIED_OPTION];
             delete event.options[CURSOR_SESSION_PERMISSIONS_UNAVAILABLE_OPTION];
-            // Compaction cannot approve a plan; its session read stays best effort,
-            // like the classic plugin, which reads no rules for it.
+            // A compaction that delivers a plan approval applies the held turn's
+            // rules. Its own session read stays best effort and reads none, like
+            // the classic plugin.
             if (event.agent === "compaction") {
                 await rememberSessionDirectory(event.sessionID);
                 return;
@@ -726,15 +741,33 @@ const plugin = {
             refreshModels();
         }, RETRY_INTERVAL_MS);
         retry.unref?.();
+        // ── Usage limits ────────────────────────────────────────
+        const usage = await registerCursorUsage(ctx).catch((error) => {
+            // Usage is a display aid: a host that refuses the RPC keeps the provider.
+            trace(`opencode2 usage: rpc registration failed: ${errorMessage(error)}`);
+            return undefined;
+        });
+        if (usage)
+            registrations.push(usage);
         const onCredentialSwitch = () => {
             loadedCatalog = undefined;
             resetRefreshBackoff();
             credentialGeneration++;
+            usage?.credentialChanged();
+        };
+        const onHostEvent = (event) => {
+            toolLifecycle(event);
+            const type = event?.type;
+            if (usage && typeof type === "string" && EXECUTION_ENDED.has(type)) {
+                const sessionID = eventPayload(event)?.sessionID;
+                if (typeof sessionID === "string")
+                    usage.executionEnded(sessionID);
+            }
         };
         // Own the observer before iteration: an iterator can throw synchronously
         // and invoke onStreamClosed before subscribeSessionActivity returns.
         observePermissionCalls();
-        const unsubscribe = subscribeSessionActivity(ctx, refreshModels, onCredentialSwitch, toolLifecycle, () => {
+        const unsubscribe = subscribeSessionActivity(ctx, refreshModels, onCredentialSwitch, onHostEvent, () => {
             hostEventsObserved = false;
             releasePermissionCalls();
         });
@@ -767,6 +800,8 @@ const plugin = {
         };
     },
 };
+/** Host events that end a session turn (opencode `packages/core/src/plugin/warming.ts`). */
+const EXECUTION_ENDED = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"]);
 const SHUTDOWN_SAVE_TIMEOUT_MS = 2_000;
 const MODEL_READINESS_TIMEOUT_MS = 10_000;
 const MODEL_REFRESH_RETRY_MIN_MS = 60_000;
@@ -830,6 +865,9 @@ function subscribeSessionActivity(ctx, onEvent, onCredentialSwitch, onToolEvent,
                             trace(`host compaction: persistence failed: ${String(error)}`);
                         });
                     }
+                    if (event.type === "shell.exited" && typeof payload?.id === "string") {
+                        recordNativeShellExit(payload.id, payload.status, payload.exit);
+                    }
                     applySessionActivity(event, onCredentialSwitch);
                     onToolEvent?.(event);
                     onEvent?.();
@@ -877,6 +915,7 @@ function applySessionActivity(event, onCredentialSwitch) {
         case "session.deleted": {
             const id = payload?.sessionID ?? info?.id;
             if (id) {
+                forgetShellCompletions(id);
                 sessionActivity.removeSession(id);
                 clearSessionTodos(id);
                 forgetEarlySteers(id);

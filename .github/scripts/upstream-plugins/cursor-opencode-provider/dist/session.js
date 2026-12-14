@@ -1,3 +1,4 @@
+import { releaseRunAwaitShellCalls } from "./shell-completion.js";
 import { trace } from "./debug.js";
 import { releaseUnstartedTerminal } from "./terminal-runner.js";
 import { CursorProtocolError } from "./errors.js";
@@ -608,6 +609,7 @@ export class SessionManager {
         if (session.closed)
             return;
         session.closed = true;
+        releaseRunAwaitShellCalls(session.sessionId);
         session.closeError = error ?? session.closeError ?? null;
         trace(`sessionManager.close: reason=${reason} pendingCount=${session.pending.size} blobs=${session.blobs.size}`);
         if (session.heartbeatCancel)

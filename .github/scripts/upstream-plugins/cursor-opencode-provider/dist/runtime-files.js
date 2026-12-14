@@ -5,6 +5,8 @@ import { randomUUID } from "node:crypto";
 import { encodeMessage } from "./protocol/messages.js";
 import { trace } from "./debug.js";
 import { processShared } from "./process-shared.js";
+import { processAlive } from "./process-alive.js";
+import { refreshNativeTerminalIfMapped } from "./shell-native.js";
 export const MAX_RUNTIME_WRITE_BYTES = 8 * 1024 * 1024;
 export const MAX_RUNTIME_READ_BYTES = 1024 * 1024;
 export const RUNTIME_FILE_TTL_MS = 7 * 24 * 60 * 60_000;
@@ -21,6 +23,7 @@ const SPILL_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const TERMINAL_NAME = /^[1-9]\d{0,9}\.txt$/;
 const PARTIAL_READ_NOTICE = "\n[Partial read: runtime output was capped. It is NOT the complete file.]\n";
 const STORAGE_NOTICE = "\n[Partial read: terminal output storage failed; captured output may be incomplete. It is NOT the complete file.]\n";
+const OMITTED_NOTICE = "\n[Partial read: this record leaves out the command's earliest output. Line numbers and sizes cover only the record. It is NOT the complete file.]\n";
 /** Prefix budget beyond the 8 MiB write cap (covers an oversized YAML header). */
 const RUNTIME_SCAN_HEAD_EXTRA = 64 * 1024;
 /** Enough for the completion footer (`exit_code`, `ended_at`, storage flag). */
@@ -111,7 +114,7 @@ function metadataTarget(root, requested) {
     }
     return undefined;
 }
-async function readMetadata(target, args, terminal, storageFailed = false) {
+async function readMetadata(target, args, terminal, storageFailed = false, readCompletion) {
     const parent = fs.lstatSync(path.dirname(target));
     const expectedFile = fs.lstatSync(target);
     const handle = await open(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
@@ -127,18 +130,25 @@ async function readMetadata(target, args, terminal, storageFailed = false) {
         const size = stat.size;
         // The completion footer outlives the temporary job/error marker. The
         // command and title precede status and have no length limit.
-        if (terminal && !storageFailed) {
+        let footer;
+        let outputOmitted = false;
+        if (terminal) {
             const headerLength = await terminalHeaderLength(handle, size);
-            const status = await readRange(handle, Math.max(0, headerLength - 512), Math.min(headerLength, 512));
-            const footer = await readRange(handle, Math.max(0, size - RUNTIME_SCAN_TAIL_BYTES), RUNTIME_SCAN_TAIL_BYTES);
-            storageFailed = /\nstatus: (?:aborted|failed) *\n/.test(status.toString("latin1"))
-                && /\noutput_storage_failed: true\n---\n$/.test(footer.toString("latin1"));
+            const status = (await readRange(handle, Math.max(0, headerLength - 512), Math.min(headerLength, 512))).toString("latin1");
+            outputOmitted = /\noutput_omitted_bytes: \d+\n---\n$/.test(status);
+            if (/\nstatus: (?:succeeded|aborted|failed) *\n/.test(status)) {
+                const tail = (await readRange(handle, Math.max(0, size - RUNTIME_SCAN_TAIL_BYTES), RUNTIME_SCAN_TAIL_BYTES)).toString("utf8");
+                footer = /(?:^|\n)(---\nexit_code: [^\n]+\n(?:elapsed_ms: [^\n]+\n)?ended_at: [^\n]+\n(?:termination: timeout\n)?(?:output_storage_failed: true\n)?---)\n$/.exec(tail)?.[1];
+                storageFailed ||= /\nstatus: (?:aborted|failed) *\n/.test(status)
+                    && /\noutput_storage_failed: true\n---\n$/.test(tail);
+            }
         }
         const offset = typeof args.offset === "number" && args.offset > 0 ? Math.floor(args.offset) : 1;
         const limit = typeof args.limit === "number" && args.limit > 0 ? Math.floor(args.limit) : undefined;
         const ranged = offset > 1 || limit !== undefined;
-        const contentBudget = MAX_RUNTIME_READ_BYTES - Buffer.byteLength(PARTIAL_READ_NOTICE) - (storageFailed ? Buffer.byteLength(STORAGE_NOTICE) : 0);
-        const allowed = storageFailed ? contentBudget : MAX_RUNTIME_READ_BYTES;
+        const recordNotice = (storageFailed ? STORAGE_NOTICE : "") + (outputOmitted ? OMITTED_NOTICE : "");
+        const contentBudget = MAX_RUNTIME_READ_BYTES - Buffer.byteLength(PARTIAL_READ_NOTICE) - Buffer.byteLength(recordNotice);
+        const allowed = recordNotice ? contentBudget : MAX_RUNTIME_READ_BYTES;
         // Two bytes past the budget tell a complete range's own terminator apart
         // from more output.
         const scan = await scanLines(handle, size, offset, limit === undefined ? Infinity : offset + limit, allowed + 2);
@@ -156,11 +166,12 @@ async function readMetadata(target, args, terminal, storageFailed = false) {
         else if (capped) {
             content = utf8Slice(page, 0, contentBudget);
         }
-        if (storageFailed)
-            content += STORAGE_NOTICE;
+        if (footer && content.trimEnd().endsWith(footer))
+            readCompletion?.(target);
+        content += recordNotice;
         if (capped)
             content += PARTIAL_READ_NOTICE;
-        return { success: { path: target, content, total_lines: scan.lines, file_size: size, truncated: capped || storageFailed, range_applied: ranged } };
+        return { success: { path: target, content, total_lines: scan.lines, file_size: size, truncated: capped || recordNotice !== "", range_applied: ranged } };
     }
     finally {
         await handle.close();
@@ -230,22 +241,34 @@ async function terminalHeaderLength(handle, size) {
     }
     return end < 0 ? 0 : start + end + 5;
 }
-function processAlive(pid) {
-    try {
-        process.kill(pid, 0);
-        return true;
+/** Complete terminal metadata header. Latin-1 offsets match file byte offsets. */
+export function readTerminalHeader(fd, size) {
+    const limit = Math.min(size, MAX_RUNTIME_WRITE_BYTES + RUNTIME_SCAN_HEAD_EXTRA);
+    let head = Buffer.alloc(0);
+    let end = -1;
+    while (end < 0 && head.length < limit) {
+        const chunk = Buffer.alloc(Math.min(Math.max(64 * 1024, head.length), limit - head.length));
+        const read = fs.readSync(fd, chunk, 0, chunk.length, head.length);
+        if (!read)
+            break;
+        const from = Math.max(3, head.length - 4);
+        head = Buffer.concat([head, chunk.subarray(0, read)]);
+        end = head.indexOf("\n---\n", from);
     }
-    catch (error) {
-        return error.code === "EPERM";
-    }
+    // latin1 keeps string indexes equal to byte offsets for the in-place patch.
+    const text = head.toString("latin1");
+    if (!text.startsWith("---\n") || end < 0)
+        return;
+    return text.slice(0, end + 5);
 }
 /**
  * A live supervisor rewrites its header every second. A running record that
  * has gone quiet and whose supervisor no longer exists (killed, crashed, or
  * lost to a reboot) is finalized as aborted; its group leader has already
- * stopped the command through the supervisor's lifeline.
+ * stopped the command through the supervisor's lifeline. Also used by #150's
+ * completion watcher.
  */
-function finalizeLostTerminal(target, now) {
+export function finalizeLostTerminal(target, now = Date.now()) {
     let fd;
     try {
         fd = fs.openSync(target, fs.constants.O_RDWR | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
@@ -257,25 +280,9 @@ function finalizeLostTerminal(target, now) {
         const stat = fs.fstatSync(fd);
         if (!stat.isFile() || stat.nlink !== 1 || now - stat.mtimeMs < LOST_SUPERVISOR_MS)
             return;
-        // The command and title precede status and have no length limit, so read
-        // until the header ends instead of a fixed prefix.
-        const limit = Math.min(stat.size, MAX_RUNTIME_WRITE_BYTES + RUNTIME_SCAN_HEAD_EXTRA);
-        let head = Buffer.alloc(0);
-        let end = -1;
-        while (end < 0 && head.length < limit) {
-            const chunk = Buffer.alloc(Math.min(Math.max(64 * 1024, head.length), limit - head.length));
-            const read = fs.readSync(fd, chunk, 0, chunk.length, head.length);
-            if (!read)
-                break;
-            const from = Math.max(3, head.length - 4);
-            head = Buffer.concat([head, chunk.subarray(0, read)]);
-            end = head.indexOf("\n---\n", from);
-        }
-        // latin1 keeps string indexes equal to byte offsets for the in-place patch.
-        const text = head.toString("latin1");
-        if (!text.startsWith("---\n") || end < 0)
+        const header = readTerminalHeader(fd, stat.size);
+        if (!header)
             return;
-        const header = text.slice(0, end + 1);
         const status = header.indexOf("\nstatus: running  ");
         const pid = Number(/\npid: (\d+)\n/.exec(header)?.[1]);
         if (status < 0 || !Number.isSafeInteger(pid) || pid <= 1 || processAlive(pid))
@@ -450,7 +457,7 @@ export function isTerminalRecordRead(message, context) {
     return !!root && typeof args?.path === "string" && metadataTarget(root, args.path)?.kind === "terminal";
 }
 /** Native internal filesystem requests never enter the host's workspace tools. */
-export async function runtimeExecMessages(message, context, allowTools) {
+export async function runtimeExecMessages(message, context, allowTools, sessionKey, readCompletion) {
     const root = runtimeRootFromContext(context);
     const variant = message.write_args ? "write_args" : message.read_args ? "read_args" : undefined;
     if (!root || !variant)
@@ -485,10 +492,15 @@ export async function runtimeExecMessages(message, context, allowTools) {
         }
         else {
             if (target.kind === "terminal") {
-                finalizeLostTerminal(target.target, Date.now());
+                // Native OpenCode 2.x views mirror the host output file into this record.
+                const native = refreshNativeTerminalIfMapped(target.target, sessionKey);
+                if (native === "foreign")
+                    throw Object.assign(new Error("Terminal record not found"), { code: "ENOENT" });
+                if (!native)
+                    finalizeLostTerminal(target.target, Date.now());
             }
             const storageFailed = target.kind === "terminal" && terminalStorageFailed(layout, target.target);
-            result = await readMetadata(target.target, args, target.kind === "terminal", storageFailed);
+            result = await readMetadata(target.target, args, target.kind === "terminal", storageFailed, readCompletion);
         }
     }
     catch (error) {

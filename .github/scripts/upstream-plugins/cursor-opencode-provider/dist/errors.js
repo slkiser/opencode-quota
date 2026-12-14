@@ -14,6 +14,7 @@ export class CursorProviderError extends Error {
     grpcStatus;
     rstCode;
     code;
+    cursorError;
     retryAfterMs;
     /** Cursor's classified verdict, or false once provider retries must stop. */
     retryable;
@@ -40,6 +41,7 @@ export class CursorProviderError extends Error {
         this.grpcStatus = options.grpcStatus;
         this.rstCode = options.rstCode;
         this.code = options.code;
+        this.cursorError = options.cursorError;
         this.retryAfterMs = options.retryAfterMs;
         this.retryable = options.retryable;
         this.hostRetryable = options.hostRetryable;
@@ -66,6 +68,34 @@ const CONNECT_CODE_HTTP_STATUS = {
 };
 /** Status for a final failure whose Connect code maps to 5xx (internal, unknown, …). */
 const NON_RETRYABLE_SERVER_STATUS = 400;
+/**
+ * `ErrorDetails.Error` values that name a limit on the user's plan, usage or
+ * request rate: Cursor CLI's upgrade and payment actions, and the other rate
+ * limits Cursor names (OpenAI, GPT-4 Vision preview, API key).
+ */
+const CURSOR_LIMIT_ERRORS = new Set([
+    9, 7, 23, 67, 10, 8, 50, 51, 22,
+    44, 45,
+    14, 28, 34,
+]);
+/** CUSTOM_MESSAGE and CUSTOM carry only Cursor's text, not a reason. */
+const CURSOR_TEXT_ONLY_ERRORS = new Set([29, 52]);
+/**
+ * Cursor sends user limits, its provider errors and High Load all as
+ * `resource_exhausted`, and hosts show a 429 as a usage or rate limit. It stays
+ * for a named limit or an unnamed reason; any other reason Cursor names is a
+ * final server error.
+ */
+function statusForConnectCode(error) {
+    if (error.code === undefined || !Object.hasOwn(CONNECT_CODE_HTTP_STATUS, error.code)) {
+        return CONNECT_CODE_HTTP_STATUS.unknown;
+    }
+    const reason = error.cursorError;
+    if (error.code === "resource_exhausted" && reason !== undefined &&
+        !CURSOR_LIMIT_ERRORS.has(reason) && !CURSOR_TEXT_ONLY_ERRORS.has(reason))
+        return NON_RETRYABLE_SERVER_STATUS;
+    return CONNECT_CODE_HTTP_STATUS[error.code];
+}
 /**
  * The error the host receives. Like Cursor CLI, a request Cursor declared not
  * retryable (see `cursorCliRetryable`), a spent/unsafe provider retry, or an
@@ -103,16 +133,16 @@ export function hostFacingError(error) {
     }
     if (!auth && (!(error instanceof CursorProviderError) || error.retryable !== false))
         return error;
-    const connectStatus = error.code !== undefined && Object.hasOwn(CONNECT_CODE_HTTP_STATUS, error.code)
-        ? CONNECT_CODE_HTTP_STATUS[error.code]
-        : CONNECT_CODE_HTTP_STATUS.unknown;
-    const status = auth ? (error.statusCode === 403 ? 403 : 401) : connectStatus;
+    const refused = error instanceof CursorContentRefusalError;
+    const status = auth ? (error.statusCode === 403 ? 403 : 401) : refused ? 400 : statusForConnectCode(error);
     return new APICallError({
         message: sanitizeHostTerminalMessage(error.message),
         url: "cursor://agent.v1.AgentService/Run",
         requestBodyValues: {},
         statusCode: status >= 500 ? NON_RETRYABLE_SERVER_STATUS : status,
         responseHeaders: { "x-should-retry": "false" },
+        // OpenCode 2 reports this code as `provider.content-filter`; 1.x shows the message.
+        ...(refused ? { data: { error: { code: "content_filter" } } } : {}),
         isRetryable: false,
         cause: error,
     });
@@ -141,6 +171,21 @@ export class CursorServerError extends CursorProviderError {
     constructor(message, options) {
         super(message, { ...options, origin: "server" });
         this.name = "CursorServerError";
+    }
+}
+// No error code or detail tells this refusal from a rejected login: Cursor sends
+// `unauthenticated`, ERROR_UNAUTHORIZED and a login action for both.
+const CONTENT_REFUSAL_TEXT = /\brefused to serve this request based on (?:the|its) content\b/i;
+/** The model's provider refused the request for what it says. The credential works, and the same request is refused again. */
+export class CursorContentRefusalError extends CursorServerError {
+    constructor(explanation, code) {
+        super(`Cursor refused the request: ${explanation}`, { transient: false, retryable: false, replaySafe: true, code });
+        this.name = "CursorContentRefusalError";
+    }
+    /** The refusal among Cursor's texts for a failure, most specific first. */
+    static from(code, texts) {
+        const explanation = texts.find((text) => typeof text === "string" && CONTENT_REFUSAL_TEXT.test(text));
+        return explanation === undefined ? undefined : new CursorContentRefusalError(explanation, code);
     }
 }
 export class CursorProtocolError extends CursorProviderError {
@@ -244,6 +289,7 @@ export class CursorRetryExhaustedError extends CursorProviderError {
             grpcStatus: last.grpcStatus,
             rstCode: last.rstCode,
             code: last.code,
+            cursorError: last.cursorError,
             retryAfterMs: last.retryAfterMs,
             cause: last,
         });
@@ -384,6 +430,7 @@ export function hostRetryError(cause, beforeOutput = false) {
         grpcStatus: cause.grpcStatus,
         rstCode: cause.rstCode,
         code: cause.code,
+        cursorError: cause.cursorError,
         retryAfterMs: cause.retryAfterMs,
         cause,
     });
@@ -400,6 +447,7 @@ export function noProgressResumeError(cause, resumes) {
         replaySafe: false,
         retryable: false,
         code: cause.code,
+        cursorError: cause.cursorError,
         cause,
     });
 }
@@ -414,6 +462,7 @@ export function retrySuppressedError(cause, reason, attempt, maxAttempts) {
         grpcStatus: cause.grpcStatus,
         rstCode: cause.rstCode,
         code: cause.code,
+        cursorError: cause.cursorError,
         retryAfterMs: cause.retryAfterMs,
         cause,
     });

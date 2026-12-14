@@ -1,7 +1,7 @@
 import type { OpencodeToolDef } from "./tools.js";
 import type { CursorImageInput } from "../image-input.js";
 export type SeedHistoryMessage = {
-    role: "system" | "user" | "assistant";
+    role: "user" | "assistant";
     content: string;
 };
 export type RunRequestInput = {
@@ -83,8 +83,8 @@ export declare const MAX_PREPENDED_HISTORY_PARTS = 5;
  * holds only the request. History in the live message is summarized together
  * with the request when it overflows the window, so the model loses the
  * request (#203); earlier turns are summarized while the request is kept
- * (live A/B 2026-11-28). `system` entries are dropped: host system context
- * travels as the system-instructions rule in RequestContext. Closing tags
+ * (live A/B 2026-11-28). Host system context is no history: it travels as the
+ * system-instructions rule in RequestContext. Closing tags
  * inside a message are escaped so a message cannot end its own block early.
  * Parts split at message boundaries and are balanced by size.
  */

@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, dirname as pathDirectory, join, resolve } from "node:path";
 import { payloadShellLines, releaseUnstartedTerminal, START_IN_OWN_GROUP, TIMEOUT_EXIT_CODE } from "./terminal-runner.js";
 import { processShared } from "./process-shared.js";
+import { nativeShellNumber, registerNativeBackgroundedShell } from "./shell-native.js";
+import { beginShellKillCall, endShellKillCall, trackNativeShellNotice, watchManagedShell } from "./shell-completion.js";
 /** Cursor agent.v1 TimeoutBehavior enum values. */
 export const CURSOR_TIMEOUT_CANCEL = 1;
 export const CURSOR_TIMEOUT_BACKGROUND = 2;
@@ -14,6 +16,8 @@ const TIMEOUT_SETTLE_MS = 8_000;
 const BACKGROUND_MARKER = "__CURSOR_SHELL_BACKGROUND__";
 const EXIT_MARKER = "__CURSOR_SHELL_EXIT__";
 const TIMEOUT_MARKER = "__CURSOR_SHELL_TIMEOUT__";
+/** Beside a native deadline wrapper once it stopped its command. */
+const TIMED_OUT_FILE = "timed-out";
 /** Private marker for Cursor `background_shell_spawn_args` detach wrappers. */
 export const BACKGROUND_SHELL_MARKER = "__CURSOR_BACKGROUND_SHELL__";
 // Native plugin and SDK entrypoints can live in separate module graphs.
@@ -175,12 +179,17 @@ export function shellPolicyFromMetadata(metadata) {
     if (!metadata)
         return undefined;
     const managed = {
+        ...(typeof metadata.classic_watch_cache === "string" ? { classicWatchCacheDir: metadata.classic_watch_cache } : {}),
         ...(typeof metadata.description === "string" ? { description: metadata.description } : {}),
+        ...(typeof metadata.managed_terminal_file === "string" ? { managedTerminalFile: metadata.managed_terminal_file } : {}),
         ...(typeof metadata.managed_command === "string" ? { managedCommand: metadata.managed_command } : {}),
         ...(typeof metadata.managed_job_directory === "string" ? { managedJobDirectory: metadata.managed_job_directory } : {}),
         ...(typeof metadata.managed_shell_path === "string" ? { shellPath: metadata.managed_shell_path } : {}),
     };
     const hardTimeoutMs = finiteNonNegative(metadata.hard_timeout_ms);
+    const nativeOpenCode2 = metadata.native_opencode2 === true;
+    const terminalsFolder = typeof metadata.terminals_folder === "string" ? metadata.terminals_folder : undefined;
+    const sessionKey = typeof metadata.session_key === "string" ? metadata.session_key : undefined;
     if (metadata.background_shell_spawn === true) {
         return {
             command: typeof metadata.command === "string" ? metadata.command : "",
@@ -188,6 +197,9 @@ export function shellPolicyFromMetadata(metadata) {
             timeoutMs: 0,
             timeoutBehavior: 0,
             backgroundSpawn: true,
+            ...(nativeOpenCode2 ? { nativeOpenCode2: true } : {}),
+            ...(terminalsFolder ? { terminalsFolder } : {}),
+            ...(sessionKey ? { sessionKey } : {}),
             ...(hardTimeoutMs !== undefined && hardTimeoutMs > 0 ? { hardTimeoutMs } : {}),
             ...managed,
         };
@@ -201,6 +213,9 @@ export function shellPolicyFromMetadata(metadata) {
         workingDirectory: typeof metadata.working_directory === "string" ? metadata.working_directory : "",
         timeoutMs,
         timeoutBehavior,
+        ...(nativeOpenCode2 ? { nativeOpenCode2: true } : {}),
+        ...(terminalsFolder ? { terminalsFolder } : {}),
+        ...(sessionKey ? { sessionKey } : {}),
         ...(hardTimeoutMs !== undefined && hardTimeoutMs > 0 ? { hardTimeoutMs } : {}),
         ...managed,
     };
@@ -290,14 +305,129 @@ export function buildBackgroundShellCommand(command, shellPath) {
         `printf '${BACKGROUND_SHELL_MARKER}%s:%s\\n' "$bg_pid" "$bg_log"`,
     ].join("\n");
 }
+/**
+ * OpenCode 2.x cancel-on-timeout helper.
+ *
+ * The host backgrounds a foreground command at its timeout instead of killing
+ * it. This wrapper owns Cursor's deadline: stop the payload at `timeoutMs` and
+ * emit a private timeout sentinel. No soft handoff / BACKGROUND marker.
+ */
+export function buildCancelTimeoutCommand(policy) {
+    const polls = Math.ceil(Math.max(0, policy.timeoutMs) / POLL_INTERVAL_MS);
+    const settlePolls = Math.ceil(TIMEOUT_SETTLE_MS / POLL_INTERVAL_MS);
+    return [
+        ...payloadShellLines("cursor_payload_shell", policy.shellPath ?? resolveCursorShellPath()),
+        'cursor_shell_log="$(mktemp "${TMPDIR:-/tmp}/cursor-opencode-shell.XXXXXX")" || exit 1',
+        // Stays in this launcher's process group, so Stop during the window stops it.
+        `nohup "$cursor_payload_shell" "$@" -c ${shellQuote(policy.command)} >"$cursor_shell_log" 2>&1 </dev/null &`,
+        "cursor_shell_pid=$!",
+        "set +m 2>/dev/null || true",
+        "exec 2>/dev/null",
+        "cursor_shell_poll=0",
+        `while [ "$cursor_shell_poll" -lt ${polls} ] && kill -0 "$cursor_shell_pid" 2>/dev/null; do`,
+        `  sleep ${POLL_INTERVAL_MS / 1000}`,
+        "  cursor_shell_poll=$((cursor_shell_poll + 1))",
+        "done",
+        'if kill -0 "$cursor_shell_pid" 2>/dev/null; then',
+        '  kill -TERM "$cursor_shell_pid" 2>/dev/null || true',
+        "  cursor_shell_poll=0",
+        `  while [ "$cursor_shell_poll" -lt ${settlePolls} ] && kill -0 "$cursor_shell_pid" 2>/dev/null; do`,
+        `    sleep ${POLL_INTERVAL_MS / 1000}`,
+        "    cursor_shell_poll=$((cursor_shell_poll + 1))",
+        "  done",
+        '  kill -KILL "$cursor_shell_pid" 2>/dev/null || true',
+        '  wait "$cursor_shell_pid" 2>/dev/null || true',
+        '  cat "$cursor_shell_log"',
+        `  printf '\\n${TIMEOUT_MARKER}%s\\n' ${policy.timeoutMs}`,
+        '  rm -f -- "$cursor_shell_log"',
+        `  exit ${TIMEOUT_EXIT_CODE}`,
+        "fi",
+        'cat "$cursor_shell_log"',
+        'wait "$cursor_shell_pid" 2>/dev/null',
+        "cursor_shell_code=$?",
+        `printf '\\n${EXIT_MARKER}%s\\n' "$cursor_shell_code"`,
+        'rm -f -- "$cursor_shell_log"',
+        'exit "$cursor_shell_code"',
+    ].join("\n");
+}
+/**
+ * OpenCode's POSIX shell owns the command's process group. Its process daemon
+ * kills that group before reaping a failed leader. Keep the payload and timer
+ * in that group so client Stop and a planned handoff still belong to OpenCode.
+ *
+ * The command can move to the background before it ends. OpenCode then shows
+ * its output file and notice as they are, so this wrapper prints no private
+ * marker: the host reports the exit code, and a file beside the wrapper says
+ * that the deadline ended a foreground command.
+ */
+function buildNativeHardDeadlineCommand(policy, deadlineMs) {
+    return [
+        ...payloadShellLines("cursor_payload_shell", policy.shellPath ?? resolveCursorShellPath()),
+        // The directory is gone once the command moved to the background.
+        `cursor_timed_out="\${0%/*}/${TIMED_OUT_FILE}"`,
+        `cursor_deadline_expired() { { printf 1 >"$cursor_timed_out"; } 2>/dev/null; printf '\n%s\n' '${timeoutNotice(deadlineMs)}'; exit ${TIMEOUT_EXIT_CODE}; }`,
+        "trap cursor_deadline_expired USR1",
+        'cursor_leader=$$',
+        "(",
+        '  cursor_sleep=""; cursor_stopping=0',
+        '  cursor_stop_sleep() { cursor_stopping=1; if [ -n "$cursor_sleep" ]; then kill -TERM "$cursor_sleep" 2>/dev/null; wait "$cursor_sleep" 2>/dev/null; fi; }',
+        "  trap cursor_stop_sleep TERM HUP INT",
+        `  sleep ${deadlineMs / 1000} & cursor_sleep=$!`,
+        '  if [ "$cursor_stopping" = 1 ]; then cursor_stop_sleep; exit 0; fi',
+        '  wait "$cursor_sleep" && kill -USR1 "$cursor_leader" 2>/dev/null',
+        ") &",
+        "cursor_watchdog=$!",
+        `"$cursor_payload_shell" "$@" -c ${shellQuote(policy.command)} &`,
+        "cursor_payload=$!",
+        'wait "$cursor_payload"',
+        "cursor_result=$?",
+        'kill -TERM "$cursor_watchdog" 2>/dev/null',
+        'wait "$cursor_watchdog" 2>/dev/null',
+        'exit "$cursor_result"',
+    ].join("\n");
+}
+/**
+ * OpenCode 2.x owns background jobs. A wrapper enforces only Cursor's hard
+ * deadline, because the plugin context has no host job-stop API.
+ */
+function nativeDeadlineMs(policy) {
+    if (policy.timeoutBehavior === CURSOR_TIMEOUT_CANCEL)
+        return policy.timeoutMs;
+    if (policy.timeoutBehavior === CURSOR_TIMEOUT_BACKGROUND && policy.timeoutMs > 0 && policy.hardTimeoutMs)
+        return policy.hardTimeoutMs;
+    return undefined;
+}
 function wrapperBodyForPolicy(policy) {
     if (policy.managedCommand)
         return policy.managedCommand;
+    if (policy.nativeOpenCode2) {
+        const deadline = nativeDeadlineMs(policy);
+        return deadline === undefined ? undefined : buildNativeHardDeadlineCommand(policy, deadline);
+    }
+    // Classic 1.x fallback: no background jobs; wrappers own soft-bg and spawn.
     if (policy.backgroundSpawn)
         return buildBackgroundShellCommand(policy.command, policy.shellPath);
     if (policy.timeoutBehavior === CURSOR_TIMEOUT_BACKGROUND)
         return buildSoftBackgroundCommand(policy);
+    if (policy.timeoutBehavior === CURSOR_TIMEOUT_CANCEL)
+        return buildCancelTimeoutCommand(policy);
     return undefined;
+}
+/** OpenCode 2.x plugin paths that install a create.before / inline wrapper. */
+function openCode2WrapPath(options) {
+    return options.deferToShellHook === true || options.preferWrapperCommand === true;
+}
+function needsShellWrap(policy, options) {
+    if (policy.nativeOpenCode2)
+        return openCode2WrapPath(options) && nativeDeadlineMs(policy) !== undefined;
+    if (policy.backgroundSpawn)
+        return true;
+    if (policy.timeoutBehavior === CURSOR_TIMEOUT_BACKGROUND)
+        return true;
+    // Classic OpenCode 1.x kills cancel-on-timeout itself; only 2.x needs a wrap.
+    if (policy.timeoutBehavior === CURSOR_TIMEOUT_CANCEL)
+        return openCode2WrapPath(options);
+    return false;
 }
 function writeShellEnvInjector(wrapperBody, command, shellPath) {
     const dir = mkdtempSync(join(tmpdir(), "cursor-opencode-wrap-"));
@@ -363,12 +493,13 @@ export function prepareCursorShellArgs(toolCallId, args, options = {}) {
     if (!policy)
         return;
     policy.shellPath = options.shellPath ?? policy.shellPath;
-    if (!policy.backgroundSpawn && policy.timeoutBehavior !== CURSOR_TIMEOUT_BACKGROUND)
+    beginShellKillCall(toolCallId, policy.sessionKey, policy.command);
+    if (!needsShellWrap(policy, options))
         return;
     pendingEnvWraps.add(toolCallId);
-    if (!policy.backgroundSpawn) {
-        // The wrapper returns just after Cursor's foreground window. OpenCode's own
-        // timeout is only an outer safety net and must not win the race.
+    if (!policy.backgroundSpawn && !(policy.nativeOpenCode2 && policy.timeoutBehavior === CURSOR_TIMEOUT_BACKGROUND)) {
+        // The wrapper returns just after Cursor's foreground window (or kill).
+        // OpenCode's own timeout is only an outer safety net and must not win the race.
         args.timeout = Math.max(OPENCODE_TIMEOUT_GRACE_MS, policy.timeoutMs + OPENCODE_TIMEOUT_GRACE_MS);
     }
     if (options.deferToShellHook) {
@@ -397,6 +528,7 @@ export function cursorShellOriginalCommand(toolCallId) {
 }
 /** Drop injector temp files for a finished/abandoned Cursor shell call. */
 export function releaseCursorShellEnv(toolCallId) {
+    endShellKillCall(toolCallId);
     disarmCursorShellCreate(toolCallId);
     pendingEnvWraps.delete(toolCallId);
     releaseUnstartedTerminal(policies.get(toolCallId)?.managedJobDirectory);
@@ -431,15 +563,15 @@ function canonicalDirectory(directory) {
     }
 }
 /**
- * OpenCode 2.0.27 calls create.before before its permission scanner, then
- * spawns the selected executable with [-c, command]; since 2.2.7 zsh gets
+ * OpenCode 2.5.1 calls create.before before its permission scanner, then
+ * spawns the selected executable with [-c, command], or for zsh with
  * [+o, nomatch, -c, command] (`ShellSelect.args`). Preserve that command
  * and the shell basename the scanner uses. The adapter runs only after host
  * approval, and uses the host's selected executable and options for the
  * actual payload.
- * Sources: upstream packages/core/src/shell.ts:274-305 and
- * packages/core/src/tool/plugin/shell.ts:125-145 at v2.0.27;
- * packages/core/src/shell/select.ts `args` at v2.2.7.
+ * Sources at upstream v2.5.1: packages/core/src/shell.ts:960-985,
+ * packages/core/src/tool/plugin/shell.ts:376-411 (`prepare`) and
+ * packages/core/src/shell/select.ts:173-180 (`args`).
  */
 export function prepareCursorShellCreate(event) {
     if (process.platform === "win32")
@@ -524,6 +656,9 @@ function withoutMarker(output, index) {
 function withoutPrivateMarker(output, index) {
     return output.slice(0, index).replace(/\n$/, "");
 }
+function timeoutNotice(timeoutMs) {
+    return `Timed out after ${timeoutMs}ms.`;
+}
 /**
  * OpenCode only stores/renders text (`output` / `metadata.output`). Private
  * markers become typed Cursor outcomes, but stripping them alone can leave a
@@ -543,7 +678,7 @@ function formatShellOutcomeDisplay(clean, outcome) {
             : `Started in the background (${identity}).${output}`;
     }
     else if (outcome.kind === "timeout") {
-        notice = `Timed out after ${outcome.timeoutMs}ms.`;
+        notice = timeoutNotice(outcome.timeoutMs);
     }
     if (!notice)
         return clean;
@@ -580,7 +715,7 @@ function lastPrivateMarker(output, marker, valuePattern) {
  * replayed result parses as the timeout it was after its saved outcome is gone.
  */
 export function restoreOpenCodeTimeout(display, timeoutMs) {
-    const notice = `Timed out after ${timeoutMs}ms.\n`;
+    const notice = `${timeoutNotice(timeoutMs)}\n`;
     const progress = display.endsWith(notice) ? display.slice(0, -notice.length).replace(/\n$/, "") : display;
     return `${progress || "(no output)"}\n\n<shell_metadata>\nshell tool terminated command after exceeding timeout ${timeoutMs} ms.\n</shell_metadata>`;
 }
@@ -668,6 +803,102 @@ function parseBackgroundSpawnOutcome(output, policy) {
         },
     };
 }
+/** OpenCode 2.x host text when a foreground command is moved to the background. */
+const HOST_BACKGROUND_HEADER = "Command moved to the background (shell ID:";
+const HOST_BACKGROUND_TIMEOUT = /The command did not finish within its timeout of (\d+(?:\.\d+)?) seconds and was moved to the background/;
+/** Interpret the header within one line: output can hold arbitrary whitespace and incomplete notices. */
+function hasHostBackgroundNotice(output) {
+    return output.split(/\r?\n/).some((line) => {
+        if (!line.startsWith(HOST_BACKGROUND_HEADER))
+            return false;
+        const end = line.indexOf(")", HOST_BACKGROUND_HEADER.length);
+        return end !== -1 && line.slice(HOST_BACKGROUND_HEADER.length, end).trim() !== "";
+    });
+}
+/**
+ * Handle, PID and output path come only from OpenCode's structured result
+ * (`backgroundResult`, packages/core/src/tool/plugin/shell.ts, v2.5.1), which
+ * always names the handle and path. The provider reads that path without a
+ * host permission prompt, so it must never come from text: a command can print
+ * a line shaped like the host notice.
+ */
+function hostBackgroundShellId(metadata) {
+    const hostId = metadata?.shellID;
+    if (typeof hostId !== "string")
+        return undefined;
+    if (hostId.startsWith("sh_"))
+        return nativeShellNumber(hostId);
+    const n = Number(/\d+/.exec(hostId)?.[0]);
+    return Number.isSafeInteger(n) && n > 0 ? n : undefined;
+}
+function hostBackgroundOutputFile(metadata) {
+    const file = metadata?.fullOutputPath ?? metadata?.outputFile;
+    return typeof file === "string" && file ? file : undefined;
+}
+function hostBackgroundTimeoutMs(text, policy) {
+    const match = HOST_BACKGROUND_TIMEOUT.exec(text);
+    if (!match?.[1])
+        return undefined;
+    const seconds = Number(match[1]);
+    if (!Number.isFinite(seconds) || seconds < 0)
+        return policy?.timeoutMs;
+    return Math.round(seconds * 1000);
+}
+/**
+ * OpenCode 2.x moved a command to the background. Cancel policies that hit
+ * the host deadline become timeouts. Explicit
+ * user / `background: true` moves stay backgrounded — never exit 0.
+ */
+function parseHostBackgroundOutcome(output, policy, metadata) {
+    const runningMeta = metadata?.status === "running" && typeof metadata.shellID === "string";
+    if (!runningMeta && (metadata?.exit !== undefined || typeof metadata?.shellID !== "string"))
+        return undefined;
+    if (!runningMeta && !hasHostBackgroundNotice(output))
+        return undefined;
+    const timeoutMs = hostBackgroundTimeoutMs(output, policy);
+    if (policy?.timeoutBehavior === CURSOR_TIMEOUT_CANCEL && timeoutMs !== undefined) {
+        return {
+            // Keep host text so the model sees why the call ended; display adds the timeout notice.
+            output,
+            outcome: { kind: "timeout", timeoutMs },
+        };
+    }
+    const shellId = hostBackgroundShellId(metadata);
+    if (shellId === undefined)
+        return undefined;
+    const pid = finiteNonNegative(metadata?.pid) ?? 0;
+    const outputFile = hostBackgroundOutputFile(metadata);
+    const softMs = policy?.timeoutBehavior === CURSOR_TIMEOUT_BACKGROUND ? policy.timeoutMs : 0;
+    return {
+        output,
+        outcome: {
+            kind: "backgrounded",
+            shellId,
+            pid,
+            command: policy?.command ?? "",
+            workingDirectory: policy?.workingDirectory ?? "",
+            msToWait: softMs,
+            reason: 1,
+            ...(outputFile ? { outputFile } : {}),
+        },
+    };
+}
+/**
+ * Merge OpenCode 2.x structured shell fields into the capture metadata bag
+ * the after-hook already passes (`exit`, …).
+ */
+export function mergeShellCaptureMetadata(metadata, structured) {
+    if (!metadata && !structured)
+        return undefined;
+    const merged = { ...metadata };
+    if (!structured)
+        return merged;
+    for (const key of ["exit", "status", "shellID", "pid", "fullOutputPath", "outputFile", "truncated", "timeout", "wallTimeSeconds"]) {
+        if (structured[key] !== undefined && merged[key] === undefined)
+            merged[key] = structured[key];
+    }
+    return merged;
+}
 /**
  * Strip private wrapper sentinels / OpenCode timeout envelopes for display.
  * Does not record outcomes — use {@link captureCursorShellResult} for that.
@@ -687,10 +918,15 @@ export function sanitizeCursorShellDisplayOutput(output, policy, capturedOutcome
         if (failed)
             return formatShellOutcomeDisplay(failed.output, failed.outcome);
     }
-    if (policy?.timeoutBehavior === CURSOR_TIMEOUT_BACKGROUND) {
+    if (!policy?.nativeOpenCode2
+        && (policy?.timeoutBehavior === CURSOR_TIMEOUT_BACKGROUND || policy?.timeoutBehavior === CURSOR_TIMEOUT_CANCEL)) {
         const wrapper = parseSoftBackgroundOutcome(output, policy);
         if (wrapper)
             return formatShellOutcomeDisplay(wrapper.output, wrapper.outcome);
+    }
+    if ((capturedOutcome?.kind === "timeout" || capturedOutcome?.kind === "backgrounded")
+        && hasHostBackgroundNotice(output)) {
+        return formatShellOutcomeDisplay(output, capturedOutcome);
     }
     // Secondary display strings share the native outcome already captured from
     // the primary output. A successful command may print this exact envelope.
@@ -711,6 +947,22 @@ export function sanitizeRegisteredCursorShellOutput(toolCallId, output) {
     if (typeof toolCallId !== "string" || !toolCallId)
         return output;
     return sanitizeCursorShellDisplayOutput(output, policies.get(toolCallId), outcomes.get(toolCallId));
+}
+function nativeDeadlineExpired(toolCallId) {
+    const wrap = activeEnvWraps.get(toolCallId);
+    return !!wrap && existsSync(join(pathDirectory(wrap.wrapperPath), TIMED_OUT_FILE));
+}
+function watchClassicHandoff(policy, outcome) {
+    if (outcome.kind !== "backgrounded" || !policy?.sessionKey || !policy.managedTerminalFile
+        || outcome.outputFile !== policy.managedTerminalFile)
+        return;
+    watchManagedShell({
+        sessionKey: policy.sessionKey,
+        shellId: outcome.shellId,
+        recordPath: policy.managedTerminalFile,
+        ...(policy.classicWatchCacheDir ? { classicCacheDir: policy.classicWatchCacheDir } : {}),
+        command: policy.command,
+    });
 }
 /**
  * Capture Bash completion in the classic plugin's after hook. Returns the
@@ -735,25 +987,73 @@ export function captureCursorShellResult(toolCallId, output, metadata) {
         return timeout ? formatShellOutcomeDisplay(timeout.output, outcome) : output;
     }
     if (policy?.backgroundSpawn) {
-        const spawn = parseBackgroundSpawnOutcome(output, policy);
-        if (spawn) {
-            remember(outcomes, toolCallId, spawn.outcome);
-            return formatShellOutcomeDisplay(spawn.output, spawn.outcome);
+        if (!policy.nativeOpenCode2) {
+            const spawn = parseBackgroundSpawnOutcome(output, policy);
+            if (spawn) {
+                remember(outcomes, toolCallId, spawn.outcome);
+                watchClassicHandoff(policy, spawn.outcome);
+                return formatShellOutcomeDisplay(spawn.output, spawn.outcome);
+            }
+            const finished = parseSoftBackgroundOutcome(output, policy);
+            if (finished) {
+                remember(outcomes, toolCallId, finished.outcome);
+                return formatShellOutcomeDisplay(finished.output, finished.outcome);
+            }
         }
-        const finished = parseSoftBackgroundOutcome(output, policy);
-        if (finished) {
-            remember(outcomes, toolCallId, finished.outcome);
-            return formatShellOutcomeDisplay(finished.output, finished.outcome);
-        }
+        // Native OpenCode 2.x `background: true` uses the host background notice.
     }
     // Private wrapper sentinels are meaningful only for calls we transformed.
     // A normal foreground command is allowed to print the same text verbatim.
-    const wrapper = policy?.timeoutBehavior === CURSOR_TIMEOUT_BACKGROUND
+    // Native 2.x wrappers print none: the host's exit code and notices say it.
+    const wrapper = !policy?.nativeOpenCode2
+        && (policy?.timeoutBehavior === CURSOR_TIMEOUT_BACKGROUND || policy?.timeoutBehavior === CURSOR_TIMEOUT_CANCEL)
         ? parseSoftBackgroundOutcome(output, policy)
         : undefined;
     if (wrapper) {
         remember(outcomes, toolCallId, wrapper.outcome);
+        watchClassicHandoff(policy, wrapper.outcome);
         return formatShellOutcomeDisplay(wrapper.output, wrapper.outcome);
+    }
+    // OpenCode 2.x may background at its timeout (or via the user) instead of
+    // killing. Reclassify before treating a numeric exit as success.
+    const hostBackground = parseHostBackgroundOutcome(output, policy, metadata);
+    if (hostBackground) {
+        remember(outcomes, toolCallId, hostBackground.outcome);
+        if (hostBackground.outcome.kind === "backgrounded" && policy?.nativeOpenCode2) {
+            const hostShellId = typeof metadata?.shellID === "string" ? metadata.shellID : undefined;
+            if (hostShellId && policy.sessionKey) {
+                const outcome = hostBackground.outcome;
+                const view = registerNativeBackgroundedShell({
+                    hostShellId,
+                    sessionKey: policy.sessionKey,
+                    outputFile: outcome.outputFile ?? "",
+                    command: outcome.command,
+                    workingDirectory: outcome.workingDirectory,
+                    pid: outcome.pid,
+                    elapsedSeconds: finiteNonNegative(metadata?.wallTimeSeconds),
+                    terminalsRoot: policy.terminalsFolder,
+                });
+                if (view)
+                    outcome.shellId = view.shellId;
+                trackNativeShellNotice({
+                    sessionKey: policy.sessionKey,
+                    shellId: outcome.shellId,
+                    command: outcome.command,
+                    hostShellId,
+                    ...(view ? { view } : {}),
+                });
+            }
+        }
+        // Host text already names the background shell; only append a timeout notice.
+        return hostBackground.outcome.kind === "timeout"
+            ? formatShellOutcomeDisplay(hostBackground.output, hostBackground.outcome)
+            : hostBackground.output;
+    }
+    // The wrapper already printed the notice into this output.
+    if (policy?.nativeOpenCode2 && nativeDeadlineExpired(toolCallId)) {
+        const timeoutMs = policy.timeoutBehavior === CURSOR_TIMEOUT_CANCEL ? policy.timeoutMs : policy.hardTimeoutMs;
+        remember(outcomes, toolCallId, { kind: "timeout", timeoutMs });
+        return output;
     }
     // When the host supplied an exit code, successful stdout is not metadata.
     const timeout = metadata?.exit === undefined ? parseOpenCodeTimeout(output) : undefined;
@@ -763,8 +1063,11 @@ export function captureCursorShellResult(toolCallId, output, metadata) {
         return formatShellOutcomeDisplay(timeout.output, outcome);
     }
     const exitCode = finiteNonNegative(metadata?.exit);
-    if (exitCode !== undefined)
-        remember(outcomes, toolCallId, { kind: "exit", code: exitCode });
+    if (exitCode !== undefined) {
+        remember(outcomes, toolCallId, {
+            kind: "exit", code: exitCode, ...(policy?.nativeOpenCode2 && output === "" ? { empty: true } : {}),
+        });
+    }
     return output;
 }
 /** Record the host's authoritative error status, even if its SDK drops that flag. */
@@ -775,17 +1078,18 @@ export function captureCursorShellFailure(toolCallId, error) {
     remember(failures, toolCallId, message);
 }
 /**
- * OpenCode 2 appends `Exited with code N` as the result's last text block
- * (packages/core/src/shell/result.ts `notice`, v2.1.4), and sends that block
- * alone as a text result when the command printed nothing
- * (session/runner/to-llm-message.ts `toolResult`). Cursor gets the code
- * structurally and its stdout is only what the command printed, so the live
- * result drops that block, or the suffix the classic projection adds, when it
- * matches the captured exit. Stored history keeps it: a rebuilt transcript has
- * no other record of the code.
+ * OpenCode 2 appends `Exit code: N` as the result's last text block, and shows
+ * a placeholder for a command that printed nothing
+ * (packages/core/src/shell/result.ts `notice` and `noOutput`, v2.5.1). Cursor
+ * gets the code structurally and its stdout is only what the command printed,
+ * so the live result drops both, or the suffix the classic projection adds,
+ * when they match the captured exit. Stored history keeps them: a rebuilt
+ * transcript has no other record of the code.
  */
 export function withoutHostShellExitNotice(toolCallId, output) {
     const outcome = outcomes.get(toolCallId);
+    if (outcome?.kind === "exit" && outcome.empty)
+        return { type: "text", value: "" };
     const code = outcome?.kind === "exit" ? outcome.code : outcome?.kind === "timeout" ? TIMEOUT_EXIT_CODE : undefined;
     if (!code || !output || typeof output !== "object")
         return output;
@@ -806,7 +1110,7 @@ export function withoutHostShellExitNotice(toolCallId, output) {
     return { ...output, value: value.slice(0, -1) };
 }
 export function hostShellExitNotice(code) {
-    return `Exited with code ${code}`;
+    return `Exit code: ${code}`;
 }
 /** OpenCode 1 keeps the exit only in metadata; give its request projection OpenCode 2's notice. */
 export function withHostShellExitNotice(output, code) {

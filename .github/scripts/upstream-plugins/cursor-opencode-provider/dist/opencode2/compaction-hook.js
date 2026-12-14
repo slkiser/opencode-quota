@@ -118,21 +118,48 @@ export function isBackgroundCompaction(hookMessages, sessionMessages, providerID
     return !(hookMessages ?? []).some((message) => rec(message)?.id === anchor.id);
 }
 /**
- * The provider settings OpenCode 2 sends with this model and variant
- * (upstream 2.4.2 `model-resolver.ts` `withVariant`: the variant's settings,
- * without `cache`, over the model's; `aisdk.ts` `requestSettings` drops the
- * provider's construction settings). Cursor's settings are flat, so a shallow
- * merge matches. `"default"` or an unknown variant leaves the model's alone.
+ * Upstream 2.5.1 `aisdk-native.ts` `mergeOverlay`: nested records merge key by
+ * key at every depth, and an `undefined` overlay value keeps the base value.
  */
-export function modelRequestSettings(model, variantID) {
-    const variant = variantID && variantID !== "default"
-        ? model?.variants?.find((entry) => entry.id === variantID)
-        : undefined;
-    const { cache: _cache, ...variantSettings } = variant?.settings ?? {};
-    const merged = { ...model?.settings, ...variantSettings };
-    for (const key of ["accessToken", "apiKey", "authToken", "baseURL", "fetch"])
-        delete merged[key];
+function mergeSettings(base, overlay) {
+    const merged = { ...base };
+    for (const [key, value] of Object.entries(overlay)) {
+        if (value === undefined)
+            continue;
+        const left = rec(merged[key]);
+        const right = rec(value);
+        merged[key] = left && right ? mergeSettings(left, right) : value;
+    }
     return merged;
+}
+/**
+ * Provider, model and variant settings in the order OpenCode applies them
+ * (upstream 2.5.1 `model.ts` catalog merge, `model-resolver.ts` `withVariant`
+ * without the variant's `cache`, and `prepare`). Credentials are dropped: the
+ * plugin's SDK resolves the login for every Run.
+ */
+export function compactionModelSettings(provider, model, variant) {
+    const { cache: _cache, ...variantSettings } = variant ?? {};
+    const settings = mergeSettings(mergeSettings(provider ?? {}, model ?? {}), variantSettings);
+    for (const key of ["accessToken", "apiKey", "authToken"])
+        delete settings[key];
+    return settings;
+}
+/**
+ * Settings OpenCode reads itself (`Provider.Settings` fields) or uses only to
+ * construct the SDK never reach request options (upstream 2.5.1 `aisdk.ts`
+ * `requestSettings` over `provider.ts` `nativeSettings`).
+ */
+const HOST_ONLY_SETTINGS = [
+    "timeout", "headerTimeout", "chunkTimeout", "compaction", "cache", "transport", "encoding", "tls",
+    "accessToken", "apiKey", "authToken", "baseURL", "fetch",
+];
+/** The request options OpenCode's AI SDK route sends for these settings. */
+export function modelRequestSettings(settings) {
+    const request = { ...settings };
+    for (const key of HOST_ONLY_SETTINGS)
+        delete request[key];
+    return request;
 }
 /** Run the provider's compaction through its language model and read back the summary text. */
 export async function summarizeThroughModel(language, callOptions) {
