@@ -131,8 +131,8 @@ export const QUOTA_PROVIDER_REGISTRATION_SOURCE = [
   {
     id: "google-agy-acp",
     label: "Google AGY (ACP)",
-    runtimeIds: ["google-agy-acp"],
-    synonyms: [],
+    runtimeIds: ["google-agy-acp", "antigravity-acp"],
+    synonyms: ["antigravity-acp"],
     rowKeys: AGY_ROW_KEYS,
   },
   {

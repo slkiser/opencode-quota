@@ -11,9 +11,18 @@ const context = (...providerIds: string[]) => createProviderAvailabilityContext(
 
 it("only discovers the CLI automatically for the ACP provider", async () => {
   expect(await provider.isAvailable(context("google-agy-acp"))).toBe(true);
+  expect(await provider.isAvailable(context("antigravity-acp"))).toBe(true);
+  expect(
+    await provider.isAvailable(
+      createProviderAvailabilityContext({
+        configOverrides: { currentProviderID: "antigravity-acp" },
+      }),
+    ),
+  ).toBe(true);
   process.env.OPENCODE_AGY_PATH = join(world.root, "agy");
   expect(await provider.isAvailable(context("agy", "google-agy"))).toBe(false);
   expect(provider.matchesCurrentModel?.("google-agy-acp/gemini")).toBe(true);
+  expect(provider.matchesCurrentModel?.("antigravity-acp/gemini")).toBe(true);
   expect(provider.matchesCurrentModel?.("google-agy/gemini")).toBe(false);
   expect(provider.matchesCurrentModel?.("agy/gemini")).toBe(false);
 });
@@ -102,21 +111,26 @@ describe.runIf(process.platform !== "win32")("local agy process", () => {
     ]);
   });
 
-  it("falls back to -p /usage --output-format json on older agy without the usage subcommand", async () => {
-    const { log } = shim(`if [ "$1" = "usage" ]; then
-  echo "error: unknown command 'usage'" >&2
+  it.each(["error: unknown command 'usage'", 'Error: unexpected argument "usage".'])(
+    "falls back to -p /usage --output-format json on older agy (%s)",
+    async (errorLine) => {
+      const { log } = shim(`if [ "$1" = "usage" ]; then
+  cat >&2 <<'EOF'
+${errorLine}
+EOF
   exit 2
 fi
 echo '${usage}'`);
-    const result = await fetchRows(provider);
-    expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([
-      "-p",
-      "/usage",
-      "--output-format",
-      "json",
-    ]);
-    expect(result.rows).toHaveLength(4);
-  });
+      const result = await fetchRows(provider);
+      expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([
+        "-p",
+        "/usage",
+        "--output-format",
+        "json",
+      ]);
+      expect(result.rows).toHaveLength(4);
+    },
+  );
 
   it("reports login_expired fast when signed out without running the legacy command", async () => {
     const { log } = shim(`echo "Please sign in to view account usage (private-user)" >&2
