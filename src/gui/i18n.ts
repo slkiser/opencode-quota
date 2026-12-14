@@ -121,6 +121,12 @@ export const en = {
   "toast.resetTitle": "Quota available",
 
   "settings.title": "Quota",
+  "settings.search": "Search settings… (/)",
+  "settings.search.clear": "Clear search",
+  "settings.search.one": "1 match",
+  "settings.search.other": "{{count}} matches",
+  "settings.search.none": "No matching settings",
+  "settings.search.empty": "Try a different name, option or settings key.",
   "settings.loading": "Asking the server for the settings…",
   "settings.unavailable": "OpenCode Quota's server plugin is not loaded on this server.",
   "settings.error": "Could not load the settings: {{message}}",

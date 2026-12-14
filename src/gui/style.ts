@@ -269,6 +269,12 @@ export const STYLE = `
   .oq-shead-actions { display: grid; grid-template-columns: auto auto; justify-content: start; }
   .oq-shead-actions > span { grid-column: 1 / -1; }
 }
+.oq-ssearch { display: flex; gap: 12px; align-items: center; position: relative; }
+.oq-ssearch .oq-input { min-width: 0; flex: 1; padding-right: 32px; }
+.oq-ssearch .oq-input::-webkit-search-cancel-button { display: none; }
+.oq-ssearch button { margin-left: -44px; width: 32px; height: 28px; background: none; color: inherit;
+  border: 0; font-size: 18px; cursor: pointer; }
+.oq-ssearch > span { white-space: nowrap; }
 .oq-snav { display: flex; flex-wrap: wrap; gap: 2px; margin-left: -8px; }
 .oq-sgroup-head { display: flex; flex-direction: column; gap: 4px; }
 .oq-sgroup-title { display: flex; align-items: center; gap: 8px; min-height: 24px; }

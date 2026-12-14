@@ -69,6 +69,7 @@ const TUI_MAY_REACH = [
   "rpc.js",
   "settings/display.js",
   "settings/schema.js",
+  "settings/search.js",
   "settings/shared.js",
   "tui.js",
 ];
@@ -87,6 +88,11 @@ describe("tui dist import graph", () => {
     // No reachable module may query OpenCode's credential table (only the terminal
     // command's reader does).
     expect(filesQueryingCredentials(reached)).toEqual([]);
+  });
+
+  it("keeps the shared settings matcher independent of Node and both UIs", () => {
+    const matcher = readFileSync(resolve(distDir, "settings/search.js"), "utf8");
+    expect(matcher).not.toMatch(/\b(?:import|require)\b|\bexport\b[^;]*?\bfrom\s*["']/u);
   });
 
   // Inside OpenCode, logins come only through the plugin API. The terminal command's

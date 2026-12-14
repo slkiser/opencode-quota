@@ -16,6 +16,7 @@ import {
 import type { JSX } from "@opentui/solid";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import type { QuotaSnapshot } from "../../core/types.js";
+import { searchSettings } from "../../settings/search.js";
 import { columnsOf } from "../../view/columns.js";
 import { fit } from "../../view/format.js";
 import type { Surface, WindowChoice } from "../../view/select.js";
@@ -28,6 +29,8 @@ import { type OptionLine, stepSelection, type Typed } from "./option-line.js";
 import { Rail, railRoom } from "./rail.js";
 import {
   lineKey,
+  pageSearchItems,
+  type SettingTarget,
   resetPage,
   type SettingsPage,
   SWITCH_ID,
@@ -163,6 +166,15 @@ export function lineColumns(
 /** Renderable id of a line, so the list can scroll it into view. */
 function boxId(id: string): string {
   return `quota-settings.${id}`;
+}
+
+/** A tab jump mounts a fresh scrollbox. Resolve the row after layout, once the refreshed
+ * settings have supplied the current rows. Older OpenTUI versions only have the direct call. */
+export function scrollToSetting(scroll: ScrollBoxRenderable | undefined, id: string): void {
+  if (!scroll || scroll.isDestroyed) return;
+  const reveal = () => scroll.scrollChildIntoView(boxId(id));
+  if (typeof scroll.afterLayout === "function") scroll.afterLayout(reveal);
+  else reveal();
 }
 
 /** Renderable id of a page in Layout's page list. */
@@ -322,6 +334,9 @@ export function createSettingsEditor(
   const [typing, setTyping] = createSignal<
     Omit<Typed, "placeholder"> & { id: string; value: string }
   >();
+  const [search, setSearch] = createSignal<{ query: string; cursor: number }>();
+  const [revealed, setRevealed] = createSignal<string>();
+  let searchInput: Renderable | undefined;
   const [confirming, setConfirming] = createSignal(false);
   const [sidebars, setSidebars] = createSignal(0);
   const [dragging, setDragging] = createSignal<string>();
@@ -342,8 +357,9 @@ export function createSettingsEditor(
     settingsTab: SettingsTab,
     snapshot: QuotaSnapshot | undefined,
     refocus: () => void,
+    reveal: string | true | undefined = revealed(),
   ): SettingsPage {
-    return settingsPage({ tab: settingsTab, draft: display, snapshot, host: api, refocus });
+    return settingsPage({ tab: settingsTab, draft: display, snapshot, host: api, refocus, reveal });
   }
 
   /** `run` as a click handler that skips the click OpenCode sends right after a drag. */
@@ -643,7 +659,7 @@ export function createSettingsEditor(
     // Keep the selected line in view when the list is taller than its room.
     createEffect(
       on(selected, (id) => {
-        queueMicrotask(() => props.scroll()?.scrollChildIntoView(boxId(id)));
+        queueMicrotask(() => scrollToSetting(props.scroll(), id));
       }),
     );
 
@@ -827,6 +843,158 @@ export function createSettingsEditor(
     );
   }
 
+  function stopSearch(): void {
+    setSearch(undefined);
+    searchInput = undefined;
+  }
+
+  function canSearch(current: string | undefined): boolean {
+    return (
+      (isSettingsTab(current) || current === "system") &&
+      typing() === undefined &&
+      !confirming() &&
+      !search()
+    );
+  }
+
+  /** One focused input and a scrolling list across all pages, including Plugin switches. */
+  function Search(props: {
+    snapshot: QuotaSnapshot | undefined;
+    switches: OptionLine[];
+    nowMs: number;
+    refocus: () => void;
+    jump: (target: SettingTarget) => void;
+  }): JSX.Element {
+    let list: ScrollBoxRenderable | undefined;
+    const index = createMemo(() => {
+      const items = SETTINGS_TABS.flatMap((info) =>
+        pageSearchItems(
+          info,
+          pageOf(info.tab, props.snapshot, props.refocus, true),
+          shown(),
+          props.nowMs,
+        ),
+      );
+      for (const line of props.switches) {
+        items.push({
+          tab: "system",
+          section: "Plugin",
+          title: line.title,
+          description: line.note?.(),
+          key: line.id,
+          id: line.id,
+          value: line.value(),
+        });
+      }
+      return items;
+    });
+    const query = createMemo(() => search()?.query ?? "");
+    const hits = createMemo(() => searchSettings(index(), query()));
+    const cursor = () => Math.min(search()?.cursor ?? 0, hits().length - 1);
+    const resultId = (position: number) => `quota-search-${position}`;
+    createEffect(() => {
+      const at = cursor();
+      if (at >= 0)
+        queueMicrotask(() => {
+          if (list && !list.isDestroyed) list.scrollChildIntoView(resultId(at));
+        });
+    });
+    function move(delta: number): void {
+      const next = stepSelection(hits().length, cursor(), delta);
+      if (next !== undefined) setSearch({ query: query(), cursor: next });
+    }
+    function jump(target = hits()[cursor()]): void {
+      if (!target || !search()) return;
+      props.jump(target);
+      if (target.tab !== "system") {
+        setRevealed(target.id);
+        setSelected(target.id);
+      }
+    }
+    api.keymap.layer(() => ({
+      target: () => searchInput,
+      priority: KEY_LAYERS.typing,
+      enabled: () => search() !== undefined,
+      commands: [
+        { bind: "up", title: "Previous match", group: KEYS, run: () => move(-1) },
+        { bind: "down", title: "Next match", group: KEYS, run: () => move(1) },
+        { bind: "return", title: "Go to setting", group: KEYS, run: () => jump() },
+        {
+          bind: "escape",
+          title: "Close search",
+          group: KEYS,
+          run: () => {
+            stopSearch();
+            props.refocus();
+          },
+        },
+      ],
+    }));
+    const { text, background } = theme();
+    return (
+      <box flexDirection="column" flexGrow={1} flexBasis={0} minHeight={0} marginTop={1}>
+        <box
+          flexDirection="row"
+          flexShrink={0}
+          paddingLeft={1}
+          gap={1}
+          backgroundColor={background.raised.high}
+        >
+          <Cell fg={text.action.primary.selected} bold>
+            /
+          </Cell>
+          <input
+            ref={(element: Renderable) => {
+              searchInput = element;
+            }}
+            flexGrow={1}
+            focused
+            value={query()}
+            placeholder="Search settings…"
+            onInput={(value: string) => setSearch({ query: value, cursor: 0 })}
+            onSubmit={() => jump()}
+          />
+          <Cell fg={text.muted}>
+            {hits().length ? `${cursor() + 1}/${hits().length} ` : "No matches "}
+          </Cell>
+        </box>
+        <scrollbox
+          ref={(element: ScrollBoxRenderable) => {
+            list = element;
+          }}
+          flexGrow={1}
+          flexBasis={0}
+          minHeight={0}
+          marginTop={1}
+        >
+          <For each={hits()}>
+            {(hit: SettingTarget, at: () => number) => {
+              const active = () => cursor() === at();
+              const secondary = () => (active() ? text.action.primary.focused : text.muted);
+              return (
+                <box
+                  id={resultId(at())}
+                  flexDirection="row"
+                  flexShrink={0}
+                  backgroundColor={active() ? background.action.primary.focused : TRANSPARENT}
+                  onMouseUp={() => jump(hit)}
+                >
+                  <Cell
+                    fg={active() ? secondary() : text.action.primary.selected}
+                  >{` ${fit("[" + hit.section + "]", 15)} `}</Cell>
+                  <Cell fg={active() ? secondary() : text.base} bold={active()}>
+                    {hit.title}
+                  </Cell>
+                  <Cell fg={secondary()} shrink>{`  ${hit.value || hit.key}`}</Cell>
+                </box>
+              );
+            }}
+          </For>
+        </scrollbox>
+      </box>
+    );
+  }
+
   /**
    * The bottom bar of a Settings tab: Close, or Save and Discard, or the "Keep your changes?"
    * question, which also shows on the other tabs when closing asks it.
@@ -933,6 +1101,14 @@ export function createSettingsEditor(
     },
     sidebarOnScreen: (): boolean => sidebars() > 0,
     tabOpen: (surface: Surface): boolean => tab() === surface,
+    Search,
+    canSearch,
+    searching: () => search() !== undefined,
+    startSearch(current: string | undefined): void | false {
+      if (!canSearch(current)) return false;
+      setSearch({ query: "", cursor: 0 });
+    },
+    stopSearch,
     /** A line takes typing, so the window's own keys rest. */
     typing: () => typing() !== undefined,
     /** A Plugin switch's saved value (`system.exportFile`); undefined until the server answers. */
@@ -948,6 +1124,8 @@ export function createSettingsEditor(
      * change stops typing, so the window gets its keys back.
      */
     setTab(next: string | undefined): void {
+      stopSearch();
+      setRevealed(undefined);
       setTyping(undefined);
       typingInput = undefined;
       if (next === undefined) {
@@ -969,6 +1147,7 @@ export function createSettingsEditor(
     pressed(): void {
       draggedSincePress = false;
       if (typing()) typingInput?.focus();
+      if (search()) searchInput?.focus();
     },
     click,
     /** The keyboard hint, or undefined for the window's own. */

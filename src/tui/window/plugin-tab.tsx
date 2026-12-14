@@ -143,6 +143,10 @@ export function createPluginTab(api: WindowHost, settings: SettingsEditor, copy:
       settings.loadSaved().catch(() => {});
       setSelected("copy");
     },
+    switches: () => lines().filter((line) => line.id !== "copy"),
+    selectSwitch(id: string): void {
+      setSelected(id);
+    },
     /** ↑↓: the next line; false past the first or last one, where the window scrolls. */
     select(delta: number): boolean {
       const ids = lines().map((line) => line.id);

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { QuotaSnapshot } from "../src/core/types.js";
 import type { QuotaRpcSettingsOutput } from "../src/rpc.js";
+import { searchSettings } from "../src/settings/search.js";
 import { createFileDisplay, type SettingsTab } from "../src/tui/display.js";
 import { createServerSettings, PROVIDERS_KEY } from "../src/tui/server-settings.js";
 import {
@@ -9,7 +10,12 @@ import {
   stepLine,
   stepSelection,
 } from "../src/tui/window/option-line.js";
-import { resetPage, settingsPage, SWITCH_ID } from "../src/tui/window/settings-page.js";
+import {
+  pageSearchItems,
+  resetPage,
+  settingsPage,
+  SWITCH_ID,
+} from "../src/tui/window/settings-page.js";
 import { providerSnapshot, quotaRow } from "./helpers/fake-answers.js";
 import { THEME } from "./helpers/jsx-tree.js";
 
@@ -61,6 +67,39 @@ const titles = (page: ReturnType<typeof settingsPage>) =>
   page.options.map((line) => [line.title, line.value()]);
 
 describe("a Settings page without the window", () => {
+  it("indexes custom and built-in providers, including fields under an unticked switch", async () => {
+    const { draft, server } = await pageOn("providers", {
+      ...SAVED,
+      providers: [...SAVED.providers, { id: "openai", label: "OpenAI" }],
+      values: { "providers.off": ["openai"] },
+    });
+    const page = (reveal?: string | true) =>
+      settingsPage({
+        tab: "providers",
+        draft,
+        snapshot: SNAPSHOT,
+        host: { theme: THEME } as never,
+        refocus: () => {},
+        reveal,
+      });
+    const items = pageSearchItems(
+      { tab: "providers", title: "Providers" },
+      page(true),
+      draft.shown(),
+      NOW,
+    );
+    const first = (query: string) => searchSettings(items, query)[0]?.id;
+    const codex = "providers.openai.codexCliSource";
+    expect(first("openai ccq")).toBe(codex);
+    expect(first("gateway")).toBe("custom.gw");
+    expect(first("cursor plan")).toBe("providers.cursor.plan");
+    expect(first("openai")).toBe("provider.openai");
+    expect(first("connected prices")).toBe("providers.pricing.refreshConnectedProviders");
+    expect(page().ids([])).not.toContain(codex);
+    expect(page(codex).ids([])).toContain(codex);
+    expect(server.dirty()).toBe(false);
+  });
+
   it("lists Providers: custom switches, ticks (found first) with their nested lines, then the rest", async () => {
     const { page } = await pageOn("providers");
     expect(titles(page())).toEqual([
