@@ -417,6 +417,10 @@ function Page(props: Shown) {
         return;
       const input = search();
       if (!input?.getClientRects().length) return;
+      const blockedByModal = Array.from(
+        document.querySelectorAll('[role="dialog"],[role="alertdialog"],[aria-modal="true"]'),
+      ).some((dialog) => !dialog.contains(input) && dialog.getClientRects().length > 0);
+      if (blockedByModal) return;
       event.preventDefault();
       input.focus();
     };

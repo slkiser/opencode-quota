@@ -144,6 +144,7 @@ export function createPluginTab(api: WindowHost, settings: SettingsEditor, copy:
       setSelected("copy");
     },
     switches: () => lines().filter((line) => line.id !== "copy"),
+    selected,
     selectSwitch(id: string): void {
       setSelected(id);
     },

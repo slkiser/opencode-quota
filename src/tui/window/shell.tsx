@@ -672,7 +672,12 @@ export function createQuotaWindow(
               snapshot={host.quota.snapshot(props.sessionID)}
               nowMs={nowMs()}
               switches={plugin.switches()}
-              refocus={() => windowBox?.focus()}
+              refocus={() => {
+                windowBox?.focus();
+                if (tab() === "system" && plugin.selected()) {
+                  queueMicrotask(() => scrollToSetting(scroll, plugin.selected()));
+                }
+              }}
               jump={(target) => {
                 showTab(target.tab);
                 if (target.tab === "system") {
