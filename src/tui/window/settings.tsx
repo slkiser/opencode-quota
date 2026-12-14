@@ -482,7 +482,7 @@ export function createSettingsEditor(
                 selectable={false}
                 flexShrink={1}
               >
-                The sidebar is hidden, so there is nothing to watch here.
+                Sidebar hidden.
               </text>
               <Button
                 label="Show sidebar"
@@ -1021,7 +1021,7 @@ export function createSettingsEditor(
       api.ui.toast.show({
         variant: "success",
         title: "Quota settings saved",
-        message: "Every open OpenCode window uses them now, and they stay after a restart.",
+        message: "Saved in settings.jsonc.",
         duration: 4_000,
       });
     }
@@ -1077,7 +1077,7 @@ export function createSettingsEditor(
           <Show when={settingsTab() === "toast" && shown().toast.show}>
             <Button label="Show toast" run={() => toasts.preview(props.sessionID)} />
           </Show>
-          <Cell fg={warning()}>{dirty() ? " unsaved changes" : ""}</Cell>
+          <Cell fg={warning()}>{dirty() ? " unsaved" : ""}</Cell>
         </Show>
       </Show>
     );
