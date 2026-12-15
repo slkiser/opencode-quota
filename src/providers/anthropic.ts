@@ -3,6 +3,8 @@
  * stored in OpenCode, or of the login the Claude CLI or its credentials file holds.
  */
 
+import { homedir } from "os";
+import { basename, join, resolve } from "path";
 import type { DebugDetail } from "../core/types.js";
 import {
   type AnthropicDiagnostics,
@@ -13,9 +15,11 @@ import {
   hasAnthropicCredentialsConfigured,
   queryAnthropicQuotaWithOAuth,
   readAnthropicLogins,
+  withClaudeConfigDir,
 } from "../lib/anthropic.js";
 import { sanitizeDisplayText } from "../lib/display-sanitize.js";
 import type { QuotaProvider, QuotaProviderContext } from "../lib/entries.js";
+import { readOpenCodeConfigs } from "../lib/opencode-config-files.js";
 import { isCanonicalProviderAvailable } from "../lib/provider-availability.js";
 import { resolveQuotaProviderSessionModelIdentity } from "../lib/quota-providers.js";
 import {
@@ -172,6 +176,88 @@ async function fetchFromClaudeCli(options: {
   return { attempted: false, accounts: [], debug };
 }
 
+function asObject(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/** `settings.configDir` as OpenCode accepts it: one folder or a list of them. */
+function configDirValues(settings: unknown): string[] {
+  const value = asObject(settings)?.["configDir"];
+  const list = Array.isArray(value) ? value : [value];
+  return list.filter((item): item is string => typeof item === "string" && item.trim() !== "");
+}
+
+function expandConfigDir(path: string): string {
+  const trimmed = path.trim();
+  const expanded =
+    trimmed === "~" || trimmed.startsWith("~/") || trimmed.startsWith("~\\")
+      ? join(homedir(), trimmed.slice(1))
+      : trimmed;
+  return resolve(expanded).normalize("NFC");
+}
+
+/**
+ * The Claude config folders OpenCode's Claude Agent uses for `directory`: the provider's
+ * `settings.configDir` (else Claude's default) plus every model's own `settings.configDir`.
+ * Undefined stands for Claude's default folder.
+ */
+async function claudeAgentConfigDirs(directory: string): Promise<Array<string | undefined>> {
+  let providerDirs: string[] | undefined;
+  const modelDirs: string[] = [];
+  for (const { config } of await readOpenCodeConfigs(directory)) {
+    for (const key of ["providers", "provider"]) {
+      const agent = asObject(asObject(config[key])?.["claude-agent"]);
+      if (!agent) continue;
+      const own = configDirValues(agent["settings"]);
+      // A later file's provider setting replaces an earlier one, like OpenCode's merge.
+      if (own.length > 0) providerDirs = own;
+      for (const model of Object.values(asObject(agent["models"]) ?? {})) {
+        modelDirs.push(...configDirValues(asObject(model)?.["settings"]));
+      }
+    }
+  }
+  const dirs: Array<string | undefined> = providerDirs?.map(expandConfigDir) ?? [undefined];
+  const seen = new Set(dirs.map((dir) => dir?.toLowerCase() ?? ""));
+  for (const dir of modelDirs.map(expandConfigDir)) {
+    if (seen.has(dir.toLowerCase())) continue;
+    seen.add(dir.toLowerCase());
+    dirs.push(dir);
+  }
+  return dirs;
+}
+
+/** One account per Claude Agent config folder, named after the folder when there are several. */
+async function fetchFromClaudeAgentFolders(
+  ctx: QuotaProviderContext,
+  options: { binaryPath?: string; requestTimeoutMs?: number },
+): Promise<ProviderFetchResult> {
+  let dirs: Array<string | undefined>;
+  try {
+    dirs = await claudeAgentConfigDirs(ctx.locationDirectory);
+  } catch {
+    dirs = [undefined];
+  }
+  if (dirs.length === 1) {
+    return await withClaudeConfigDir(dirs[0], () => fetchFromClaudeCli(options));
+  }
+
+  const results = await Promise.all(
+    dirs.map(async (dir) => ({
+      name: `Claude ${basename(dir ?? join(homedir(), ".claude"))}`,
+      result: await withClaudeConfigDir(dir, () => fetchFromClaudeCli(options)),
+    })),
+  );
+  return {
+    attempted: results.some(({ result }) => result.attempted),
+    accounts: results.flatMap(({ name, result }) =>
+      result.accounts.map((account) => ({ ...account, name })),
+    ),
+    debug: results.flatMap(({ result }) => result.debug ?? []),
+  };
+}
+
 /**
  * The OpenCode providers that run Claude Code, so their quota is Claude Code's login:
  * openchamber's `claude-code` and OpenCode's own Claude Agent provider, `claude-agent`.
@@ -238,7 +324,9 @@ export const anthropicProvider: QuotaProvider = {
       binaryPath: ctx.config?.anthropicBinaryPath,
       requestTimeoutMs: ctx.config?.requestTimeoutMs,
     };
-    if (await usesClaudeCodeCredentials(ctx)) return await fetchFromClaudeCli(cliOptions);
+    if (await usesClaudeCodeCredentials(ctx)) {
+      return await fetchFromClaudeAgentFolders(ctx, cliOptions);
+    }
     const logins = await readAnthropicLogins();
     if (logins.length === 0) return await fetchFromClaudeCli(cliOptions);
 

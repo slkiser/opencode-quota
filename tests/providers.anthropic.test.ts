@@ -91,6 +91,76 @@ function errorDebug(fetched: { debug: Array<{ key: string; value: string }> }): 
   return fetched.debug.filter((item) => item.key === "error").map((item) => item.value);
 }
 
+/** A fake `claude` whose 5h use is 10% for the default folder and 70% under CLAUDE_CONFIG_DIR. */
+function fakeClaudePerFolder(): { path: string; runs: () => string[] } {
+  const log = join(world.configDir, "claude-folder-runs.log");
+  const quota = (used: number) =>
+    JSON.stringify({
+      authenticated: true,
+      quota: {
+        five_hour: { used_percentage: used, resets_at: FIVE_HOUR_RESET },
+        seven_day: { used_percentage: used, resets_at: WEEKLY_RESET },
+      },
+    });
+  world.writeConfigFile(
+    "claude-folders",
+    [
+      "#!/bin/sh",
+      `echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> '${log}'`,
+      'if [ "$1" = "--version" ]; then echo "2.1.0 (Claude Code)"; exit 0; fi',
+      `if [ -n "$CLAUDE_CONFIG_DIR" ]; then echo '${quota(70)}'; else echo '${quota(10)}'; fi`,
+      "",
+    ].join("\n"),
+  );
+  const path = join(world.configDir, "claude-folders");
+  chmodSync(path, 0o755);
+  return {
+    path,
+    runs: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []),
+  };
+}
+
+describe("anthropic provider with Claude Agent config folders", () => {
+  it.runIf(POSIX)("checks each model's configDir as its own Claude account", async () => {
+    const second = join(world.root, "claude-second");
+    world.writeConfigFile(
+      "opencode.jsonc",
+      JSON.stringify({
+        providers: {
+          "claude-agent": {
+            models: { "sonnet-2": { modelID: "sonnet", settings: { configDir: second } } },
+          },
+        },
+      }),
+    );
+    const claude = fakeClaudePerFolder();
+
+    const fetched = await fetchRows(anthropicProvider, {
+      anthropicBinaryPath: claude.path,
+      currentProviderID: "claude-agent",
+    });
+
+    const fiveHour = fetched.rows.filter((row) => row.id === "anthropic.five_hour");
+    expect(fiveHour.map((row) => row.percentRemaining).sort()).toEqual([30, 90]);
+    expect(new Set(fiveHour.map((row) => row.account)).size).toBe(2);
+    expect(claude.runs().some((run) => run.startsWith(`${second} auth status`))).toBe(true);
+    expect(claude.runs().some((run) => run.startsWith("default auth status"))).toBe(true);
+  });
+
+  it.runIf(POSIX)("keeps one unnamed account when no configDir is set", async () => {
+    world.writeConfigFile("opencode.jsonc", JSON.stringify({ providers: { "claude-agent": {} } }));
+    const claude = fakeClaudePerFolder();
+
+    const fetched = await fetchRows(anthropicProvider, {
+      anthropicBinaryPath: claude.path,
+      currentProviderID: "claude-agent",
+    });
+
+    expect(fetched.rows.filter((row) => row.id === "anthropic.five_hour")).toHaveLength(1);
+    expect(claude.runs().every((run) => run.startsWith("default "))).toBe(true);
+  });
+});
+
 describe("anthropic provider", () => {
   it("asks each OpenCode login once and never starts the Claude CLI", async () => {
     world.storeLogins([claudeLogin("work")]);

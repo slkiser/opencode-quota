@@ -8,6 +8,7 @@
  * own OAuth credentials (macOS Keychain first, then the local credentials file).
  */
 
+import { AsyncLocalStorage } from "async_hooks";
 import { execFile } from "child_process";
 import { createHash } from "crypto";
 import { existsSync } from "fs";
@@ -516,6 +517,10 @@ async function runCommand(
         encoding: "utf8",
         timeout: CLAUDE_COMMAND_TIMEOUT_MS,
         maxBuffer: 1024 * 1024,
+        // A scoped Claude Agent configDir reaches the Claude CLI the way OpenCode passes it.
+        ...(scopedClaudeConfigDir() !== undefined
+          ? { env: { ...process.env, CLAUDE_CONFIG_DIR: scopedClaudeConfigDir() } }
+          : {}),
         // Without a console of its own (`opencode serve --service`), Windows shows one per child.
         windowsHide: true,
         ...(options.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
@@ -558,9 +563,31 @@ async function readClaudeCredentialsFromMacOSKeychain(): Promise<ClaudeCredentia
   });
 }
 
+/**
+ * The Claude config folder of one Claude Agent account (`settings.configDir`) while its quota is
+ * checked. It wins over CLAUDE_CONFIG_DIR, like OpenCode's per-model setting does.
+ */
+const claudeConfigDirScope = new AsyncLocalStorage<string>();
+
+function scopedClaudeConfigDir(): string | undefined {
+  return claudeConfigDirScope.getStore();
+}
+
+/** Runs `read` with Claude's config folder set to `configDir`; undefined keeps the default. */
+export function withClaudeConfigDir<T>(
+  configDir: string | undefined,
+  read: () => Promise<T>,
+): Promise<T> {
+  return configDir === undefined ? read() : claudeConfigDirScope.run(configDir, read);
+}
+
 /** Claude Code preserves an explicitly empty config directory and normalizes Unicode only. */
 function claudeConfigDir(): string {
-  return (process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude")).normalize("NFC");
+  return (
+    scopedClaudeConfigDir() ??
+    process.env.CLAUDE_CONFIG_DIR ??
+    join(homedir(), ".claude")
+  ).normalize("NFC");
 }
 
 function claudeCredentialsPath(): string {
@@ -574,7 +601,11 @@ function claudeKeychainCredentialsService(): string {
   if (secureStorageConfigDir === "") {
     return CLAUDE_CODE_CREDENTIALS_SERVICE;
   }
-  if (secureStorageConfigDir === undefined && !process.env.CLAUDE_CONFIG_DIR) {
+  if (
+    secureStorageConfigDir === undefined &&
+    !process.env.CLAUDE_CONFIG_DIR &&
+    scopedClaudeConfigDir() === undefined
+  ) {
     return CLAUDE_CODE_CREDENTIALS_SERVICE;
   }
 
