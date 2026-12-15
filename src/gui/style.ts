@@ -258,23 +258,24 @@ export const STYLE = `
 .oq-settings [data-action] { scroll-margin-top: calc(var(--oq-head-h, 0px) + 24px); }
 .oq-settings .oq-bad { color: var(--oq-low); }
 .oq-settings .oq-mono, .oq-settings .oq-key, .oq-settings .oq-status { font-family: var(--font-family-mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
-.oq-settings .settings-tab-header--stacked { container-type: inline-size; gap: 8px; }
-.oq-settings .settings-tab-header-row { flex-wrap: nowrap; align-items: center; }
+.oq-settings .settings-tab-header.settings-tab-header--stacked { container-type: inline-size; gap: 8px; }
+.oq-settings .settings-tab-header--stacked > .settings-tab-header-row { flex-wrap: nowrap; align-items: center; }
 .oq-settings .settings-tab-title { flex: none; }
 .oq-shead-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: nowrap; gap: 8px; min-width: 0; }
 .oq-shead-actions > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 18px; min-height: 18px; }
 .oq-shead-actions > button { flex: none; }
 @container (max-width: 460px) {
-  .oq-settings .settings-tab-header-row { flex-direction: column; align-items: stretch; gap: 4px; }
+  .oq-settings .settings-tab-header--stacked > .settings-tab-header-row { flex-direction: column; align-items: stretch; gap: 4px; }
   .oq-shead-actions { display: grid; grid-template-columns: auto auto; justify-content: start; }
   .oq-shead-actions > span { grid-column: 1 / -1; }
 }
-.oq-ssearch { display: flex; gap: 12px; align-items: center; position: relative; }
+.oq-ssearch { display: flex; gap: 0; align-items: center; position: relative; }
 .oq-ssearch .oq-input { min-width: 0; flex: 1; padding-right: 32px; }
 .oq-ssearch .oq-input::-webkit-search-cancel-button { display: none; }
-.oq-ssearch button { margin-left: -44px; width: 32px; height: 28px; background: none; color: inherit;
+.oq-ssearch button { margin-left: -32px; width: 32px; height: 28px; background: none; color: inherit;
   border: 0; font-size: 18px; cursor: pointer; }
 .oq-ssearch > span { white-space: nowrap; }
+.oq-ssearch > span.oq-ssearch-active { margin-left: 12px; }
 .oq-snav { display: flex; flex-wrap: wrap; gap: 2px; margin-left: -8px; }
 .oq-sgroup-head { display: flex; flex-direction: column; gap: 4px; }
 .oq-sgroup-title { display: flex; align-items: center; gap: 8px; min-height: 24px; }

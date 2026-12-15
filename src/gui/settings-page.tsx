@@ -278,6 +278,118 @@ export function SettingsPageView(props: PageProps) {
   );
 }
 
+const NON_TEXT_INPUT_TYPES = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+]);
+
+const MODAL_SELECTOR = 'dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]';
+
+export function isTextEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target instanceof HTMLElement && target.isContentEditable) return true;
+  if (target.closest("textarea,select")) return true;
+  const input = target.closest("input");
+  if (!input) return false;
+  return !NON_TEXT_INPUT_TYPES.has((input.getAttribute("type") ?? "text").toLowerCase());
+}
+
+export function scrollParentOf(element: Element | null): HTMLElement | null {
+  for (let current = element?.parentElement ?? null; current; current = current.parentElement) {
+    const overflowY = getComputedStyle(current).overflowY;
+    if (
+      (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") &&
+      (current.scrollTop > 0 || current.scrollHeight > current.clientHeight)
+    ) {
+      return current;
+    }
+  }
+  return document.scrollingElement instanceof HTMLElement ? document.scrollingElement : null;
+}
+
+export function isBlockedByModal(input: HTMLElement): boolean {
+  return Array.from(document.querySelectorAll(MODAL_SELECTOR)).some(
+    (dialog) => !dialog.contains(input) && dialog.getClientRects().length > 0,
+  );
+}
+
+export function createSearchScrollState() {
+  let saved: { element: HTMLElement; top: number } | undefined;
+  let seq = 0;
+  return {
+    beforeChange(wasFiltered: boolean, willFilter: boolean, container: Element | null) {
+      if (!wasFiltered && willFilter) {
+        const scroller = scrollParentOf(container);
+        saved = scroller ? { element: scroller, top: scroller.scrollTop } : undefined;
+      }
+    },
+    afterChange(wasFiltered: boolean, willFilter: boolean, container: () => Element | null) {
+      const token = ++seq;
+      if (willFilter) {
+        // Filtering from far down the page should show the first hit under the sticky header.
+        queueMicrotask(() => {
+          if (token === seq) container()?.scrollIntoView({ block: "start" });
+        });
+        return;
+      }
+      if (!wasFiltered) return;
+      const restore = saved;
+      saved = undefined;
+      if (!restore) return;
+      queueMicrotask(() => {
+        if (token !== seq) return;
+        const scroller = restore.element.isConnected
+          ? restore.element
+          : scrollParentOf(container());
+        if (scroller) scroller.scrollTop = restore.top;
+      });
+    },
+  };
+}
+
+export function handleSearchShortcut(
+  event: KeyboardEvent,
+  options: {
+    input: HTMLInputElement | undefined;
+    query: string;
+    clear(): void;
+  },
+): boolean {
+  if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey)
+    return false;
+  const { input } = options;
+  if (!input?.getClientRects().length || isBlockedByModal(input)) return false;
+  if (event.key === "Escape") {
+    if (!options.query) return false;
+    const target = event.target;
+    if (target instanceof Element && target.closest("select")) return false;
+    const container = input.closest(".oq-settings");
+    if (
+      container &&
+      target instanceof Node &&
+      !container.contains(target) &&
+      !target.contains(container)
+    )
+      return false;
+    event.preventDefault();
+    event.stopPropagation();
+    options.clear();
+    if (document.activeElement === input) input.blur();
+    return true;
+  }
+  if (event.key !== "/") return false;
+  if (isTextEditableTarget(event.target)) return false;
+  event.preventDefault();
+  input.focus({ preventScroll: true });
+  return true;
+}
+
 /**
  * The page's title block, made as OpenCode's own Settings pages make theirs, so the app's styles
  * give it their look (with `style.ts`'s fallback); `actions` sit at its right, `children` under it.
@@ -392,40 +504,32 @@ function Page(props: Shown) {
   const results = createMemo(() => (query().trim() ? desktopMatches(index(), query()) : undefined));
   const matches = (id: string) => results()?.ids.has(id) ?? true;
   const [search, setSearch] = createSignal<HTMLInputElement>();
+  const searchScroll = createSearchScrollState();
   function filter(text: string) {
+    const wasFiltered = query().trim().length > 0;
+    const willFilter = text.trim().length > 0;
+    const container = () => search()?.closest(".oq-settings") ?? null;
+    searchScroll.beforeChange(wasFiltered, willFilter, container());
     setQuery(text);
-    // Filtering from far down the page should show the first hit under the sticky header.
-    queueMicrotask(() => search()?.closest(".oq-settings")?.scrollIntoView({ block: "start" }));
+    searchScroll.afterChange(wasFiltered, willFilter, container);
   }
+  createEffect(() => {
+    const container = search()?.closest(".oq-settings");
+    if (!container) return;
+    if (query()) container.setAttribute("data-owns-escape", "");
+    else container.removeAttribute("data-owns-escape");
+  });
+  onCleanup(() => search()?.closest(".oq-settings")?.removeAttribute("data-owns-escape"));
   onMount(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (
-        event.key !== "/" ||
-        event.defaultPrevented ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.metaKey ||
-        event.isComposing
-      )
-        return;
-      const target = event.target;
-      if (
-        target instanceof Element &&
-        (target.closest("input,textarea,select") ||
-          (target instanceof HTMLElement && target.isContentEditable))
-      )
-        return;
-      const input = search();
-      if (!input?.getClientRects().length) return;
-      const blockedByModal = Array.from(
-        document.querySelectorAll('[role="dialog"],[role="alertdialog"],[aria-modal="true"]'),
-      ).some((dialog) => !dialog.contains(input) && dialog.getClientRects().length > 0);
-      if (blockedByModal) return;
-      event.preventDefault();
-      input.focus();
+      handleSearchShortcut(event, {
+        input: search(),
+        query: query(),
+        clear: () => filter(""),
+      });
     };
-    document.addEventListener("keydown", shortcut);
-    onCleanup(() => document.removeEventListener("keydown", shortcut));
+    document.addEventListener("keydown", shortcut, { capture: true });
+    onCleanup(() => document.removeEventListener("keydown", shortcut, { capture: true }));
   });
 
   const jump = (id: string) =>
@@ -464,12 +568,20 @@ function Page(props: Shown) {
             class="oq-input"
             ref={setSearch}
             type="search"
+            data-owns-escape=""
             aria-label={ctx.t("settings.search")}
             placeholder={ctx.t("settings.search")}
             value={query()}
             onInput={(event) => filter(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (event.key !== "Escape" || event.isComposing) return;
+              if (
+                event.key !== "Escape" ||
+                event.isComposing ||
+                event.ctrlKey ||
+                event.altKey ||
+                event.metaKey
+              )
+                return;
               event.preventDefault();
               event.stopPropagation();
               if (query()) filter("");
@@ -482,13 +594,17 @@ function Page(props: Shown) {
               aria-label={ctx.t("settings.search.clear")}
               onClick={() => {
                 filter("");
-                search()?.focus();
+                search()?.focus({ preventScroll: true });
               }}
             >
               ×
             </button>
           </Show>
-          <span class="oq-small oq-muted" aria-live="polite">
+          <span
+            class="oq-small oq-muted"
+            classList={{ "oq-ssearch-active": results() !== undefined }}
+            aria-live="polite"
+          >
             <Show when={results()}>
               {(found) => {
                 const count = () => found().count;
