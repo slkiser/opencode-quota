@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { describeError } from "../src/core/errors.js";
+import { paceOf } from "../src/core/pace.js";
 import type { Amount, QuotaRow } from "../src/core/types.js";
 import {
   bindCredentialSource,
@@ -460,6 +461,55 @@ describe("copilot provider", () => {
       ]),
     );
   });
+
+  it.each([
+    {
+      reset: "2027-01-01T00:00:00.000Z",
+      start: "2026-12-01T00:00:00.000Z",
+      now: "2026-12-15T00:00:00.000Z",
+      evenLeft: (17 / 31) * 100,
+    },
+    {
+      reset: "2026-03-01T00:00:00.000Z",
+      start: "2026-02-01T00:00:00.000Z",
+      now: "2026-02-15T00:00:00.000Z",
+      evenLeft: (14 / 28) * 100,
+    },
+    {
+      reset: "2028-03-01T00:00:00.000Z",
+      start: "2028-02-01T00:00:00.000Z",
+      now: "2028-02-15T00:00:00.000Z",
+      evenLeft: (15 / 29) * 100,
+    },
+  ])(
+    "uses the calendar month for the even-use marker through $reset",
+    async ({ reset, start, now, evenLeft }) => {
+      world.storeLogins([oauthLogin()]);
+      fakeHttp(() => copilotUser({ quota_reset_date_utc: reset }));
+
+      const fetched = await fetchRows(copilotProvider);
+      const row = fetched.rows[0];
+      if (!row) throw new Error("expected a Copilot allowance row");
+
+      expect(row.windowStartedAt).toBe(start);
+      expect(paceOf(row, Date.parse(now))?.evenLeft).toBeCloseTo(evenLeft);
+    },
+  );
+
+  it.each([undefined, "not-a-date", "2026-02-02T00:00:00.000Z", "2026-02-29T00:00:00.000Z"])(
+    "does not infer a month start from reset %s",
+    async (reset) => {
+      world.storeLogins([oauthLogin()]);
+      fakeHttp(() => copilotUser({ quota_reset_date_utc: reset }));
+
+      const fetched = await fetchRows(copilotProvider);
+      const row = fetched.rows[0];
+      if (!row) throw new Error("expected a Copilot allowance row");
+
+      expect(row.windowStartedAt).toBeUndefined();
+      expect(paceOf(row, Date.parse("2026-01-15T00:00:00.000Z"))).toBeUndefined();
+    },
+  );
 
   it("uses runtime provider ids or trusted local billing auth for availability", async () => {
     await expect(
