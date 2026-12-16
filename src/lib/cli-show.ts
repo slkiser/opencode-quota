@@ -8,6 +8,7 @@ import { loadSettings } from "../settings/index.js";
 import { offProviderId, PROVIDER_IDS } from "../settings/schema.js";
 import { hasAnthropicCredentialsConfigured } from "./anthropic.js";
 import { API_KEY_VENDORS, resolveApiKeyLogin } from "./api-key-resolver.js";
+import { claudeAgentConfigDirs } from "./claude-agent-config.js";
 import {
   buildCliShowJson,
   buildCliShowText,
@@ -147,9 +148,20 @@ function parseArgs(command: CliCommand, argv: string[]): ParsedArgs {
 async function loadCliAuthenticatedProviderIds(
   anthropicBinaryPath: string,
   directory: string,
+  options: { skipAnthropicProbe?: boolean } = {},
 ): Promise<string[]> {
+  let configDirs: Array<string | undefined> | undefined;
+  if (!options.skipAnthropicProbe) {
+    try {
+      configDirs = await claudeAgentConfigDirs(directory);
+    } catch {
+      configDirs = undefined;
+    }
+  }
   const [anthropicConfigured, kimiGlobalAuth, kimiCnAuth, consoleAuth] = await Promise.all([
-    hasAnthropicCredentialsConfigured({ binaryPath: anthropicBinaryPath }),
+    options.skipAnthropicProbe
+      ? Promise.resolve(false)
+      : hasAnthropicCredentialsConfigured({ binaryPath: anthropicBinaryPath, configDirs }),
     resolveApiKeyLogin(API_KEY_VENDORS["kimi-code-plan-global"], directory),
     resolveApiKeyLogin(API_KEY_VENDORS["kimi-code-plan-cn"], directory),
     resolveOpenCodeConsoleAuth(),
@@ -177,10 +189,17 @@ export function createCliQuotaClient(params: {
     config: {
       providers: async () => {
         providerIdsPromise ??= (async () => {
-          const [configuredIds, authenticatedIds] = await Promise.all([
-            loadConfiguredProviderIds(params.directory),
-            loadCliAuthenticatedProviderIds(params.anthropicBinaryPath, params.directory),
-          ]);
+          const configuredIds = await loadConfiguredProviderIds(params.directory);
+          // When OpenCode config already selects `claude-agent` or `claude-code` without
+          // `anthropic`, keep that runtime unshadowed so Claude Agent configDir folders apply.
+          const skipAnthropicProbe =
+            configuredIds.some((id) => id === "claude-agent" || id === "claude-code") &&
+            !configuredIds.includes("anthropic");
+          const authenticatedIds = await loadCliAuthenticatedProviderIds(
+            params.anthropicBinaryPath,
+            params.directory,
+            { skipAnthropicProbe },
+          );
           return [...new Set([...configuredIds, ...authenticatedIds])];
         })();
         const ids = await providerIdsPromise;

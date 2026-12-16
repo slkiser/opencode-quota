@@ -14,14 +14,16 @@ import { createHash } from "crypto";
 import { existsSync } from "fs";
 import { readFile } from "fs/promises";
 import { homedir } from "os";
-import { join } from "path";
+import { join, resolve } from "path";
 
 import type { ErrorFacts } from "../core/errors.js";
+import { isDefaultClaudeConfigDir, readEnvClaudeConfigDir } from "./claude-agent-config.js";
 import { sanitizeDisplaySnippet, sanitizeDisplayText } from "./display-sanitize.js";
 import { failureFacts, requestJson } from "./http.js";
 import { asRecord, finiteNumber, nonEmptyString } from "./json-guards.js";
 import { type CredentialRow, readCredentialRows, readOAuthLogin } from "./opencode-auth.js";
 import {
+  composeResolvedAuthIdentities,
   deriveResolvedAuthIdentity,
   loginListIdentity,
   type ResolvedAuthIdentity,
@@ -504,12 +506,46 @@ function parseClaudeCredentials(
   }
 }
 
+/**
+ * Builds the child-process environment for a scoped Claude config folder:
+ * - `string`: deletes any `CLAUDE_CONFIG_DIR` (case-insensitively on Windows) and sets `CLAUDE_CONFIG_DIR`.
+ * - `null`: deletes any `CLAUDE_CONFIG_DIR` (case-insensitively on Windows) when scoping to the default folder.
+ * - `undefined`: inherits `baseEnv` unchanged (returns `undefined`).
+ */
+export function buildClaudeSubprocessEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  scopedConfigDir: string | null | undefined,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv | undefined {
+  if (scopedConfigDir === undefined) return undefined;
+  const next: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (
+      platform === "win32" ? key.toLowerCase() === "claude_config_dir" : key === "CLAUDE_CONFIG_DIR"
+    ) {
+      continue;
+    }
+    next[key] = value;
+  }
+  if (scopedConfigDir !== null) {
+    next["CLAUDE_CONFIG_DIR"] = scopedConfigDir;
+  }
+  return next;
+}
+
 async function runCommand(
   file: string,
   args: string[],
   options: { windowsVerbatimArguments?: boolean } = {},
 ): Promise<CommandResult> {
-  return await new Promise<CommandResult>((resolve) => {
+  const scope = claudeConfigDirScope.getStore();
+  // A scoped Claude Agent configDir reaches the Claude CLI the way OpenCode passes it,
+  // deduplicating case-variant CLAUDE_CONFIG_DIR keys on Windows.
+  const env =
+    scope === undefined
+      ? undefined
+      : buildClaudeSubprocessEnv(process.env, scope.kind === "custom" ? scope.dir : null);
+  return await new Promise<CommandResult>((resolvePromise) => {
     execFile(
       file,
       args,
@@ -517,22 +553,19 @@ async function runCommand(
         encoding: "utf8",
         timeout: CLAUDE_COMMAND_TIMEOUT_MS,
         maxBuffer: 1024 * 1024,
-        // A scoped Claude Agent configDir reaches the Claude CLI the way OpenCode passes it.
-        ...(scopedClaudeConfigDir() !== undefined
-          ? { env: { ...process.env, CLAUDE_CONFIG_DIR: scopedClaudeConfigDir() } }
-          : {}),
+        ...(env ? { env } : {}),
         // Without a console of its own (`opencode serve --service`), Windows shows one per child.
         windowsHide: true,
         ...(options.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
       },
       (error, stdout, stderr) => {
         if (!error) {
-          resolve({ code: 0, stdout, stderr, timedOut: false });
+          resolvePromise({ code: 0, stdout, stderr, timedOut: false });
           return;
         }
 
         const execError = error as Error & { code?: number | string; killed?: boolean };
-        resolve({
+        resolvePromise({
           code: typeof execError.code === "number" ? execError.code : null,
           stdout,
           stderr,
@@ -563,14 +596,33 @@ async function readClaudeCredentialsFromMacOSKeychain(): Promise<ClaudeCredentia
   });
 }
 
+type ClaudeConfigDirScope = { kind: "default" } | { kind: "custom"; dir: string };
+
 /**
  * The Claude config folder of one Claude Agent account (`settings.configDir`) while its quota is
  * checked. It wins over CLAUDE_CONFIG_DIR, like OpenCode's per-model setting does.
  */
-const claudeConfigDirScope = new AsyncLocalStorage<string>();
+const claudeConfigDirScope = new AsyncLocalStorage<ClaudeConfigDirScope | undefined>();
 
 function scopedClaudeConfigDir(): string | undefined {
-  return claudeConfigDirScope.getStore();
+  const scope = claudeConfigDirScope.getStore();
+  return scope?.kind === "custom" ? scope.dir : undefined;
+}
+
+function normalizeClaudeConfigDirScope(
+  configDir: string | undefined,
+): ClaudeConfigDirScope | undefined {
+  const envDir = readEnvClaudeConfigDir();
+  if (configDir === undefined) {
+    return envDir === undefined ? { kind: "default" } : undefined;
+  }
+  const normalized = resolve(configDir).normalize("NFC");
+  // Match OpenCode's withoutDefaultFolder(): when CLAUDE_CONFIG_DIR is unset, the default
+  // ~/.claude folder is used without setting CLAUDE_CONFIG_DIR so Keychain and CLI stay default.
+  if (envDir === undefined && isDefaultClaudeConfigDir(normalized)) {
+    return { kind: "default" };
+  }
+  return { kind: "custom", dir: configDir };
 }
 
 /** Runs `read` with Claude's config folder set to `configDir`; undefined keeps the default. */
@@ -578,14 +630,14 @@ export function withClaudeConfigDir<T>(
   configDir: string | undefined,
   read: () => Promise<T>,
 ): Promise<T> {
-  return configDir === undefined ? read() : claudeConfigDirScope.run(configDir, read);
+  return claudeConfigDirScope.run(normalizeClaudeConfigDirScope(configDir), read);
 }
 
 /** Claude Code preserves an explicitly empty config directory and normalizes Unicode only. */
 function claudeConfigDir(): string {
   return (
     scopedClaudeConfigDir() ??
-    process.env.CLAUDE_CONFIG_DIR ??
+    readEnvClaudeConfigDir() ??
     join(homedir(), ".claude")
   ).normalize("NFC");
 }
@@ -603,7 +655,7 @@ function claudeKeychainCredentialsService(): string {
   }
   if (
     secureStorageConfigDir === undefined &&
-    !process.env.CLAUDE_CONFIG_DIR &&
+    !readEnvClaudeConfigDir() &&
     scopedClaudeConfigDir() === undefined
   ) {
     return CLAUDE_CODE_CREDENTIALS_SERVICE;
@@ -1130,7 +1182,10 @@ export async function getAnthropicDiagnostics(
 }
 
 export async function hasAnthropicCredentialsConfigured(
-  options: AnthropicProbeOptions & { useClaudeCodeCredentials?: boolean } = {},
+  options: AnthropicProbeOptions & {
+    useClaudeCodeCredentials?: boolean;
+    configDirs?: ReadonlyArray<string | undefined>;
+  } = {},
 ): Promise<boolean> {
   try {
     // A login OpenCode could not return still counts, so it shows as an error.
@@ -1139,21 +1194,73 @@ export async function hasAnthropicCredentialsConfigured(
     // Fall back to the existing local Claude CLI probe.
   }
 
-  try {
-    const diagnostics = await getCachedAnthropicLocalDiagnostics(options.binaryPath);
-    return diagnostics.installed && diagnostics.authStatus === "authenticated";
-  } catch {
-    return false;
-  }
+  const dirs =
+    options.configDirs && options.configDirs.length > 0 ? options.configDirs : [undefined];
+  const configured = await Promise.all(
+    dirs.map(async (dir) => {
+      try {
+        const diagnostics = await (dir === undefined && options.configDirs === undefined
+          ? getCachedAnthropicLocalDiagnostics(options.binaryPath)
+          : withClaudeConfigDir(dir, () => getCachedAnthropicLocalDiagnostics(options.binaryPath)));
+        return diagnostics.installed && diagnostics.authStatus === "authenticated";
+      } catch {
+        return false;
+      }
+    }),
+  );
+  return configured.some(Boolean);
+}
+
+type ClaudeFolderIdentityResult =
+  | { kind: "opaque" }
+  | { kind: "inactive"; identity: ResolvedAuthIdentity | null }
+  | { kind: "authenticated"; identity: ResolvedAuthIdentity | null };
+
+async function resolveSingleClaudeFolderIdentity(
+  dir: string | undefined,
+  options: AnthropicProbeOptions,
+): Promise<ClaudeFolderIdentityResult> {
+  return await withClaudeConfigDir(dir, async () => {
+    let localDiagnostics: AnthropicLocalDiagnostics;
+    try {
+      localDiagnostics = await getCachedAnthropicLocalDiagnostics(options.binaryPath);
+    } catch {
+      return { kind: "opaque" };
+    }
+    // Claude CLI quota does not expose an account identity. Keep that winning
+    // path process-local rather than risking reuse after a CLI account switch.
+    if (localDiagnostics.localQuota) return { kind: "opaque" };
+    const folderKey = dir ?? "(default)";
+    if (localDiagnostics.authStatus !== "authenticated") {
+      return {
+        kind: "inactive",
+        identity: await deriveResolvedAuthIdentity({
+          providerId: "anthropic:claude-folder-state",
+          principal: { kind: "stable-id", value: `${folderKey}:${localDiagnostics.authStatus}` },
+        }),
+      };
+    }
+
+    const claudeCredentials = await readClaudeOAuthAccessToken();
+    if (claudeCredentials.state !== "configured") return { kind: "opaque" };
+    return {
+      kind: "authenticated",
+      identity: await deriveResolvedAuthIdentity({
+        providerId: "anthropic:claude-credentials",
+        principal: { kind: "credential", value: claudeCredentials.accessToken },
+        qualifiers: [folderKey],
+      }),
+    };
+  });
 }
 
 /**
  * Who Claude is signed in as: every OpenCode login when there are some, since only they are
- * checked then; else the Claude CLI's credentials.
+ * checked then; else the Claude CLI's credentials (including configured Claude Agent folders).
  */
 export async function anthropicLoginsIdentity(
   logins: readonly AnthropicLogin[],
-  options: AnthropicProbeOptions = {},
+  options: AnthropicProbeOptions & { configDirs?: ReadonlyArray<string | undefined> } = {},
 ): Promise<ResolvedAuthIdentity | null> {
   if (logins.length > 0) {
     return loginListIdentity(
@@ -1173,23 +1280,43 @@ export async function anthropicLoginsIdentity(
     );
   }
 
-  let localDiagnostics: AnthropicLocalDiagnostics;
-  try {
-    localDiagnostics = await getCachedAnthropicLocalDiagnostics(options.binaryPath);
-  } catch {
-    return null;
-  }
-  // Claude CLI quota does not expose an account identity. Keep that winning
-  // path process-local rather than risking reuse after a CLI account switch.
-  if (localDiagnostics.localQuota || localDiagnostics.authStatus !== "authenticated") return null;
+  const dirs = options.configDirs;
+  if (!dirs || (dirs.length === 1 && dirs[0] === undefined)) {
+    let localDiagnostics: AnthropicLocalDiagnostics;
+    try {
+      localDiagnostics = await getCachedAnthropicLocalDiagnostics(options.binaryPath);
+    } catch {
+      return null;
+    }
+    // Claude CLI quota does not expose an account identity. Keep that winning
+    // path process-local rather than risking reuse after a CLI account switch.
+    if (localDiagnostics.localQuota || localDiagnostics.authStatus !== "authenticated") return null;
 
-  const claudeCredentials = await readClaudeOAuthAccessToken();
-  return claudeCredentials.state === "configured"
-    ? deriveResolvedAuthIdentity({
-        providerId: "anthropic:claude-credentials",
-        principal: { kind: "credential", value: claudeCredentials.accessToken },
-      })
-    : null;
+    const claudeCredentials = await readClaudeOAuthAccessToken();
+    return claudeCredentials.state === "configured"
+      ? deriveResolvedAuthIdentity({
+          providerId: "anthropic:claude-credentials",
+          principal: { kind: "credential", value: claudeCredentials.accessToken },
+        })
+      : null;
+  }
+
+  const resolved = await Promise.all(
+    dirs.map((dir) => resolveSingleClaudeFolderIdentity(dir, options)),
+  );
+  if (resolved.some((entry) => entry.kind === "opaque" || entry.identity === null)) return null;
+  if (!resolved.some((entry) => entry.kind === "authenticated")) return null;
+
+  const identities: ResolvedAuthIdentity[] = [];
+  for (const entry of resolved) {
+    if (entry.kind !== "opaque" && entry.identity !== null) {
+      identities.push(entry.identity);
+    }
+  }
+  return composeResolvedAuthIdentities({
+    providerId: "anthropic:claude-agent-folders",
+    identities,
+  });
 }
 
 export { parseOAuthUsageResponse, parseUsageResponse };

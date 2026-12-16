@@ -187,6 +187,22 @@ describe("createCliQuotaClient", () => {
       data: { providers: [{ id: "deepseek" }, { id: "openai" }, { id: "zai" }] },
     });
   });
+
+  it("keeps configured claude-agent unshadowed by synthetic anthropic in offline CLI discovery", async () => {
+    authMocks.anthropicConfigured = true;
+    writeFileSync(
+      join(workspaceDir, "opencode.jsonc"),
+      JSON.stringify({
+        providers: { "claude-agent": { settings: { configDir: join(tempDir, ".claude-work") } } },
+      }),
+    );
+
+    const client = createCliQuotaClient({ directory: workspaceDir, anthropicBinaryPath: "claude" });
+
+    await expect(client.config.providers()).resolves.toEqual({
+      data: { providers: [{ id: "claude-agent" }] },
+    });
+  });
 });
 
 describe("show and status arguments", () => {

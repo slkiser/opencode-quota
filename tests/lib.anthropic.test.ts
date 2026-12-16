@@ -15,6 +15,7 @@ import { createQuotaStore } from "../src/core/store.js";
 import {
   anthropicLoginsIdentity,
   buildClaudeCommandInvocation,
+  buildClaudeSubprocessEnv,
   clearAnthropicDiagnosticsCacheForTests,
   getAnthropicDiagnostics,
   hasAnthropicCredentialsConfigured,
@@ -23,7 +24,9 @@ import {
   queryAnthropicQuotaWithOAuth,
   readAnthropicLogins,
   resolveAnthropicOAuth,
+  withClaudeConfigDir,
 } from "../src/lib/anthropic.js";
+import { claudeAgentFolderLabels } from "../src/lib/claude-agent-config.js";
 import {
   bindCredentialSource,
   type CredentialRow,
@@ -863,6 +866,140 @@ describe("OAuth credential sources", () => {
     ]);
     expect(execFileMock).toHaveBeenCalledTimes(6);
     expect(diagnostics.message).toContain(`macOS Keychain service ${service} or`);
+  });
+
+  it("uses the default macOS Keychain service when scoped configDir is ~/.claude and env is unset", async () => {
+    setProcessPlatform("darwin");
+    delete process.env.CLAUDE_CONFIG_DIR;
+    delete process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+    mockExecSequence([CLI_VERSION, CLI_AUTHENTICATED, { code: 44 }]);
+    readFileMock.mockRejectedValue(ENOENT_ERROR);
+
+    const diagnostics = await withClaudeConfigDir(join(homedir(), ".claude"), () =>
+      getAnthropicDiagnostics(),
+    );
+
+    expect(execFileMock.mock.lastCall?.slice(0, 2)).toEqual([
+      "security",
+      ["find-generic-password", "-s", "Claude Code-credentials", "-w"],
+    ]);
+    const options = execFileMock.mock.calls[1]?.[2] as { env?: NodeJS.ProcessEnv } | undefined;
+    expect(options?.env?.CLAUDE_CONFIG_DIR).toBeUndefined();
+    expect(diagnostics.message).toContain("macOS Keychain service Claude Code-credentials or");
+  });
+
+  it("keeps explicit ~/.claude scoped when process.env.CLAUDE_CONFIG_DIR is already set", async () => {
+    setProcessPlatform("darwin");
+    vi.stubEnv("CLAUDE_CONFIG_DIR", join(homedir(), ".claude-env"));
+    delete process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
+    const defaultDir = join(homedir(), ".claude");
+    const expectedHash = createHash("sha256")
+      .update(defaultDir.normalize("NFC"))
+      .digest("hex")
+      .slice(0, 8);
+    mockExecSequence([CLI_VERSION, CLI_AUTHENTICATED, { code: 44 }]);
+    readFileMock.mockRejectedValue(ENOENT_ERROR);
+
+    await withClaudeConfigDir(defaultDir, () => getAnthropicDiagnostics());
+
+    expect(execFileMock.mock.lastCall?.slice(0, 2)).toEqual([
+      "security",
+      ["find-generic-password", "-s", `Claude Code-credentials-${expectedHash}`, "-w"],
+    ]);
+    const options = execFileMock.mock.calls[1]?.[2] as { env?: NodeJS.ProcessEnv } | undefined;
+    expect(options?.env?.CLAUDE_CONFIG_DIR).toBe(defaultDir);
+  });
+
+  it("deduplicates Windows case-variant CLAUDE_CONFIG_DIR keys and deletes them for default folder", async () => {
+    const customEnv = buildClaudeSubprocessEnv(
+      { PATH: "C:\\Windows", claude_config_dir: "C:\\old", Claude_Config_Dir: "C:\\older" },
+      "C:\\Users\\shawn\\.claude-work",
+      "win32",
+    );
+    expect(customEnv).toEqual({
+      PATH: "C:\\Windows",
+      CLAUDE_CONFIG_DIR: "C:\\Users\\shawn\\.claude-work",
+    });
+
+    const defaultEnv = buildClaudeSubprocessEnv(
+      { PATH: "C:\\Windows", claude_config_dir: "C:\\old", CLAUDE_CONFIG_DIR: "C:\\older" },
+      null,
+      "win32",
+    );
+    expect(defaultEnv).toEqual({ PATH: "C:\\Windows" });
+
+    // End-to-end through withClaudeConfigDir on win32 with a lowercase env key.
+    setProcessPlatform("win32");
+    delete process.env.CLAUDE_CONFIG_DIR;
+    vi.stubEnv("claude_config_dir", "C:\\Users\\shawn\\.claude-old");
+    mockExecSequence([CLI_VERSION, cliQuotaStatus(20, 30)]);
+
+    await withClaudeConfigDir("C:\\Users\\shawn\\.claude-work", () => getAnthropicDiagnostics());
+
+    const options = execFileMock.mock.calls[1]?.[2] as { env?: NodeJS.ProcessEnv } | undefined;
+    const matchingKeys = Object.keys(options?.env ?? {}).filter(
+      (key) => key.toLowerCase() === "claude_config_dir",
+    );
+    expect(matchingKeys).toEqual(["CLAUDE_CONFIG_DIR"]);
+    expect(options?.env?.CLAUDE_CONFIG_DIR).toBe("C:\\Users\\shawn\\.claude-work");
+  });
+
+  it("checks configured configDirs in hasAnthropicCredentialsConfigured when default is signed out", async () => {
+    const workDir = join(homedir(), ".claude-work");
+    execFileMock.mockImplementation((_file, args, options, callback) => {
+      const done =
+        typeof options === "function"
+          ? options
+          : (callback as
+              | ((error: Error | null, stdout: string, stderr: string) => void)
+              | undefined);
+      const env =
+        typeof options === "object" && options !== null
+          ? (options as { env?: NodeJS.ProcessEnv }).env
+          : undefined;
+      if (args?.[0] === "--version") {
+        done?.(null, "2.1.0 (Claude Code)\n", "");
+        return {} as never;
+      }
+      const authenticated = env?.CLAUDE_CONFIG_DIR === workDir;
+      done?.(null, JSON.stringify({ authenticated }), "");
+      return {} as never;
+    });
+
+    await expect(
+      hasAnthropicCredentialsConfigured({
+        useClaudeCodeCredentials: true,
+        configDirs: [undefined, workDir],
+      }),
+    ).resolves.toBe(true);
+    await expect(
+      hasAnthropicCredentialsConfigured({
+        useClaudeCodeCredentials: true,
+        configDirs: [undefined],
+      }),
+    ).resolves.toBe(false);
+  });
+
+  it("builds clean collision-safe labels for Claude Agent config folders", () => {
+    expect(claudeAgentFolderLabels([undefined, "/home/u/.claude-2"])).toEqual([
+      "default",
+      "claude-2",
+    ]);
+    expect(claudeAgentFolderLabels(["/home/u/work/.claude", "/home/u/personal/.claude"])).toEqual([
+      "work/claude",
+      "personal/claude",
+    ]);
+    expect(
+      claudeAgentFolderLabels(["/home/u/team-a/dev/.claude", "/home/u/team-b/dev/.claude"]),
+    ).toEqual(["team-a/dev/claude", "team-b/dev/claude"]);
+    expect(claudeAgentFolderLabels(["/home/u/work/.claude", "/home/u/work/claude"])).toEqual([
+      "work/.claude",
+      "work/claude",
+    ]);
+    expect(claudeAgentFolderLabels([undefined, "/home/u/default"])).toEqual([
+      "default",
+      "u/default",
+    ]);
   });
 
   it("falls back to Claude OAuth usage when local Claude auth omits quota windows", async () => {

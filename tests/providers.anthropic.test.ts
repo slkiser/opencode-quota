@@ -4,15 +4,20 @@
  * file are never reached: every fake CLI either reports quota or is signed out.
  */
 
-import { chmodSync, existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { rowsFromProviderResult } from "../src/core/rows.js";
 import { clearAnthropicDiagnosticsCacheForTests } from "../src/lib/anthropic.js";
+import { createCliQuotaClient } from "../src/lib/cli-show.js";
+import type { QuotaProviderContext } from "../src/lib/entries.js";
 import {
   bindCredentialSource,
   createIntegrationCredentialSource,
 } from "../src/lib/opencode-auth.js";
+import { createRuntimeProviderIdResolver } from "../src/lib/runtime-provider-ids.js";
 import { anthropicProvider } from "../src/providers/anthropic.js";
 import fableWeeklyUsage from "./fixtures/anthropic/fable-weekly.sanitized.json";
 import noFiveHourUsage from "./fixtures/anthropic/no-five-hour-limit.sanitized.json";
@@ -120,9 +125,64 @@ function fakeClaudePerFolder(): { path: string; runs: () => string[] } {
   };
 }
 
+/** Builds a properly typed QuotaProviderContext without casts. */
+function claudeContext(options: {
+  providerIds?: string[];
+  client?: QuotaProviderContext["client"];
+  locationDirectory?: string;
+  config?: Partial<QuotaProviderContext["config"]>;
+}): QuotaProviderContext {
+  const client: QuotaProviderContext["client"] = options.client ?? {
+    config: {
+      providers: async () => ({
+        data: { providers: (options.providerIds ?? ["claude-agent"]).map((id) => ({ id })) },
+      }),
+    },
+  };
+  const locationDirectory = options.locationDirectory ?? world.root;
+  return {
+    client,
+    resolveRuntimeProviderIds: createRuntimeProviderIdResolver(client),
+    workspaceRoot: locationDirectory,
+    locationDirectory,
+    config: {
+      cursorPlan: "none",
+      requestTimeoutMs: 5_000,
+      enabledProviders: ["anthropic"],
+      ...options.config,
+    },
+  };
+}
+
+/** A fake `claude` that returns per-folder JSON payloads keyed by CLAUDE_CONFIG_DIR (or "default"). */
+function fakeClaudeByFolder(responses: Readonly<Record<string, unknown>>): {
+  path: string;
+  runs: () => string[];
+} {
+  const log = join(world.configDir, "claude-by-folder-runs.log");
+  const mapPath = join(world.configDir, "claude-by-folder.json");
+  world.writeConfigFile("claude-by-folder.json", JSON.stringify(responses));
+  world.writeConfigFile(
+    "claude-by-folder",
+    [
+      "#!/bin/sh",
+      `echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> '${log}'`,
+      'if [ "$1" = "--version" ]; then echo "2.1.0 (Claude Code)"; exit 0; fi',
+      `node -e 'const m = JSON.parse(require("fs").readFileSync(${JSON.stringify(mapPath)}, "utf8")); const k = process.env.CLAUDE_CONFIG_DIR || "default"; console.log(JSON.stringify(m[k] ?? { authenticated: false }));'`,
+      "",
+    ].join("\n"),
+  );
+  const path = join(world.configDir, "claude-by-folder");
+  chmodSync(path, 0o755);
+  return {
+    path,
+    runs: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []),
+  };
+}
+
 describe("anthropic provider with Claude Agent config folders", () => {
   it.runIf(POSIX)("checks each model's configDir as its own Claude account", async () => {
-    const second = join(world.root, "claude-second");
+    const second = join(world.root, ".claude-2");
     world.writeConfigFile(
       "opencode.jsonc",
       JSON.stringify({
@@ -141,10 +201,15 @@ describe("anthropic provider with Claude Agent config folders", () => {
     });
 
     const fiveHour = fetched.rows.filter((row) => row.id === "anthropic.five_hour");
-    expect(fiveHour.map((row) => row.percentRemaining).sort()).toEqual([30, 90]);
-    expect(new Set(fiveHour.map((row) => row.account)).size).toBe(2);
+    expect(fiveHour.map((row) => [row.account, row.percentRemaining])).toEqual([
+      ["default", 90],
+      ["claude-2", 30],
+    ]);
     expect(claude.runs().some((run) => run.startsWith(`${second} auth status`))).toBe(true);
     expect(claude.runs().some((run) => run.startsWith("default auth status"))).toBe(true);
+    // Debug metadata must not repeat colliding keys across folders.
+    const debugKeys = fetched.debug.map((detail) => detail.key);
+    expect(new Set(debugKeys).size).toBe(debugKeys.length);
   });
 
   it.runIf(POSIX)("keeps one unnamed account when no configDir is set", async () => {
@@ -157,8 +222,301 @@ describe("anthropic provider with Claude Agent config folders", () => {
     });
 
     expect(fetched.rows.filter((row) => row.id === "anthropic.five_hour")).toHaveLength(1);
+    expect(fetched.rows[0]?.account).toBeUndefined();
     expect(claude.runs().every((run) => run.startsWith("default "))).toBe(true);
   });
+
+  it.runIf(POSIX)(
+    "detects availability and CLI discovery when only a configured configDir is logged in",
+    async () => {
+      const workDir = join(world.root, ".claude-work");
+      world.writeConfigFile(
+        "opencode.jsonc",
+        JSON.stringify({
+          providers: {
+            "claude-agent": {
+              settings: { configDir: workDir },
+            },
+          },
+        }),
+      );
+      const claude = fakeClaudeByFolder({
+        default: { authenticated: false },
+        [workDir]: CLI_QUOTA,
+      });
+
+      const ctx = claudeContext({
+        providerIds: ["claude-agent"],
+        config: { anthropicBinaryPath: claude.path },
+      });
+      await expect(anthropicProvider.isAvailable(ctx)).resolves.toBe(true);
+
+      const cliClient = createCliQuotaClient({
+        directory: world.root,
+        anthropicBinaryPath: claude.path,
+      });
+      const cliCtx = claudeContext({
+        client: cliClient,
+        config: { anthropicBinaryPath: claude.path },
+      });
+      await expect(anthropicProvider.isAvailable(cliCtx)).resolves.toBe(true);
+      const cliFetched = rowsFromProviderResult(
+        anthropicProvider.id,
+        await anthropicProvider.fetch(cliCtx),
+      );
+      expect(cliFetched.rows.filter((row) => row.id === "anthropic.five_hour")).toHaveLength(1);
+      expect(cliFetched.rows[0]?.percentRemaining).toBe(43);
+    },
+  );
+
+  it.runIf(POSIX)(
+    "invalidates cachePolicy.resolveIdentity when configDirs or folder credentials change",
+    async () => {
+      const dirA = join(world.root, ".claude-a");
+      const dirB = join(world.root, ".claude-b");
+      mkdirSync(dirA, { recursive: true });
+      mkdirSync(dirB, { recursive: true });
+      const writeCreds = (dir: string, token: string) =>
+        writeFileSync(
+          join(dir, ".credentials.json"),
+          JSON.stringify({ claudeAiOauth: { accessToken: token } }),
+        );
+      writeCreds(dirA, "tok-a-1");
+      writeCreds(dirB, "tok-b-1");
+
+      const claude = fakeClaudeByFolder({
+        default: { authenticated: false },
+        [dirA]: { authenticated: true },
+        [dirB]: { authenticated: true },
+      });
+      const resolveIdentity = async () => {
+        if (anthropicProvider.cachePolicy.kind !== "resolved-auth") {
+          throw new Error("Expected resolved-auth cache policy");
+        }
+        return await anthropicProvider.cachePolicy.resolveIdentity(
+          claudeContext({
+            providerIds: ["claude-agent"],
+            config: { anthropicBinaryPath: claude.path },
+          }),
+          {},
+        );
+      };
+
+      world.writeConfigFile(
+        "opencode.jsonc",
+        JSON.stringify({ providers: { "claude-agent": { settings: { configDir: dirA } } } }),
+      );
+      const idOnlyA = await resolveIdentity();
+      expect(idOnlyA).not.toBeNull();
+
+      // Adding a second configDir changes identity.
+      world.writeConfigFile(
+        "opencode.jsonc",
+        JSON.stringify({
+          providers: { "claude-agent": { settings: { configDir: [dirA, dirB] } } },
+        }),
+      );
+      const idAandB = await resolveIdentity();
+      expect(idAandB).not.toBeNull();
+      expect(idAandB).not.toBe(idOnlyA);
+
+      // Swapping credentials inside a configured folder changes identity.
+      writeCreds(dirB, "tok-b-2");
+      const idSwappedB = await resolveIdentity();
+      expect(idSwappedB).not.toBeNull();
+      expect(idSwappedB).not.toBe(idAandB);
+
+      // Switching to a different folder path changes identity even with the same token.
+      writeCreds(dirB, "tok-a-1");
+      world.writeConfigFile(
+        "opencode.jsonc",
+        JSON.stringify({ providers: { "claude-agent": { settings: { configDir: dirB } } } }),
+      );
+      const idOnlyB = await resolveIdentity();
+      expect(idOnlyB).not.toBeNull();
+      expect(idOnlyB).not.toBe(idOnlyA);
+    },
+  );
+
+  it.runIf(POSIX)(
+    "applies providers over legacy provider, supports configDir arrays, and honors higher-priority overrides and clears",
+    async () => {
+      const legacyDir = join(world.root, "legacy");
+      const nativeDir = join(world.root, "native");
+      const modelOldDir = join(world.root, "model-old");
+      const modelNewDir = join(world.root, "model-new");
+      const projectDir = join(world.root, "project");
+      mkdirSync(projectDir, { recursive: true });
+
+      // Same file: native `providers` must override legacy `provider`.
+      world.writeConfigFile(
+        "opencode.json",
+        JSON.stringify({
+          provider: {
+            "claude-agent": {
+              settings: { configDir: legacyDir },
+              models: { "sonnet-2": { settings: { configDir: modelOldDir } } },
+            },
+          },
+          providers: {
+            "claude-agent": {
+              settings: { configDir: [nativeDir] },
+              models: { "sonnet-2": { settings: { configDir: modelNewDir } } },
+            },
+          },
+        }),
+      );
+
+      const claude = fakeClaudeByFolder({
+        default: {
+          authenticated: true,
+          quota: {
+            five_hour: { used_percentage: 5, resets_at: FIVE_HOUR_RESET },
+            seven_day: { used_percentage: 5, resets_at: WEEKLY_RESET },
+          },
+        },
+        [legacyDir]: {
+          authenticated: true,
+          quota: {
+            five_hour: { used_percentage: 15, resets_at: FIVE_HOUR_RESET },
+            seven_day: { used_percentage: 15, resets_at: WEEKLY_RESET },
+          },
+        },
+        [nativeDir]: {
+          authenticated: true,
+          quota: {
+            five_hour: { used_percentage: 25, resets_at: FIVE_HOUR_RESET },
+            seven_day: { used_percentage: 25, resets_at: WEEKLY_RESET },
+          },
+        },
+        [modelOldDir]: {
+          authenticated: true,
+          quota: {
+            five_hour: { used_percentage: 35, resets_at: FIVE_HOUR_RESET },
+            seven_day: { used_percentage: 35, resets_at: WEEKLY_RESET },
+          },
+        },
+        [modelNewDir]: {
+          authenticated: true,
+          quota: {
+            five_hour: { used_percentage: 45, resets_at: FIVE_HOUR_RESET },
+            seven_day: { used_percentage: 45, resets_at: WEEKLY_RESET },
+          },
+        },
+      });
+
+      const fromGlobal = rowsFromProviderResult(
+        anthropicProvider.id,
+        await anthropicProvider.fetch(
+          claudeContext({
+            locationDirectory: projectDir,
+            config: { anthropicBinaryPath: claude.path, currentProviderID: "claude-agent" },
+          }),
+        ),
+      );
+      expect(
+        fromGlobal.rows
+          .filter((row) => row.id === "anthropic.five_hour")
+          .map((row) => [row.account, row.percentRemaining]),
+      ).toEqual([
+        ["native", 75],
+        ["model-new", 55],
+      ]);
+
+      // Higher-priority project config clears provider configDir with null and model configDir with "".
+      writeFileSync(
+        join(projectDir, "opencode.jsonc"),
+        JSON.stringify({
+          providers: {
+            "claude-agent": {
+              settings: { configDir: null },
+              models: { "sonnet-2": { settings: { configDir: "" } } },
+            },
+          },
+        }),
+      );
+      clearAnthropicDiagnosticsCacheForTests();
+
+      const afterClear = rowsFromProviderResult(
+        anthropicProvider.id,
+        await anthropicProvider.fetch(
+          claudeContext({
+            locationDirectory: projectDir,
+            config: { anthropicBinaryPath: claude.path, currentProviderID: "claude-agent" },
+          }),
+        ),
+      );
+      expect(
+        afterClear.rows
+          .filter((row) => row.id === "anthropic.five_hour")
+          .map((row) => [row.account ?? null, row.percentRemaining]),
+      ).toEqual([[null, 95]]);
+    },
+  );
+
+  it.runIf(POSIX)(
+    "disambiguates colliding folder basenames using parent folders and treats ~/.claude as default",
+    async () => {
+      const workDotClaude = join(world.root, "work", ".claude");
+      const personalDotClaude = join(world.root, "personal", ".claude");
+      const defaultDotClaude = join(homedir(), ".claude");
+      mkdirSync(dirname(workDotClaude), { recursive: true });
+      mkdirSync(dirname(personalDotClaude), { recursive: true });
+
+      world.writeConfigFile(
+        "opencode.jsonc",
+        JSON.stringify({
+          providers: {
+            "claude-agent": {
+              settings: { configDir: [defaultDotClaude, workDotClaude, personalDotClaude] },
+            },
+          },
+        }),
+      );
+
+      const claude = fakeClaudeByFolder({
+        default: {
+          authenticated: true,
+          quota: {
+            five_hour: { used_percentage: 10, resets_at: FIVE_HOUR_RESET },
+            seven_day: { used_percentage: 10, resets_at: WEEKLY_RESET },
+          },
+        },
+        [workDotClaude]: {
+          authenticated: true,
+          quota: {
+            five_hour: { used_percentage: 40, resets_at: FIVE_HOUR_RESET },
+            seven_day: { used_percentage: 40, resets_at: WEEKLY_RESET },
+          },
+        },
+        [personalDotClaude]: {
+          authenticated: true,
+          quota: {
+            five_hour: { used_percentage: 70, resets_at: FIVE_HOUR_RESET },
+            seven_day: { used_percentage: 70, resets_at: WEEKLY_RESET },
+          },
+        },
+      });
+
+      const fetched = await fetchRows(anthropicProvider, {
+        anthropicBinaryPath: claude.path,
+        currentProviderID: "claude-agent",
+      });
+
+      expect(
+        fetched.rows
+          .filter((row) => row.id === "anthropic.five_hour")
+          .map((row) => [row.account, row.percentRemaining]),
+      ).toEqual([
+        ["default", 90],
+        ["work/claude", 60],
+        ["personal/claude", 30],
+      ]);
+      // Default ~/.claude must run without CLAUDE_CONFIG_DIR when process.env.CLAUDE_CONFIG_DIR is unset.
+      expect(claude.runs().some((run) => run.startsWith("default auth status"))).toBe(true);
+      expect(claude.runs().some((run) => run.startsWith(`${defaultDotClaude} `))).toBe(false);
+    },
+  );
 });
 
 describe("anthropic provider", () => {

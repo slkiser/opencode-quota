@@ -3,8 +3,6 @@
  * stored in OpenCode, or of the login the Claude CLI or its credentials file holds.
  */
 
-import { homedir } from "os";
-import { basename, join, resolve } from "path";
 import type { DebugDetail } from "../core/types.js";
 import {
   type AnthropicDiagnostics,
@@ -17,9 +15,9 @@ import {
   readAnthropicLogins,
   withClaudeConfigDir,
 } from "../lib/anthropic.js";
+import { claudeAgentConfigDirs, claudeAgentFolderLabels } from "../lib/claude-agent-config.js";
 import { sanitizeDisplayText } from "../lib/display-sanitize.js";
 import type { QuotaProvider, QuotaProviderContext } from "../lib/entries.js";
-import { readOpenCodeConfigs } from "../lib/opencode-config-files.js";
 import { isCanonicalProviderAvailable } from "../lib/provider-availability.js";
 import { resolveQuotaProviderSessionModelIdentity } from "../lib/quota-providers.js";
 import {
@@ -176,76 +174,83 @@ async function fetchFromClaudeCli(options: {
   return { attempted: false, accounts: [], debug };
 }
 
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+async function safeClaudeAgentConfigDirs(directory: string): Promise<Array<string | undefined>> {
+  try {
+    return await claudeAgentConfigDirs(directory);
+  } catch {
+    return [undefined];
+  }
 }
 
-/** `settings.configDir` as OpenCode accepts it: one folder or a list of them. */
-function configDirValues(settings: unknown): string[] {
-  const value = asObject(settings)?.["configDir"];
-  const list = Array.isArray(value) ? value : [value];
-  return list.filter((item): item is string => typeof item === "string" && item.trim() !== "");
-}
-
-function expandConfigDir(path: string): string {
-  const trimmed = path.trim();
-  const expanded =
-    trimmed === "~" || trimmed.startsWith("~/") || trimmed.startsWith("~\\")
-      ? join(homedir(), trimmed.slice(1))
-      : trimmed;
-  return resolve(expanded).normalize("NFC");
-}
-
-/**
- * The Claude config folders OpenCode's Claude Agent uses for `directory`: the provider's
- * `settings.configDir` (else Claude's default) plus every model's own `settings.configDir`.
- * Undefined stands for Claude's default folder.
- */
-async function claudeAgentConfigDirs(directory: string): Promise<Array<string | undefined>> {
-  let providerDirs: string[] | undefined;
-  const modelDirs: string[] = [];
-  for (const { config } of await readOpenCodeConfigs(directory)) {
-    for (const key of ["providers", "provider"]) {
-      const agent = asObject(asObject(config[key])?.["claude-agent"]);
-      if (!agent) continue;
-      const own = configDirValues(agent["settings"]);
-      // A later file's provider setting replaces an earlier one, like OpenCode's merge.
-      if (own.length > 0) providerDirs = own;
-      for (const model of Object.values(asObject(agent["models"]) ?? {})) {
-        modelDirs.push(...configDirValues(asObject(model)?.["settings"]));
-      }
+/** Consolidates per-folder CLI debug details into one set of unique keys for /quota_status. */
+function mergeFolderDebugDetails(
+  detailsLists: ReadonlyArray<readonly DebugDetail[]>,
+): DebugDetail[] {
+  const byKey = new Map<string, string[]>();
+  for (const list of detailsLists) {
+    for (const item of list) {
+      const existing = byKey.get(item.key);
+      if (existing) existing.push(item.value);
+      else byKey.set(item.key, [item.value]);
     }
   }
-  const dirs: Array<string | undefined> = providerDirs?.map(expandConfigDir) ?? [undefined];
-  const seen = new Set(dirs.map((dir) => dir?.toLowerCase() ?? ""));
-  for (const dir of modelDirs.map(expandConfigDir)) {
-    if (seen.has(dir.toLowerCase())) continue;
-    seen.add(dir.toLowerCase());
-    dirs.push(dir);
-  }
-  return dirs;
+  const firstMeaningful = (key: string): string | undefined => {
+    const values = byKey.get(key);
+    if (!values || values.length === 0) return undefined;
+    return values.find((value) => value !== "(none)") ?? values[0];
+  };
+  const anyTrue = (key: string): string | undefined => {
+    const values = byKey.get(key);
+    if (!values || values.length === 0) return undefined;
+    return values.includes("true") ? "true" : "false";
+  };
+  const mergedAuthStatus = (): string | undefined => {
+    const values = byKey.get("auth_status");
+    if (!values || values.length === 0) return undefined;
+    if (values.includes("authenticated")) return "authenticated";
+    if (values.includes("unauthenticated")) return "unauthenticated";
+    return values[0];
+  };
+  const mergedCheckedCommands = (): string | undefined => {
+    const values = byKey.get("checked_commands");
+    if (!values || values.length === 0) return undefined;
+    const commands = [
+      ...new Set(
+        values
+          .flatMap((value) => (value === "(none)" ? [] : value.split(" | ")))
+          .map((command) => command.trim())
+          .filter(Boolean),
+      ),
+    ];
+    return commands.join(" | ") || "(none)";
+  };
+
+  return statusDetailsFromRecord({
+    cli_installed: anyTrue("cli_installed"),
+    cli_version: firstMeaningful("cli_version"),
+    binary_path: firstMeaningful("binary_path"),
+    auth_status: mergedAuthStatus(),
+    quota_supported: anyTrue("quota_supported"),
+    quota_source: firstMeaningful("quota_source"),
+    oauth_credential_source: firstMeaningful("oauth_credential_source"),
+    checked_commands: mergedCheckedCommands(),
+  });
 }
 
-/** One account per Claude Agent config folder, named after the folder when there are several. */
+/** One account per Claude Agent config folder, named cleanly when there are several. */
 async function fetchFromClaudeAgentFolders(
   ctx: QuotaProviderContext,
   options: { binaryPath?: string; requestTimeoutMs?: number },
 ): Promise<ProviderFetchResult> {
-  let dirs: Array<string | undefined>;
-  try {
-    dirs = await claudeAgentConfigDirs(ctx.locationDirectory);
-  } catch {
-    dirs = [undefined];
-  }
+  const dirs = await safeClaudeAgentConfigDirs(ctx.locationDirectory);
   if (dirs.length === 1) {
     return await withClaudeConfigDir(dirs[0], () => fetchFromClaudeCli(options));
   }
 
+  const labels = claudeAgentFolderLabels(dirs);
   const results = await Promise.all(
-    dirs.map(async (dir) => ({
-      name: `Claude ${basename(dir ?? join(homedir(), ".claude"))}`,
+    dirs.map(async (dir, index) => ({
+      name: `Claude ${labels[index] ?? "default"}`,
       result: await withClaudeConfigDir(dir, () => fetchFromClaudeCli(options)),
     })),
   );
@@ -254,7 +259,7 @@ async function fetchFromClaudeAgentFolders(
     accounts: results.flatMap(({ name, result }) =>
       result.accounts.map((account) => ({ ...account, name })),
     ),
-    debug: results.flatMap(({ result }) => result.debug ?? []),
+    debug: mergeFolderDebugDetails(results.map(({ result }) => result.debug)),
   };
 }
 
@@ -293,9 +298,14 @@ export const anthropicProvider: QuotaProvider = {
     resolveScope: async (ctx) =>
       (await usesClaudeCodeCredentials(ctx)) ? "claude-code" : "opencode-auth",
     async resolveIdentity(ctx) {
-      const logins = (await usesClaudeCodeCredentials(ctx)) ? [] : await readAnthropicLogins();
+      const useClaudeCode = await usesClaudeCodeCredentials(ctx);
+      const logins = useClaudeCode ? [] : await readAnthropicLogins();
+      const configDirs = useClaudeCode
+        ? await safeClaudeAgentConfigDirs(ctx.locationDirectory)
+        : undefined;
       return anthropicLoginsIdentity(logins, {
         binaryPath: ctx.config.anthropicBinaryPath,
+        configDirs,
       });
     },
   },
@@ -308,9 +318,15 @@ export const anthropicProvider: QuotaProvider = {
     });
     if (!providerAvailable) return false;
 
+    const useClaudeCodeCredentials = await usesClaudeCodeCredentials(ctx);
+    const configDirs = useClaudeCodeCredentials
+      ? await safeClaudeAgentConfigDirs(ctx.locationDirectory)
+      : undefined;
+
     return await hasAnthropicCredentialsConfigured({
       binaryPath: ctx.config?.anthropicBinaryPath,
-      useClaudeCodeCredentials: await usesClaudeCodeCredentials(ctx),
+      useClaudeCodeCredentials,
+      configDirs,
     });
   },
 
