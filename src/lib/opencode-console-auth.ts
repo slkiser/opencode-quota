@@ -45,7 +45,10 @@ export async function resolveOpenCodeConsoleAuth(params?: {
   nowMs?: number;
 }): Promise<OpenCodeConsoleAuthState> {
   // Only the active Console login counts, the way OpenCode itself picks it.
-  const rows = await readCredentialRows([OPENCODE_CONSOLE_INTEGRATION_ID], { firstOnly: true });
+  const rows = await readCredentialRows([OPENCODE_CONSOLE_INTEGRATION_ID], {
+    firstOnly: true,
+    checkRegistration: true,
+  });
   const row = rows[0];
   if (!row || row.registered === false) return { state: "none" };
   if (row.resolveError !== undefined) return { state: "invalid", error: row.resolveError };

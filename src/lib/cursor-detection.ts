@@ -81,9 +81,9 @@ export async function inspectCursorAuthPresence(): Promise<CursorAuthPresence> {
   let invalidPath: string | undefined;
   let invalidError: string | undefined;
 
-  const [cursorLogin] = (await readCredentialRows(["cursor"], { firstOnly: true })).filter(
-    (row) => row.registered !== false,
-  );
+  const [cursorLogin] = (
+    await readCredentialRows(["cursor"], { firstOnly: true, checkRegistration: true })
+  ).filter((row) => row.registered !== false);
   if (cursorLogin) {
     if (cursorLogin.resolveError === undefined && isValidCursorCredential(cursorLogin.value)) {
       return present(credentialDatabasePath);
