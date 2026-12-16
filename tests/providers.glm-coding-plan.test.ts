@@ -107,6 +107,118 @@ describe.each(VENDORS)("$label coding plan", (vendor) => {
     expect(fetched.rows.map((row) => row.percentRemaining)).toEqual([expected]);
   });
 
+  const CUSTOMER_INFO_URL = new URL("/api/biz/customer/getCustomerInfo", vendor.url).href;
+  const TEAM_URL = `${vendor.url}?type=2`;
+  /** The personal path's answer to a Team Plan key. */
+  const NO_CODING_PLAN = { code: 500, msg: "当前用户不存在coding plan", success: false };
+  /** The error the personal path shows for that answer; Zhipu's reply carries no message. */
+  const NO_CODING_PLAN_ERROR = vendor.id === "zai" ? NO_CODING_PLAN.msg : "Invalid quota data";
+  const TEAM_PROJECT = { projectId: "proj-team", organizationId: "org-team", projectType: 2 };
+
+  /** The customer endpoint's reply for an account with a personal project and the given ones. */
+  function customerInfo(...projects: unknown[]) {
+    return {
+      code: 200,
+      success: true,
+      data: {
+        organizations: [
+          {
+            organizationId: "org-personal",
+            projects: [{ projectId: "proj-personal", projectType: 1 }],
+          },
+          { organizationId: "org-team", projects },
+        ],
+      },
+    };
+  }
+
+  /** The personal path says there is no coding plan; the other endpoints answer as given. */
+  function teamHttp(customer: unknown, team: unknown) {
+    return fakeHttp((url) =>
+      url === CUSTOMER_INFO_URL ? customer : url === TEAM_URL ? team : NO_CODING_PLAN,
+    );
+  }
+
+  it("reads a Team Plan seat when the personal path says there is no coding plan", async () => {
+    process.env[vendor.keyEnv] = "secret-key";
+    const http = teamHttp(
+      customerInfo(TEAM_PROJECT),
+      limitsReply([
+        credit({
+          usage: 10_000,
+          currentValue: 600,
+          percentage: 6,
+          nextResetTime: Date.parse(FIVE_HOUR_RESET),
+        }),
+        credit({
+          unit: 6,
+          usage: 20_000,
+          currentValue: 200,
+          percentage: 1,
+          nextResetTime: Date.parse(WEEKLY_RESET),
+        }),
+      ]),
+    );
+
+    const fetched = await fetchRows(vendor.provider);
+
+    expect(rowSummary(fetched.rows)).toEqual([
+      [`${vendor.id}.five_hour`, null, "5h", "five_hour", 94, FIVE_HOUR_RESET],
+      [`${vendor.id}.weekly`, null, "Weekly", "week", 99, WEEKLY_RESET],
+    ]);
+    expect(fetched.error).toBeUndefined();
+    expect(http.mock.calls.map(([url]) => String(url))).toEqual([
+      vendor.url,
+      CUSTOMER_INFO_URL,
+      TEAM_URL,
+    ]);
+    const [, customerInit] = http.mock.calls[1] ?? [];
+    const [, teamInit] = http.mock.calls[2] ?? [];
+    expect(requestHeader(customerInit, "bigmodel-project")).toBeNull();
+    expect(requestHeader(teamInit, "Authorization")).toBe("secret-key");
+    expect(requestHeader(teamInit, "bigmodel-organization")).toBe("org-team");
+    expect(requestHeader(teamInit, "bigmodel-project")).toBe("proj-team");
+  });
+
+  it.each<[string, unknown]>([
+    ["a key that names no team project", customerInfo()],
+    ["a customer reply without organizations", { code: 200, success: true, data: {} }],
+    ["a customer endpoint that refuses the key", new Response("denied", { status: 403 })],
+  ])("keeps the personal path's own error with %s", async (_name, customer) => {
+    process.env[vendor.keyEnv] = "secret-key";
+    const http = teamHttp(customer, limitsReply([credit({ percentage: 10 })]));
+
+    const fetched = await fetchRows(vendor.provider);
+
+    expect(fetched.rows).toEqual([]);
+    expect(errorLines(fetched.debug)).toEqual([`${vendor.label}: ${NO_CODING_PLAN_ERROR}`]);
+    expect(http.mock.calls.map(([url]) => String(url))).toEqual([vendor.url, CUSTOMER_INFO_URL]);
+  });
+
+  it.each<[string, unknown, string, string]>([
+    [
+      "HTTP error",
+      new Response("down", { status: 500 }),
+      "provider_error",
+      "Team plan API error 500: down",
+    ],
+    [
+      "empty limits",
+      { code: 200, success: true, data: { limits: [] } },
+      "no_data",
+      "Team plan returned no limits",
+    ],
+  ])("shows a Team Plan seat's %s as its error", async (_name, team, code, error) => {
+    process.env[vendor.keyEnv] = "secret-key";
+    teamHttp(customerInfo(TEAM_PROJECT), team);
+
+    const fetched = await fetchRows(vendor.provider);
+
+    expect(fetched.rows).toEqual([]);
+    expect(fetched.error).toMatchObject({ code });
+    expect(errorLines(fetched.debug)).toEqual([`${vendor.label}: ${vendor.label} ${error}`]);
+  });
+
   it.each([
     [
       "an HTTP error",
