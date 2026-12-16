@@ -54,6 +54,8 @@ import {
   changedSettings,
   type Control,
   controlFor,
+  desktopSettingsIndex,
+  desktopMatches,
   fileOnlyKeys,
   type Option,
   PROVIDER_KEYS,
@@ -276,11 +278,123 @@ export function SettingsPageView(props: PageProps) {
   );
 }
 
+const NON_TEXT_INPUT_TYPES = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+]);
+
+const MODAL_SELECTOR = 'dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]';
+
+export function isTextEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target instanceof HTMLElement && target.isContentEditable) return true;
+  if (target.closest("textarea,select")) return true;
+  const input = target.closest("input");
+  if (!input) return false;
+  return !NON_TEXT_INPUT_TYPES.has((input.getAttribute("type") ?? "text").toLowerCase());
+}
+
+export function scrollParentOf(element: Element | null): HTMLElement | null {
+  for (let current = element?.parentElement ?? null; current; current = current.parentElement) {
+    const overflowY = getComputedStyle(current).overflowY;
+    if (
+      (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") &&
+      (current.scrollTop > 0 || current.scrollHeight > current.clientHeight)
+    ) {
+      return current;
+    }
+  }
+  return document.scrollingElement instanceof HTMLElement ? document.scrollingElement : null;
+}
+
+export function isBlockedByModal(input: HTMLElement): boolean {
+  return Array.from(document.querySelectorAll(MODAL_SELECTOR)).some(
+    (dialog) => !dialog.contains(input) && dialog.getClientRects().length > 0,
+  );
+}
+
+export function createSearchScrollState() {
+  let saved: { element: HTMLElement; top: number } | undefined;
+  let seq = 0;
+  return {
+    beforeChange(wasFiltered: boolean, willFilter: boolean, container: Element | null) {
+      if (!wasFiltered && willFilter) {
+        const scroller = scrollParentOf(container);
+        saved = scroller ? { element: scroller, top: scroller.scrollTop } : undefined;
+      }
+    },
+    afterChange(wasFiltered: boolean, willFilter: boolean, container: () => Element | null) {
+      const token = ++seq;
+      if (willFilter) {
+        // Filtering from far down the page should show the first hit under the sticky header.
+        queueMicrotask(() => {
+          if (token === seq) container()?.scrollIntoView({ block: "start" });
+        });
+        return;
+      }
+      if (!wasFiltered) return;
+      const restore = saved;
+      saved = undefined;
+      if (!restore) return;
+      queueMicrotask(() => {
+        if (token !== seq) return;
+        const scroller = restore.element.isConnected
+          ? restore.element
+          : scrollParentOf(container());
+        if (scroller) scroller.scrollTop = restore.top;
+      });
+    },
+  };
+}
+
+export function handleSearchShortcut(
+  event: KeyboardEvent,
+  options: {
+    input: HTMLInputElement | undefined;
+    query: string;
+    clear(): void;
+  },
+): boolean {
+  if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey)
+    return false;
+  const { input } = options;
+  if (!input?.getClientRects().length || isBlockedByModal(input)) return false;
+  if (event.key === "Escape") {
+    if (!options.query) return false;
+    const target = event.target;
+    if (target instanceof Element && target.closest("select")) return false;
+    const container = input.closest(".oq-settings");
+    if (
+      container &&
+      target instanceof Node &&
+      !container.contains(target) &&
+      !target.contains(container)
+    )
+      return false;
+    event.preventDefault();
+    event.stopPropagation();
+    options.clear();
+    if (document.activeElement === input) input.blur();
+    return true;
+  }
+  if (event.key !== "/") return false;
+  if (isTextEditableTarget(event.target)) return false;
+  event.preventDefault();
+  input.focus({ preventScroll: true });
+  return true;
+}
+
 /**
  * The page's title block, made as OpenCode's own Settings pages make theirs, so the app's styles
  * give it their look (with `style.ts`'s fallback); `actions` sit at its right, `children` under it.
  */
-function PageHeader(props: { ctx: Context; actions?: JSX.Element; children?: JSX.Element }) {
+export function PageHeader(props: { ctx: Context; actions?: JSX.Element; children?: JSX.Element }) {
   const { ctx } = props;
   // The header's height on the page's root, so a section or row scrolled to starts below it.
   const [header, setHeader] = createSignal<HTMLDivElement>();
@@ -298,12 +412,10 @@ function PageHeader(props: { ctx: Context; actions?: JSX.Element; children?: JSX
   return (
     <div ref={setHeader} class="settings-tab-header settings-tab-header--stacked">
       <div class="settings-tab-header-row">
-        <div class="flex flex-col gap-1 oq-shead-copy">
-          <h2 class="settings-tab-title">{ctx.t("settings.title")}</h2>
-          <span class="text-11-regular text-v2-text-text-muted">{ctx.t("settings.intro")}</span>
-        </div>
+        <h2 class="settings-tab-title">{ctx.t("settings.title")}</h2>
         {props.actions}
       </div>
+      <span class="text-11-regular text-v2-text-text-muted">{ctx.t("settings.intro")}</span>
       {props.children}
     </div>
   );
@@ -381,6 +493,45 @@ function Page(props: Shown) {
     return ctx.t(count === 1 ? "settings.unsaved.one" : "settings.unsaved.other", { count });
   };
 
+  const [query, setQuery] = createSignal("");
+  const index = createMemo(() =>
+    desktopSettingsIndex(
+      props.rules,
+      draft.saved() ?? { providers: [], custom: [] },
+      (key, params) => ctx.t(key, params),
+    ),
+  );
+  const results = createMemo(() => (query().trim() ? desktopMatches(index(), query()) : undefined));
+  const matches = (id: string) => results()?.ids.has(id) ?? true;
+  const [search, setSearch] = createSignal<HTMLInputElement>();
+  const searchScroll = createSearchScrollState();
+  function filter(text: string) {
+    const wasFiltered = query().trim().length > 0;
+    const willFilter = text.trim().length > 0;
+    const container = () => search()?.closest(".oq-settings") ?? null;
+    searchScroll.beforeChange(wasFiltered, willFilter, container());
+    setQuery(text);
+    searchScroll.afterChange(wasFiltered, willFilter, container);
+  }
+  createEffect(() => {
+    const container = search()?.closest(".oq-settings");
+    if (!container) return;
+    if (query()) container.setAttribute("data-owns-escape", "");
+    else container.removeAttribute("data-owns-escape");
+  });
+  onCleanup(() => search()?.closest(".oq-settings")?.removeAttribute("data-owns-escape"));
+  onMount(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      handleSearchShortcut(event, {
+        input: search(),
+        query: query(),
+        clear: () => filter(""),
+      });
+    };
+    document.addEventListener("keydown", shortcut, { capture: true });
+    onCleanup(() => document.removeEventListener("keydown", shortcut, { capture: true }));
+  });
+
   const jump = (id: string) =>
     document
       .querySelector(`.oq-settings [data-action="${SETTINGS_PAGE_ID}.${id}"]`)
@@ -412,27 +563,92 @@ function Page(props: Shown) {
           </div>
         }
       >
+        <div class="oq-ssearch">
+          <input
+            class="oq-input"
+            ref={setSearch}
+            type="search"
+            data-owns-escape=""
+            aria-label={ctx.t("settings.search")}
+            placeholder={ctx.t("settings.search")}
+            value={query()}
+            onInput={(event) => filter(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key !== "Escape" ||
+                event.isComposing ||
+                event.ctrlKey ||
+                event.altKey ||
+                event.metaKey
+              )
+                return;
+              event.preventDefault();
+              event.stopPropagation();
+              if (query()) filter("");
+              event.currentTarget.blur();
+            }}
+          />
+          <Show when={query()}>
+            <button
+              type="button"
+              aria-label={ctx.t("settings.search.clear")}
+              onClick={() => {
+                filter("");
+                search()?.focus({ preventScroll: true });
+              }}
+            >
+              ×
+            </button>
+          </Show>
+          <span
+            class="oq-small oq-muted"
+            classList={{ "oq-ssearch-active": results() !== undefined }}
+            aria-live="polite"
+          >
+            <Show when={results()}>
+              {(found) => {
+                const count = () => found().count;
+                return (
+                  <>
+                    {count() === 0
+                      ? ctx.t("settings.search.none")
+                      : ctx.t(count() === 1 ? "settings.search.one" : "settings.search.other", {
+                          count: count(),
+                        })}
+                  </>
+                );
+              }}
+            </Show>
+          </span>
+        </div>
         <Show when={saveError()}>
           {(message) => (
             <p class="oq-error">{ctx.t("settings.saveFailed", { message: message() })}</p>
           )}
         </Show>
-        <nav class="oq-snav">
-          <For each={SECTIONS}>
-            {(section) => (
-              <ctx.ui.Button variant="ghost-muted" size="small" onClick={() => jump(section.id)}>
-                {ctx.t(`section.${section.id}`)}
-              </ctx.ui.Button>
-            )}
-          </For>
-        </nav>
+        <Show when={!results()}>
+          <nav class="oq-snav">
+            <For each={SECTIONS}>
+              {(section) => (
+                <ctx.ui.Button variant="ghost-muted" size="small" onClick={() => jump(section.id)}>
+                  {ctx.t(`section.${section.id}`)}
+                </ctx.ui.Button>
+              )}
+            </For>
+          </nav>
+        </Show>
       </PageHeader>
       <div class="settings-tab-body settings-tab-body--sectioned">
-        <For each={SECTIONS}>
+        <Show when={results()?.count === 0}>
+          <p class="oq-note">{ctx.t("settings.search.empty")}</p>
+        </Show>
+        <For each={results()?.sections ?? SECTIONS}>
           {(section) => (
             <SectionView
               {...props}
               section={section}
+              matches={matches}
+              searching={results() !== undefined}
               valueOf={valueOf}
               shown={shown}
               apply={apply}
@@ -446,6 +662,8 @@ function Page(props: Shown) {
 
 type SectionProps = Shown & {
   section: Section;
+  matches: (id: string) => boolean;
+  searching: boolean;
   valueOf: (key: string) => unknown;
   shown: () => SurfaceSettings;
   apply: (edit: SettingsEdit) => void;
@@ -461,7 +679,15 @@ function SectionView(props: SectionProps) {
     for (const key of resetKeys(section, props.rules)) draft.reset(key);
     if (section.id === "providers") draft.discardSwitches();
   };
-  const groups = () => rowGroups(sectionRows(section, props.rules), SUBHEADINGS);
+  const groups = createMemo(
+    () =>
+      rowGroups(sectionRows(section, props.rules), SUBHEADINGS)
+        .map((group) => ({ ...group, rows: group.rows.filter((row) => props.matches(row.key)) }))
+        .filter((group) => group.rows.length > 0),
+    undefined,
+    { equals: same },
+  );
+  const preset = () => props.matches(`preset.${section.preset}`) && section.preset;
   const presetAlone = () => {
     const first = groups()[0];
     return first === undefined || first.heading !== undefined;
@@ -490,7 +716,7 @@ function SectionView(props: SectionProps) {
       <Show when={section.id !== "providers"}>
         {/* A preset sets the whole section, so it gets a card of its own when the first card
             has a subheading (Colors: "Bars"), or when there are no rows. */}
-        <Show when={presetAlone() && section.preset}>
+        <Show when={presetAlone() && preset()}>
           {(name) => (
             <List>
               <PresetRow {...props} name={name()} />
@@ -500,7 +726,7 @@ function SectionView(props: SectionProps) {
         <For each={groups()}>
           {(group, at) => (
             <List heading={group.heading && ctx.t(group.heading)}>
-              <Show when={at() === 0 && !presetAlone() && section.preset}>
+              <Show when={at() === 0 && !presetAlone() && preset()}>
                 {(name) => <PresetRow {...props} name={name()} />}
               </Show>
               <For each={group.rows}>
@@ -510,8 +736,10 @@ function SectionView(props: SectionProps) {
           )}
         </For>
       </Show>
-      <Show when={section.editor}>{(surface) => <TreeView {...props} surface={surface()} />}</Show>
-      <Show when={section.id === "plugin"}>
+      <Show when={props.matches(`editor.${section.editor}`) && section.editor}>
+        {(surface) => <TreeView {...props} surface={surface()} />}
+      </Show>
+      <Show when={section.id === "plugin" && !props.searching}>
         <PluginExtras {...props} />
       </Show>
       <Show when={section.id === "file"}>
@@ -869,11 +1097,13 @@ function ProvidersView(props: SectionProps) {
   const { ctx, draft } = props;
   const off = () => (draft.value(PROVIDERS_KEY) as string[] | undefined) ?? [];
   const savedOff = () => (draft.saved()?.values[PROVIDERS_KEY] as string[] | undefined) ?? [];
-  const providers = () => draft.saved()?.providers ?? [];
-  const custom = () => draft.saved()?.custom ?? [];
+  const providers = () =>
+    draft.saved()?.providers.filter((provider) => props.matches(`provider.${provider.id}`)) ?? [];
+  const custom = () =>
+    draft.saved()?.custom.filter((entry) => props.matches(`custom.${entry.id}`)) ?? [];
   const state = (id: string) => {
     if (id === "custom") {
-      const count = custom().length;
+      const count = draft.saved()?.custom.length ?? 0;
       return ctx.t(count === 1 ? "providers.defined.one" : "providers.defined.other", { count });
     }
     const found = props.snapshot()?.providers.find((provider) => provider.providerId === id);
@@ -884,54 +1114,56 @@ function ProvidersView(props: SectionProps) {
     props.snapshot()?.providers.some((provider) => provider.providerId === id && provider.error);
   return (
     <>
-      <List heading={ctx.t("providers.builtIn")}>
-        <For each={providers()}>
-          {(provider) => {
-            const on = () => isTicked(off(), provider.id);
-            return (
-              <>
-                <Row
-                  ctx={ctx}
-                  action={`${SETTINGS_PAGE_ID}.provider.${provider.id}`}
-                  title={provider.label}
-                  settingKey={provider.id}
-                  changed={isTicked(savedOff(), provider.id) !== on()}
-                  chips={
-                    <span class="oq-chip" classList={{ "oq-bad": failing(provider.id) === true }}>
-                      {state(provider.id)}
-                    </span>
-                  }
-                >
-                  <ctx.ui.Switch
-                    label={ctx.t("providers.switch", { name: provider.label })}
-                    hideLabel
-                    checked={on()}
-                    onChange={(checked) =>
-                      draft.set(PROVIDERS_KEY, withTick(off(), provider.id, checked))
+      <Show when={providers().length > 0}>
+        <List heading={ctx.t("providers.builtIn")}>
+          <For each={providers()}>
+            {(provider) => {
+              const on = () => isTicked(off(), provider.id);
+              return (
+                <>
+                  <Row
+                    ctx={ctx}
+                    action={`${SETTINGS_PAGE_ID}.provider.${provider.id}`}
+                    title={provider.label}
+                    settingKey={provider.id}
+                    changed={isTicked(savedOff(), provider.id) !== on()}
+                    chips={
+                      <span class="oq-chip" classList={{ "oq-bad": failing(provider.id) === true }}>
+                        {state(provider.id)}
+                      </span>
                     }
-                  />
-                </Row>
-                <Show when={on()}>
-                  <For
-                    each={(PROVIDER_KEYS[provider.id] ?? []).filter((key) =>
-                      Object.hasOwn(props.rules, key),
-                    )}
                   >
-                    {(key) => (
-                      <SettingRow
-                        {...props}
-                        settingKey={key}
-                        rule={props.rules[key] as SettingRule}
-                        nested
-                      />
-                    )}
-                  </For>
-                </Show>
-              </>
-            );
-          }}
-        </For>
-      </List>
+                    <ctx.ui.Switch
+                      label={ctx.t("providers.switch", { name: provider.label })}
+                      hideLabel
+                      checked={on()}
+                      onChange={(checked) =>
+                        draft.set(PROVIDERS_KEY, withTick(off(), provider.id, checked))
+                      }
+                    />
+                  </Row>
+                  <Show when={on() || props.searching}>
+                    <For
+                      each={(PROVIDER_KEYS[provider.id] ?? []).filter(
+                        (key) => Object.hasOwn(props.rules, key) && props.matches(key),
+                      )}
+                    >
+                      {(key) => (
+                        <SettingRow
+                          {...props}
+                          settingKey={key}
+                          rule={props.rules[key] as SettingRule}
+                          nested
+                        />
+                      )}
+                    </For>
+                  </Show>
+                </>
+              );
+            }}
+          </For>
+        </List>
+      </Show>
       <Show when={custom().length > 0}>
         <List heading={ctx.t("providers.custom")}>
           <For each={custom()}>{(entry) => <CustomRow {...props} entry={entry} />}</For>
@@ -1258,7 +1490,7 @@ function FileOnlyView(props: SectionProps) {
   };
   return (
     <List>
-      <For each={fileOnlyKeys(props.rules)}>
+      <For each={fileOnlyKeys(props.rules).filter(props.matches)}>
         {(key) => {
           const words = settingWords(ctx, key);
           return (
@@ -1321,33 +1553,37 @@ function FileOnlyView(props: SectionProps) {
 }
 
 /** What OpenCode keeps: the Quota tab's open state, and the theme the colors follow. */
-function OpenCodeView(props: SectionProps) {
+export function OpenCodeView(props: Pick<SectionProps, "ctx" | "panel" | "matches">) {
   const { ctx } = props;
   return (
     <List>
-      <Row
-        ctx={ctx}
-        action={`${SETTINGS_PAGE_ID}.opencode.panel`}
-        title={ctx.t("opencode.panel")}
-        description={ctx.t("opencode.panel.description")}
-      >
-        <ctx.ui.Switch
-          label={ctx.t("opencode.panel")}
-          hideLabel
-          checked={props.panel.open()}
-          onChange={(open) => props.panel.set(open)}
-        />
-      </Row>
-      <Row
-        ctx={ctx}
-        action={`${SETTINGS_PAGE_ID}.opencode.theme`}
-        title={ctx.t("opencode.theme")}
-        description={ctx.t("opencode.theme.description")}
-      >
-        <ctx.ui.Button onClick={() => ctx.layout?.settings("appearance")}>
-          {ctx.t("opencode.openSettings")}
-        </ctx.ui.Button>
-      </Row>
+      <Show when={props.matches("opencode.panel")}>
+        <Row
+          ctx={ctx}
+          action={`${SETTINGS_PAGE_ID}.opencode.panel`}
+          title={ctx.t("opencode.panel")}
+          description={ctx.t("opencode.panel.description")}
+        >
+          <ctx.ui.Switch
+            label={ctx.t("opencode.panel")}
+            hideLabel
+            checked={props.panel.open()}
+            onChange={(open) => props.panel.set(open)}
+          />
+        </Row>
+      </Show>
+      <Show when={props.matches("opencode.theme")}>
+        <Row
+          ctx={ctx}
+          action={`${SETTINGS_PAGE_ID}.opencode.theme`}
+          title={ctx.t("opencode.theme")}
+          description={ctx.t("opencode.theme.description")}
+        >
+          <ctx.ui.Button onClick={() => ctx.layout?.settings("appearance")}>
+            {ctx.t("opencode.openSettings")}
+          </ctx.ui.Button>
+        </Row>
+      </Show>
     </List>
   );
 }

@@ -22,13 +22,13 @@ const SYSTEM_SWITCHES: ReadonlyArray<SystemSwitch> = [
     key: "system.oldCommands",
     group: "Commands",
     title: "Old command names",
-    note: "the 4.x and 5.x /tokens_* names; the / list changes after a restart",
+    note: "4.x/5.x /tokens_* commands; / list updates after restart",
   },
   {
     key: "system.exportFile",
     group: "For other tools",
     title: "Quota file (JSON)",
-    note: "for status bars and scripts; the opencode-quota CLI works either way",
+    note: "for status bars and scripts; opencode-quota CLI works either way",
   },
   { key: "system.telemetry", group: "For other tools", title: "OpenTelemetry metrics" },
 ];
@@ -95,8 +95,8 @@ export function createPluginTab(api: WindowHost, settings: SettingsEditor, copy:
     const report = status();
     if (report.state !== "ready") return;
     copy(report.text, "Status report", {
-      copied: "Copied. Paste it into a GitHub issue.",
-      failed: "This terminal doesn't allow copying; select the text instead.",
+      copied: "Copied.",
+      failed: "Copy unavailable; select text manually.",
     });
   }
 
@@ -111,7 +111,7 @@ export function createPluginTab(api: WindowHost, settings: SettingsEditor, copy:
       title: "Copy the report",
       value: () => "copy",
       run: copyReport,
-      note: () => "then paste it into a GitHub issue",
+      note: () => "for GitHub issues",
     };
     const switches = SYSTEM_SWITCHES.flatMap(({ key, group, title, note }, index): OptionLine[] => {
       const on = settings.savedSwitch(key);
@@ -142,6 +142,11 @@ export function createPluginTab(api: WindowHost, settings: SettingsEditor, copy:
       void loadStatus(sessionID);
       settings.loadSaved().catch(() => {});
       setSelected("copy");
+    },
+    switches: () => lines().filter((line) => line.id !== "copy"),
+    selected,
+    selectSwitch(id: string): void {
+      setSelected(id);
     },
     /** ↑↓: the next line; false past the first or last one, where the window scrolls. */
     select(delta: number): boolean {

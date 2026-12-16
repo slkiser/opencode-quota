@@ -30,7 +30,13 @@ import { KEY_LAYERS } from "../key-layers.js";
 import type { SurfaceHost } from "../sidebar.js";
 import type { Theme } from "../theme.js";
 import { type CopyWithToast, createPluginTab } from "./plugin-tab.js";
-import { isSettingsTab, pagesRoom, SETTINGS_GROUPS, type SettingsEditor } from "./settings.js";
+import {
+  scrollToSetting,
+  isSettingsTab,
+  pagesRoom,
+  SETTINGS_GROUPS,
+  type SettingsEditor,
+} from "./settings.js";
 import { Choice, createUsageTab, USAGE_RAIL_WIDTH, type UsageChoice } from "./usage.js";
 import { LimitsView } from "./views.js";
 
@@ -316,6 +322,11 @@ export function createQuotaWindow(
 
   /** Esc or Close. With unsaved settings the bottom bar asks first. */
   function close(): void {
+    if (settings.searching()) {
+      settings.stopSearch();
+      windowBox?.focus();
+      return;
+    }
     if (settings.askBeforeClose()) return;
     settings.setTab(undefined);
     setTab(undefined);
@@ -398,8 +409,14 @@ export function createQuotaWindow(
       target: () => windowBox,
       priority: KEY_LAYERS.window,
       // While a Settings line takes typed text, the keys go to its input.
-      enabled: () => !settings.typing(),
+      enabled: () => !settings.typing() && !settings.searching(),
       commands: [
+        {
+          bind: "/",
+          title: "Search settings",
+          group: KEYS,
+          run: () => settings.startSearch(tab()),
+        },
         { bind: "up", title: "Previous line", group: KEYS, run: () => select(-1) },
         { bind: "down", title: "Next line", group: KEYS, run: () => select(1) },
         {
@@ -435,11 +452,17 @@ export function createQuotaWindow(
       return isSettingsTab(shown) ? shown : undefined;
     };
     const viewHint = () => windowHint(tab(), host.display().layout.evenUse);
-    const hint = () =>
-      settings.hint(tab() ?? "", hasKeyboard()) ??
-      (hasKeyboard()
-        ? viewHint()
-        : "The keyboard is somewhere else (the message box, a dialog). Click this box to use ↑↓ space tab esc here.");
+    const hint = () => {
+      if (settings.searching()) return "↑↓ select · enter go to setting · esc close search";
+      const prefix = hasKeyboard() && settings.canSearch(tab()) ? "/ search · " : "";
+      return (
+        prefix +
+        (settings.hint(tab() ?? "", hasKeyboard()) ??
+          (hasKeyboard()
+            ? viewHint()
+            : "The keyboard is somewhere else (the message box, a dialog). Click this box to use ↑↓ space tab esc here."))
+      );
+    };
     /**
      * Usage's own key hints while the tab or one of its dates has the keyboard, unless the
      * bottom bar asks about unsaved settings.
@@ -558,7 +581,7 @@ export function createQuotaWindow(
         paddingRight={1}
         onMouseDown={() => {
           settings.pressed();
-          if (!settings.typing()) windowBox?.focus();
+          if (!settings.typing() && !settings.searching()) windowBox?.focus();
         }}
         onSizeChange={function (this: BoxRenderable) {
           // Inside the border and the padding.
@@ -580,77 +603,103 @@ export function createQuotaWindow(
             esc
           </text>
         </box>
-        <box
-          flexDirection="row"
-          // Basis 0: the tab body gets the room left over and scrolls; it never squeezes the rest.
-          flexGrow={1}
-          flexBasis={0}
-          minHeight={0}
-          marginTop={1}
-        >
-          <Show when={tab() === "usage"}>
-            <usage.Rail />
-          </Show>
-          <Show when={settingsTab()}>
-            {(shown: () => SettingsTab) => <settings.Pages tab={shown()} showPage={showTab} />}
-          </Show>
-          {/* On a short window a Settings tab's switch and warning end at the bottom line too. */}
-          <box flexDirection="column" flexGrow={1} overflow="hidden">
-            <Show when={settingsTab()}>
-              {(shown: () => SettingsTab) => (
-                <settings.Header tab={shown()} refocus={() => windowBox?.focus()} />
-              )}
+        <Show when={!settings.searching()}>
+          <box
+            flexDirection="row"
+            // Basis 0: the tab body gets the room left over and scrolls; it never squeezes the rest.
+            flexGrow={1}
+            flexBasis={0}
+            minHeight={0}
+            marginTop={1}
+          >
+            <Show when={tab() === "usage"}>
+              <usage.Rail />
             </Show>
-            <scrollbox
-              ref={(element: ScrollBoxRenderable) => {
-                scroll = element;
-                ownScroll = element;
-              }}
-              flexGrow={1}
-              flexBasis={0}
-              minHeight={0}
-            >
-              <Show when={tab() === "system"}>
-                <plugin.View width={bodyWidth()} />
-              </Show>
-              <Show when={tab() === "limits"}>
-                <LimitsView
-                  host={host}
-                  sessionID={props.sessionID}
-                  nowMs={nowMs()}
-                  width={bodyWidth()}
-                />
-              </Show>
-              <Show when={tab() === "usage"}>
-                <usage.View width={bodyWidth() - USAGE_RAIL_WIDTH} keyTarget={() => windowBox} />
-              </Show>
+            <Show when={settingsTab()}>
+              {(shown: () => SettingsTab) => <settings.Pages tab={shown()} showPage={showTab} />}
+            </Show>
+            {/* On a short window a Settings tab's switch and warning end at the bottom line too. */}
+            <box flexDirection="column" flexGrow={1} overflow="hidden">
               <Show when={settingsTab()}>
                 {(shown: () => SettingsTab) => (
-                  <settings.Body
-                    tab={shown()}
-                    showPage={showTab}
-                    host={host}
-                    sessionID={props.sessionID}
-                    box={() => windowBox}
-                    scroll={() => scroll}
-                    width={bodyWidth() - pagesRoom(shown())}
-                    nowMs={nowMs()}
-                  />
+                  <settings.Header tab={shown()} refocus={() => windowBox?.focus()} />
                 )}
               </Show>
-            </scrollbox>
+              <scrollbox
+                ref={(element: ScrollBoxRenderable) => {
+                  scroll = element;
+                  ownScroll = element;
+                }}
+                flexGrow={1}
+                flexBasis={0}
+                minHeight={0}
+              >
+                <Show when={tab() === "system"}>
+                  <plugin.View width={bodyWidth()} />
+                </Show>
+                <Show when={tab() === "limits"}>
+                  <LimitsView
+                    host={host}
+                    sessionID={props.sessionID}
+                    nowMs={nowMs()}
+                    width={bodyWidth()}
+                  />
+                </Show>
+                <Show when={tab() === "usage"}>
+                  <usage.View width={bodyWidth() - USAGE_RAIL_WIDTH} keyTarget={() => windowBox} />
+                </Show>
+                <Show when={settingsTab()}>
+                  {(shown: () => SettingsTab) => (
+                    <settings.Body
+                      tab={shown()}
+                      showPage={showTab}
+                      host={host}
+                      sessionID={props.sessionID}
+                      box={() => windowBox}
+                      scroll={() => scroll}
+                      width={bodyWidth() - pagesRoom(shown())}
+                      nowMs={nowMs()}
+                    />
+                  )}
+                </Show>
+              </scrollbox>
+            </box>
           </box>
-        </box>
-        <box flexDirection="column" marginTop={1} flexShrink={0}>
-          <box flexDirection="row" gap={2}>
-            <settings.Buttons
-              tab={tab() ?? ""}
-              host={host}
-              sessionID={props.sessionID}
-              box={() => windowBox}
-              close={close}
+        </Show>
+        <Show when={settings.searching()}>
+          {(_active: () => boolean) => (
+            <settings.Search
+              snapshot={host.quota.snapshot(props.sessionID)}
+              nowMs={nowMs()}
+              switches={plugin.switches()}
+              refocus={() => {
+                windowBox?.focus();
+                if (tab() === "system" && plugin.selected()) {
+                  queueMicrotask(() => scrollToSetting(scroll, plugin.selected()));
+                }
+              }}
+              jump={(target) => {
+                showTab(target.tab);
+                if (target.tab === "system") {
+                  plugin.selectSwitch(target.id);
+                  queueMicrotask(() => scrollToSetting(scroll, target.id));
+                }
+              }}
             />
-          </box>
+          )}
+        </Show>
+        <box flexDirection="column" marginTop={1} flexShrink={0}>
+          <Show when={!settings.searching()}>
+            <box flexDirection="row" gap={2}>
+              <settings.Buttons
+                tab={tab() ?? ""}
+                host={host}
+                sessionID={props.sessionID}
+                box={() => windowBox}
+                close={close}
+              />
+            </box>
+          </Show>
           <Show
             when={usageHints()}
             fallback={

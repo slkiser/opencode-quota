@@ -613,6 +613,63 @@ describe("quota window: the Settings tabs on the keyboard", () => {
     return { tui, windowTree };
   }
 
+  it("filters across pages, moves among hits and jumps to the selected line without editing", async () => {
+    const { tui, windowTree } = await openSettings("Colors");
+    tui.press("window", "/");
+    const input = findAll(windowTree(), (node) => node.type === "input")[0];
+    input.props.onInput(".runsout");
+    expect(words(windowTree())).toEqual(
+      expect.arrayContaining(["[Sidebar]", "[Collapsed]", "[Toast]", "[Status line]"]),
+    );
+    expect(words(windowTree())).not.toContain("[Colors]");
+    tui.press("typing", "down");
+    tui.press("typing", "down");
+    tui.press("typing", "up");
+    tui.press("typing", "return");
+    const tree = windowTree();
+    expect(activeLabels(tree)).toEqual(expect.arrayContaining(["Layout", "Collapsed"]));
+    expect(litSettingLines(tree)).toEqual(["collapsed.runsOut"]);
+    expect(tui.settings.searching()).toBe(false);
+    expect(tui.display.server.dirty()).toBe(false);
+  });
+
+  it("opens from Plugin, leaves empty results alone, and restores focus on escape", async () => {
+    const { tui, windowTree } = await openSettings("Plugin");
+    tui.press("window", "/");
+    const input = findAll(windowTree(), (node) => node.type === "input")[0];
+    input.props.onInput("zzzzzz");
+    expect(words(windowTree())).toContain("No matches");
+    tui.press("typing", "return");
+    expect(tui.settings.searching()).toBe(true);
+    tui.press("typing", "escape");
+    expect(tui.keyboard.current).toMatchObject({ type: "box", props: { focusable: true } });
+    expect(litSettingLines(windowTree())).toEqual(["copy"]);
+    tui.press("window", "/");
+    findAll(windowTree(), (node) => node.type === "input")[0].props.onInput("system.telemetry");
+    windowTree();
+    tui.press("typing", "return");
+    expect(litSettingLines(windowTree())).toEqual(["system.telemetry"]);
+    expect(tui.saveCalls).toEqual([]);
+  });
+
+  it("keeps slash out of line editing, discard confirmation and view-only tabs", async () => {
+    const { tui, windowTree } = await openSettings("Colors");
+    const line = settingLine(windowTree(), "colors.good")[0];
+    line.props.onMouseDown({ button: 0 });
+    tui.press("tab", "e");
+    expect(tui.settings.typing()).toBe(true);
+    expect(tui.press("window", "/")).toBe(false);
+    tui.press("typing", "escape");
+    tui.press("tab", "right");
+    tui.press("window", "escape");
+    expect(words(windowTree())).toContain("Keep your changes?");
+    expect(tui.press("window", "/")).toBe(false);
+    tui.press("confirmClose", "escape");
+    tui.quotaWindow.open("limits");
+    expect(tui.press("window", "/")).toBe(false);
+    expect(tui.settings.searching()).toBe(false);
+  });
+
   it.each([
     { page: "All places", heading: " Preset", line: "Layout preset" },
     {

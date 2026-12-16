@@ -8,6 +8,7 @@ import type { QuotaSnapshot, QuotaWindow } from "../../core/types.js";
 import { ALL_PROVIDERS, WINDOWS } from "../../core/windows.js";
 import type { CustomProviderSwitch } from "../../settings/index.js";
 import { CHANGED_SINCE_REVIEW } from "../../settings/schema.js";
+import type { SearchableSetting } from "../../settings/search.js";
 import type { Surface, WindowChoice } from "../../view/select.js";
 import type { ColorRole } from "../../view/text.js";
 import {
@@ -79,6 +80,8 @@ export function settingsPage(input: {
   snapshot: QuotaSnapshot | undefined;
   host: PageHost;
   refocus: () => void;
+  /** Search lists every field. A jump can reveal a field without enabling its provider. */
+  reveal?: true | string;
 }) {
   const { tab, draft, snapshot, host, refocus } = input;
   const server = draft.server;
@@ -232,7 +235,10 @@ export function settingsPage(input: {
           ticked && isTicked(savedOff, id) && snapshot && !found.includes(id) ? "not set up" : "",
         cycle: () => server.set(PROVIDERS_KEY, withTick(off(), id, !ticked)),
       };
-      const nested = ticked ? FIELDS.filter((field) => field.provider === id) : [];
+      const nested = FIELDS.filter(
+        (field) =>
+          field.provider === id && (ticked || input.reveal === true || input.reveal === field.path),
+      );
       return [tick, ...nested.map(fieldLine)];
     });
     return [
@@ -354,4 +360,65 @@ export function settingsPage(input: {
       resetPage(server, tab);
     },
   };
+}
+
+export type SettingTarget = SearchableSetting & {
+  tab: SettingsTab | "system";
+  section: string;
+  value: string;
+};
+
+/** Build from real page lines so selection ids, current values and the tree stay in sync. */
+export function pageSearchItems(
+  info: { tab: SettingsTab; title: string; switchTitle?: string },
+  page: SettingsPage,
+  shown: ReturnType<DisplayStore["shown"]>,
+  nowMs: number,
+): SettingTarget[] {
+  const { tab, title: section } = info;
+  const items: SettingTarget[] = [];
+  if (page.surface && info.switchTitle) {
+    items.push({
+      tab,
+      section,
+      id: SWITCH_ID,
+      key: `${page.surface}.show`,
+      title: info.switchTitle,
+      value: shown[page.surface].show ? "on" : "off",
+    });
+  }
+  let group = "";
+  for (const line of page.options) {
+    group = line.group ?? group;
+    const field = FIELDS.find((item) => item.path === line.id);
+    const keywords = [group, ...(field?.values.map(field.show) ?? [])];
+    if (field?.provider) {
+      const parent = page.options.find((item) => item.id === `provider.${field.provider}`);
+      if (parent) keywords.push(parent.title.slice(4));
+    }
+    if (line.tick) keywords.push(PROVIDERS_KEY, line.id.slice("provider.".length));
+    if (line.id.startsWith("custom.")) keywords.push("providers.custom");
+    items.push({
+      id: line.id,
+      key: line.id,
+      tab,
+      section,
+      title: line.tick ? line.title.slice(4) : line.title,
+      value: line.value(),
+      description: field?.note ?? line.note?.(),
+      keywords,
+    });
+  }
+  for (const line of page.tree(nowMs)) {
+    items.push({
+      id: lineKey(line.id),
+      tab,
+      section,
+      key: line.id,
+      title: line.label,
+      value: line.hidden ? "hidden" : "shown",
+      keywords: [line.providerId],
+    });
+  }
+  return items;
 }

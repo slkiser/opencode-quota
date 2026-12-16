@@ -4,11 +4,14 @@
  * quota RPC), the presets, and the settings a section's Reset puts back. The rules decide every
  * key, kind, range and default; this map only groups and labels them. Pure.
  */
+import type { QuotaRpcSettingsOutput } from "../rpc.js";
 import type { SettingRule, SurfaceSettings } from "../settings/display.js";
+import { searchSettings, type SearchableSetting } from "../settings/search.js";
 import { THEME_COLOR_NAMES } from "../settings/shared.js";
 import { PROVIDERS_KEY } from "../tui/settings-draft.js";
 import { PRESET_CHOICES, type PresetName } from "../view/presets.js";
 import type { Surface } from "../view/select.js";
+import { en } from "./i18n.js";
 
 export type SectionId =
   | "places"
@@ -377,4 +380,113 @@ export function changedSettings(
   return keys
     .filter((key) => JSON.stringify(at(before, key)) !== JSON.stringify(at(after, key)))
     .map((key) => [key, at(after, key)]);
+}
+
+type DesktopSetting = SearchableSetting & { group: Section; parent?: string };
+type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+/** Search the same translated words and rule choices the page displays. IDs follow data-action. */
+export function desktopSettingsIndex(
+  rules: Readonly<Record<string, SettingRule>>,
+  saved: Pick<QuotaRpcSettingsOutput, "providers" | "custom">,
+  t: Translate,
+): DesktopSetting[] {
+  const items: DesktopSetting[] = [];
+  for (const group of SECTIONS) {
+    const section = `section.${group.id}`;
+    const alias = `${section}.tui`;
+    const add = (item: SearchableSetting & { parent?: string }) => {
+      items.push({
+        ...item,
+        group,
+        section: t(section),
+        keywords: [...(item.keywords ?? []), ...(Object.hasOwn(en, alias) ? [t(alias)] : [])],
+      });
+    };
+    const setting = (key: string, rule: SettingRule, provider?: { id: string; label: string }) => {
+      const control = controlFor(key, rule);
+      const keywords: string[] = [];
+      if (control.kind === "select" || control.kind === "color") {
+        for (const { value, words } of control.options) {
+          keywords.push(Object.hasOwn(en, words.key) ? t(words.key, words.params) : String(value));
+        }
+      }
+      if (control.kind === "color") keywords.push(t("settings.custom"));
+      if (control.kind === "number" && control.word)
+        keywords.push(control.word, t("settings.fixed"));
+      if (TUI_ONLY.has(key)) keywords.push(t("settings.tuiOnly"));
+      if (provider) keywords.push(provider.label, provider.id);
+      const name = `setting.${key}`;
+      const description = `${name}.description`;
+      add({
+        id: key,
+        key,
+        title: Object.hasOwn(en, name) ? t(name) : key,
+        description: Object.hasOwn(en, description) ? t(description) : undefined,
+        keywords,
+        parent: provider && `provider.${provider.id}`,
+      });
+    };
+
+    if (group.id === "providers") {
+      for (const provider of saved.providers) {
+        add({
+          id: `provider.${provider.id}`,
+          key: PROVIDERS_KEY,
+          title: provider.label,
+          keywords: [provider.id],
+        });
+        for (const key of PROVIDER_KEYS[provider.id] ?? []) {
+          if (rules[key]) setting(key, rules[key], provider);
+        }
+      }
+      for (const entry of saved.custom) {
+        add({
+          id: `custom.${entry.id}`,
+          key: "providers.custom",
+          title: entry.label,
+          keywords: [entry.id],
+        });
+      }
+    } else if (group.id === "file") {
+      for (const key of fileOnlyKeys(rules)) setting(key, rules[key]);
+    } else if (group.id === "opencode") {
+      for (const key of ["opencode.panel", "opencode.theme"]) {
+        add({ id: key, key, title: t(key), description: t(`${key}.description`) });
+      }
+    } else {
+      if (group.preset) {
+        const id = `preset.${group.preset}`;
+        add({
+          id,
+          title: t(id),
+          description: t("preset.description"),
+          keywords: presetNames(group.preset).map((name) => t(`${id}.${name}`)),
+        });
+      }
+      for (const row of sectionRows(group, rules)) setting(row.key, row.rule);
+      if (group.editor) {
+        const names = group.editor === "sidebar" || group.editor === "toast";
+        add({
+          id: `editor.${group.editor}`,
+          title: t(names ? "editor.summaryNames" : "editor.summaryWindow"),
+          keywords: editorKeys(group.editor, rules),
+        });
+      }
+    }
+  }
+  return items;
+}
+
+/** Group by the first (highest ranked) hit. Parent switches give context without inflating the count. */
+export function desktopMatches(index: readonly DesktopSetting[], query: string) {
+  const hits = searchSettings(index, query);
+  const ids = new Set<string>();
+  const sections = new Set<Section>();
+  for (const hit of hits) {
+    sections.add(hit.group);
+    ids.add(hit.id);
+    if (hit.parent) ids.add(hit.parent);
+  }
+  return { sections: [...sections], ids, count: hits.length };
 }
