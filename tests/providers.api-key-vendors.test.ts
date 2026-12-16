@@ -519,19 +519,27 @@ describe("DeepSeek and Ollama Cloud stored keys", () => {
     },
   );
 
-  it.each(STORED_KEY_VENDORS)(
-    "$id uses an env key alone, before the stored keys",
-    async (vendor) => {
-      setKey(vendor.id);
-      world.storeLogins([keyLogin("work", vendor.id, "work-key", { label: "work" })]);
+  it.each(STORED_KEY_VENDORS)("$id uses the stored keys before an env key", async (vendor) => {
+    setKey(vendor.id);
+    world.storeLogins([keyLogin("work", vendor.id, "work-key", { label: "work" })]);
 
-      expect(await fetchKeysAndAccounts(vendor.id, vendor.reply, vendor.rowId)).toEqual({
-        keys: [`Bearer ${KEY}`],
-        accounts: [undefined],
-        error: null,
-      });
-    },
-  );
+    expect(await fetchKeysAndAccounts(vendor.id, vendor.reply, vendor.rowId)).toEqual({
+      keys: ["Bearer work-key"],
+      accounts: ["work"],
+      error: null,
+    });
+  });
+
+  it.each(STORED_KEY_VENDORS)("$id uses an env key alone without a stored key", async (vendor) => {
+    setKey(vendor.id);
+    world.storeLogins([]);
+
+    expect(await fetchKeysAndAccounts(vendor.id, vendor.reply, vendor.rowId)).toEqual({
+      keys: [`Bearer ${KEY}`],
+      accounts: [undefined],
+      error: null,
+    });
+  });
 });
 
 describe("availability and model matching", () => {

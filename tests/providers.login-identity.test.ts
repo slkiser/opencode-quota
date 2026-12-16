@@ -243,7 +243,7 @@ describe.each(VENDORS)("$providerId login list", (vendor) => {
   });
 });
 
-it("checks again when a config key is removed and a stored login holds the same key", async () => {
+it("checks again when a stored login is removed and a config key holds the same key", async () => {
   const apiKey = (key?: string) =>
     world.writeConfigFile(
       "opencode.json",
@@ -253,14 +253,14 @@ it("checks again when a config key is removed and a stored login holds the same 
   apiKey("same-key");
   world.storeLogins([keyLogin("work", "deepseek", "same-key", { label: "work" })]);
   const store = storeFor("deepseek");
-  const fromConfig = await store.refresh({ reason: "manual" });
+  const fromLogin = await store.refresh({ reason: "manual" });
 
-  apiKey(undefined);
+  world.storeLogins([]);
   store.invalidateIdentity();
-  const fromLogin = await store.refresh({ reason: "poll" });
+  const fromConfig = await store.refresh({ reason: "poll" });
   await store.dispose();
 
-  expect([accounts(fromConfig), accounts(fromLogin)]).toEqual([[undefined], ["work"]]);
+  expect([accounts(fromLogin), accounts(fromConfig)]).toEqual([["work"], [undefined]]);
 });
 
 const POSIX_IDENTITY_STORAGE = process.platform !== "win32" && typeof process.getuid === "function";

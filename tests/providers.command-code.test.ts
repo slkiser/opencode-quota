@@ -137,12 +137,21 @@ it.each(["whoami", "credits"])(
   },
 );
 
-it("uses the environment key before saved logins", async () => {
+it("uses the saved login before the environment key", async () => {
   storedKey();
   process.env.CMD_API_KEY = "env-fixture-key";
   const http = fakeHttp((url) => (url.includes("whoami") ? { success: true, org: null } : CREDITS));
   expect((await fetchRows(provider)).rows).toHaveLength(2);
   expect(http).toHaveBeenCalledTimes(2);
+  for (const [, init] of http.mock.calls) {
+    expect(requestHeader(init, "Authorization")).toBe("Bearer fixture-key");
+  }
+});
+
+it("uses the environment key when there is no saved login", async () => {
+  process.env.CMD_API_KEY = "env-fixture-key";
+  const http = fakeHttp((url) => (url.includes("whoami") ? { success: true, org: null } : CREDITS));
+  expect((await fetchRows(provider)).rows).toHaveLength(2);
   for (const [, init] of http.mock.calls) {
     expect(requestHeader(init, "Authorization")).toBe("Bearer env-fixture-key");
   }
