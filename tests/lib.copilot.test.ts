@@ -350,6 +350,67 @@ describe("Copilot OAuth internal user quota", () => {
       }),
     ],
     [
+      "reports AI credits used on an unlimited seat when credits_used is positive",
+      {
+        copilot_plan: "business",
+        ...snapshot({
+          entitlement: 0,
+          remaining: 0,
+          percent_remaining: 100,
+          unlimited: true,
+          credits_used: 2111,
+        }),
+      },
+      {
+        success: true,
+        mode: "user_quota",
+        unit: "ai_credits",
+        used: 2111,
+        authority: "provider_reported",
+        plan: "business",
+        resetTimeIso: "2026-02-01T00:00:00.000Z",
+      },
+    ],
+    [
+      "reports zero AI credits used on an unlimited seat when credits_used is 0",
+      {
+        copilot_plan: "enterprise",
+        ...snapshot({
+          entitlement: 0,
+          remaining: 0,
+          percent_remaining: 100,
+          unlimited: true,
+          credits_used: 0,
+        }),
+      },
+      {
+        success: true,
+        mode: "user_quota",
+        unit: "ai_credits",
+        used: 0,
+        authority: "provider_reported",
+        plan: "enterprise",
+        resetTimeIso: "2026-02-01T00:00:00.000Z",
+      },
+    ],
+    ...[-1, "2111", null].map((creditsUsed): [string, Record<string, unknown>, unknown] => [
+      `keeps unlimited seat as Unlimited when credits_used is ${String(creditsUsed)}`,
+      {
+        copilot_plan: "business",
+        ...snapshot({ unlimited: true, credits_used: creditsUsed }),
+      },
+      {
+        success: true,
+        mode: "user_quota",
+        unit: "premium_interactions",
+        used: 0,
+        authority: "provider_reported",
+        unlimited: true,
+        plan: "business",
+        resetTimeIso: "2026-02-01T00:00:00.000Z",
+      },
+    ]),
+    [
       "does not derive a percentage from zero entitlement",
       snapshot({ entitlement: 0, remaining: 0, unlimited: false }),
       expect.objectContaining({ success: true, mode: "user_plan" }),
