@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import type { QuotaProviderContext } from "../src/lib/entries.js";
+import { createRuntimeProviderIdResolver } from "../src/lib/runtime-provider-ids.js";
+import type { CopilotQuotaResult } from "../src/lib/types.js";
 import { copilotProvider } from "../src/providers/copilot.js";
 import {
   expectAttemptedWithErrorLabel,
@@ -34,6 +37,26 @@ vi.mock("../src/lib/copilot.js", () => ({
     remainingTotalsState: "not_available",
   })),
 }));
+
+function createProviderFetchContext(
+  overrides: Partial<QuotaProviderContext["config"]> = {},
+): QuotaProviderContext {
+  const client: QuotaProviderContext["client"] = {
+    config: {
+      providers: async () => ({ data: { providers: [] } }),
+      get: async () => ({ data: {} }),
+    },
+  };
+  return {
+    client,
+    resolveRuntimeProviderIds: createRuntimeProviderIdResolver(client),
+    config: {
+      cursorPlan: "none",
+      enabledProviders: "auto",
+      ...overrides,
+    },
+  };
+}
 
 describe("copilot provider", () => {
   it("returns attempted:false when Copilot accounting is unavailable", async () => {
@@ -175,7 +198,7 @@ describe("copilot provider", () => {
     "renders unlimited seats with reported AI credits as $expectedValue (#577)",
     async ({ used, expectedValue }) => {
       const { queryCopilotQuota } = await import("../src/lib/copilot.js");
-      (queryCopilotQuota as any).mockResolvedValueOnce({
+      vi.mocked(queryCopilotQuota).mockResolvedValueOnce({
         success: true,
         mode: "user_quota",
         unit: "ai_credits",
@@ -186,7 +209,7 @@ describe("copilot provider", () => {
         resetTimeIso: "2026-02-01T00:00:00.000Z",
       });
 
-      const out = await copilotProvider.fetch({} as any);
+      const out = await copilotProvider.fetch(createProviderFetchContext());
       expectAttemptedWithNoErrors(out);
       expect(visibleEntries(out.entries, "copilot")).toEqual([
         {
@@ -207,7 +230,7 @@ describe("copilot provider", () => {
     },
   );
 
-  it.each([
+  it.each<{ result: CopilotQuotaResult; expectedName: string }>([
     {
       result: {
         success: true,
@@ -238,9 +261,9 @@ describe("copilot provider", () => {
     "keeps Unlimited when an unlimited seat has no valid reported AI credits",
     async ({ result, expectedName }) => {
       const { queryCopilotQuota } = await import("../src/lib/copilot.js");
-      (queryCopilotQuota as any).mockResolvedValueOnce(result);
+      vi.mocked(queryCopilotQuota).mockResolvedValueOnce(result);
 
-      const out = await copilotProvider.fetch({} as any);
+      const out = await copilotProvider.fetch(createProviderFetchContext());
       expectAttemptedWithNoErrors(out);
       expect(visibleEntries(out.entries, "copilot")).toEqual([
         {

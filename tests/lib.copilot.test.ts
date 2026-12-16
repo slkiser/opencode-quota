@@ -299,7 +299,7 @@ describe("GitHub Copilot AI Credit accounting", () => {
       });
       vi.stubGlobal(
         "fetch",
-        vi.fn(async () =>
+        vi.fn<typeof fetch>(async () =>
           json(
             copilotUser({
               copilot_plan: "business",
@@ -314,7 +314,7 @@ describe("GitHub Copilot AI Credit accounting", () => {
               },
             }),
           ),
-        ) as any,
+        ),
       );
 
       const { queryCopilotQuota } = await import("../src/lib/copilot.js");
@@ -339,7 +339,7 @@ describe("GitHub Copilot AI Credit accounting", () => {
       });
       vi.stubGlobal(
         "fetch",
-        vi.fn(async () =>
+        vi.fn<typeof fetch>(async () =>
           json(
             copilotUser({
               copilot_plan: "business",
@@ -351,7 +351,7 @@ describe("GitHub Copilot AI Credit accounting", () => {
               },
             }),
           ),
-        ) as any,
+        ),
       );
 
       const { queryCopilotQuota } = await import("../src/lib/copilot.js");
