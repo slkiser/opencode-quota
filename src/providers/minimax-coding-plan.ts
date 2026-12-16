@@ -35,6 +35,9 @@ const REQUEST_UNIT = { kind: "count", unit: "request" } as const;
 
 type MiniMaxQuotaEndpointId = "international" | "china";
 
+/** `base_resp.status_code` for an account with no plan: the plan is gone, not the read. */
+const MINIMAX_NO_PLAN_STATUS = 2062;
+
 const MINIMAX_QUOTA_URLS: Readonly<Record<MiniMaxQuotaEndpointId, string>> = {
   international: "https://api.minimax.io/v1/api/openplatform/coding_plan/remains",
   // CN Token Plan docs use this path on minimaxi.com; api.minimaxi.com returns MiniMax base_resp auth errors for it.
@@ -227,6 +230,8 @@ async function queryMiniMaxQuota(
 
   try {
     const payload = reply.json as MiniMaxApiResponse;
+    // A plan that no longer exists is an absence: no account, no error, nothing to back off on.
+    if (payload.base_resp?.status_code === MINIMAX_NO_PLAN_STATUS) return { rows: [] };
     if (payload.base_resp?.status_code !== 0) {
       return {
         error: `MiniMax API error: ${sanitizeMiniMaxMessage(payload.base_resp?.status_msg ?? "unknown")}`,
@@ -284,7 +289,12 @@ async function fetchMiniMaxQuota(
           : { rows: result.rows, errors: [] };
       },
     });
-    return { ...stored, debug };
+    // Every login answered with nothing to show (a plan that is gone): an answer, so the rows are
+    // cleared and the provider is left off every surface rather than reported as unreadable.
+    const nothing = stored.accounts.every(
+      (account) => account.rows.length === 0 && account.errors.length === 0,
+    );
+    return { ...stored, debug, ...(stored.attempted && nothing ? { empty: true as const } : {}) };
   }
 
   const result = await query(keys.envOrConfig.key);
@@ -300,6 +310,7 @@ async function fetchMiniMaxQuota(
     attempted: true,
     accounts: [{ name: spec.label, rows: result.rows, errors: [] }],
     debug,
+    ...(result.rows.length === 0 ? { empty: true as const } : {}),
   };
 }
 

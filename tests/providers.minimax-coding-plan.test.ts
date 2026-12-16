@@ -139,6 +139,36 @@ describe.each(ENDPOINTS)("MiniMax $endpoint", (endpoint) => {
     expect(fetched.debug).toContainEqual({ key: "error", value: `${name}: ${message}` });
   });
 
+  it("shows nothing, not an error, when the account has no plan left", async () => {
+    process.env[envVar] = "env-key";
+    fakeHttp(() => ({
+      model_remains: null,
+      base_resp: { status_code: 2062, status_msg: "no active token plan subscription" },
+    }));
+
+    const fetched = await fetchRows(provider);
+
+    // An answer with nothing to show: rows cleared, no error, and the provider left off surfaces.
+    expect(fetched.rows).toEqual([]);
+    expect(fetched.error).toBeUndefined();
+    expect(fetched.empty).toBe(true);
+    expect(fetched.debug).not.toContainEqual(expect.objectContaining({ key: "error" }));
+  });
+
+  it("shows nothing for a stored login whose plan is gone", async () => {
+    world.storeLogins([keyLogin("work", integrationId, "work-key", { label: "Work", updated: 3 })]);
+    fakeHttp(() => ({
+      model_remains: null,
+      base_resp: { status_code: 2062, status_msg: "no active token plan subscription" },
+    }));
+
+    const fetched = await fetchRows(provider);
+
+    expect(fetched.rows).toEqual([]);
+    expect(fetched.error).toBeUndefined();
+    expect(fetched.empty).toBe(true);
+  });
+
   it("queries each stored key as its own account, a broken login first", async () => {
     world.storeLogins([
       keyLogin("work", integrationId, "work-key", { label: "Work", updated: 3 }),
