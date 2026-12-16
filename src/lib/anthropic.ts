@@ -1211,46 +1211,38 @@ export async function hasAnthropicCredentialsConfigured(
   return configured.some(Boolean);
 }
 
-type ClaudeFolderIdentityResult =
-  | { kind: "opaque" }
-  | { kind: "inactive"; identity: ResolvedAuthIdentity | null }
-  | { kind: "authenticated"; identity: ResolvedAuthIdentity | null };
-
-async function resolveSingleClaudeFolderIdentity(
+/** Fingerprint each folder independently, including CLI-only logins with no readable token. */
+async function claudeFolderIdentity(
   dir: string | undefined,
-  options: AnthropicProbeOptions,
-): Promise<ClaudeFolderIdentityResult> {
+  options: AnthropicProbeOptions & { configDirs?: ReadonlyArray<string | undefined> },
+): Promise<ResolvedAuthIdentity | null> {
   return await withClaudeConfigDir(dir, async () => {
-    let localDiagnostics: AnthropicLocalDiagnostics;
-    try {
-      localDiagnostics = await getCachedAnthropicLocalDiagnostics(options.binaryPath);
-    } catch {
-      return { kind: "opaque" };
-    }
-    // Claude CLI quota does not expose an account identity. Keep that winning
-    // path process-local rather than risking reuse after a CLI account switch.
-    if (localDiagnostics.localQuota) return { kind: "opaque" };
-    const folderKey = dir ?? "(default)";
-    if (localDiagnostics.authStatus !== "authenticated") {
-      return {
-        kind: "inactive",
-        identity: await deriveResolvedAuthIdentity({
-          providerId: "anthropic:claude-folder-state",
-          principal: { kind: "stable-id", value: `${folderKey}:${localDiagnostics.authStatus}` },
-        }),
-      };
-    }
+    const qualifiers = [claudeConfigDir(), claudeKeychainCredentialsService()];
+    const marker = (value: string) =>
+      options.configDirs
+        ? deriveResolvedAuthIdentity({
+            providerId: "anthropic:claude-folder-state",
+            principal: { kind: "stable-id", value },
+            qualifiers,
+          })
+        : null;
 
-    const claudeCredentials = await readClaudeOAuthAccessToken();
-    if (claudeCredentials.state !== "configured") return { kind: "opaque" };
-    return {
-      kind: "authenticated",
-      identity: await deriveResolvedAuthIdentity({
-        providerId: "anthropic:claude-credentials",
-        principal: { kind: "credential", value: claudeCredentials.accessToken },
-        qualifiers: [folderKey],
-      }),
-    };
+    let local: AnthropicLocalDiagnostics;
+    try {
+      local = await getCachedAnthropicLocalDiagnostics(options.binaryPath);
+    } catch {
+      return marker("opaque");
+    }
+    if (local.localQuota) return marker("cli-quota");
+    if (local.authStatus !== "authenticated") return marker(local.authStatus);
+
+    const credentials = await readClaudeOAuthAccessToken();
+    if (credentials.state !== "configured") return marker("opaque");
+    return deriveResolvedAuthIdentity({
+      providerId: "anthropic:claude-credentials",
+      principal: { kind: "credential", value: credentials.accessToken },
+      qualifiers,
+    });
   });
 }
 
@@ -1280,39 +1272,12 @@ export async function anthropicLoginsIdentity(
     );
   }
 
-  const dirs = options.configDirs;
-  if (!dirs || (dirs.length === 1 && dirs[0] === undefined)) {
-    let localDiagnostics: AnthropicLocalDiagnostics;
-    try {
-      localDiagnostics = await getCachedAnthropicLocalDiagnostics(options.binaryPath);
-    } catch {
-      return null;
-    }
-    // Claude CLI quota does not expose an account identity. Keep that winning
-    // path process-local rather than risking reuse after a CLI account switch.
-    if (localDiagnostics.localQuota || localDiagnostics.authStatus !== "authenticated") return null;
+  // Without configured folders the standalone CLI has no persistable account for opaque quota.
+  const dirs = options.configDirs ?? [];
+  if (dirs.length <= 1) return claudeFolderIdentity(dirs[0], options);
 
-    const claudeCredentials = await readClaudeOAuthAccessToken();
-    return claudeCredentials.state === "configured"
-      ? deriveResolvedAuthIdentity({
-          providerId: "anthropic:claude-credentials",
-          principal: { kind: "credential", value: claudeCredentials.accessToken },
-        })
-      : null;
-  }
-
-  const resolved = await Promise.all(
-    dirs.map((dir) => resolveSingleClaudeFolderIdentity(dir, options)),
-  );
-  if (resolved.some((entry) => entry.kind === "opaque" || entry.identity === null)) return null;
-  if (!resolved.some((entry) => entry.kind === "authenticated")) return null;
-
-  const identities: ResolvedAuthIdentity[] = [];
-  for (const entry of resolved) {
-    if (entry.kind !== "opaque" && entry.identity !== null) {
-      identities.push(entry.identity);
-    }
-  }
+  const identities = await Promise.all(dirs.map((dir) => claudeFolderIdentity(dir, options)));
+  if (!identities.every((identity) => identity !== null)) return null;
   return composeResolvedAuthIdentities({
     providerId: "anthropic:claude-agent-folders",
     identities,

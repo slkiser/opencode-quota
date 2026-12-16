@@ -16,10 +16,12 @@ export type FetchError = { message: string; facts?: ErrorFacts };
 /**
  * One account's rows and errors. `name` is its display name, for example
  * "[Claude Work] (active)" or "Copilot (pro)": the rows take their account from it, and it
- * labels the errors in debug details. `login` is the OpenCode login the rows came from.
+ * labels the errors in debug details. `accountLabel` supplies literal row text when the name
+ * is not a legacy group. `login` identifies the login the rows came from.
  */
 export type AccountResult = {
   name: string;
+  accountLabel?: string;
   login?: string;
   rows: ProviderRow[];
   errors: FetchError[];

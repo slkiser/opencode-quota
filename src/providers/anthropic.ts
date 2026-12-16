@@ -15,7 +15,12 @@ import {
   readAnthropicLogins,
   withClaudeConfigDir,
 } from "../lib/anthropic.js";
-import { claudeAgentConfigDirs, claudeAgentFolderLabels } from "../lib/claude-agent-config.js";
+import {
+  claudeAgentConfigDirs,
+  claudeAgentFolderLabels,
+  defaultClaudeConfigDir,
+  readEnvClaudeConfigDir,
+} from "../lib/claude-agent-config.js";
 import { sanitizeDisplayText } from "../lib/display-sanitize.js";
 import type { QuotaProvider, QuotaProviderContext } from "../lib/entries.js";
 import { isCanonicalProviderAvailable } from "../lib/provider-availability.js";
@@ -250,14 +255,23 @@ async function fetchFromClaudeAgentFolders(
   const labels = claudeAgentFolderLabels(dirs);
   const results = await Promise.all(
     dirs.map(async (dir, index) => ({
-      name: `Claude ${labels[index] ?? "default"}`,
+      label: labels[index] ?? "default",
+      login: JSON.stringify([
+        "claude-agent",
+        dir ?? readEnvClaudeConfigDir() ?? defaultClaudeConfigDir(),
+      ]),
       result: await withClaudeConfigDir(dir, () => fetchFromClaudeCli(options)),
     })),
   );
   return {
     attempted: results.some(({ result }) => result.attempted),
-    accounts: results.flatMap(({ name, result }) =>
-      result.accounts.map((account) => ({ ...account, name })),
+    accounts: results.flatMap(({ label, login, result }) =>
+      result.accounts.map((account) => ({
+        ...account,
+        name: `Claude ${label}`,
+        accountLabel: label,
+        login,
+      })),
     ),
     debug: mergeFolderDebugDetails(results.map(({ result }) => result.debug)),
   };
@@ -269,8 +283,10 @@ async function fetchFromClaudeAgentFolders(
  */
 const CLAUDE_CODE_RUNTIME_IDS = ["claude-code", "claude-agent"];
 
-/** Whether the selected Anthropic runtime, or the only one available, uses Claude Code's login. */
-async function usesClaudeCodeCredentials(ctx: QuotaProviderContext): Promise<boolean> {
+/** Only Claude Agent reads per-model folders. Openchamber inherits Claude Code's environment. */
+async function anthropicRuntime(
+  ctx: QuotaProviderContext,
+): Promise<"claude-agent" | "claude-code" | "anthropic"> {
   const currentProviderId = (
     ctx.config.currentProviderID ??
     resolveQuotaProviderSessionModelIdentity({ currentModel: ctx.config.currentModel ?? "" })
@@ -278,15 +294,22 @@ async function usesClaudeCodeCredentials(ctx: QuotaProviderContext): Promise<boo
   )
     ?.trim()
     .toLowerCase();
-  if (currentProviderId && CLAUDE_CODE_RUNTIME_IDS.includes(currentProviderId)) return true;
-  if (currentProviderId === "anthropic") return false;
-
+  if (
+    currentProviderId === "claude-agent" ||
+    currentProviderId === "claude-code" ||
+    currentProviderId === "anthropic"
+  ) {
+    return currentProviderId;
+  }
   try {
     const runtimeIds = await ctx.resolveRuntimeProviderIds();
-    return CLAUDE_CODE_RUNTIME_IDS.some((id) => runtimeIds.has(id)) && !runtimeIds.has("anthropic");
+    if (runtimeIds.has("anthropic")) return "anthropic";
+    if (runtimeIds.has("claude-agent")) return "claude-agent";
+    if (runtimeIds.has("claude-code")) return "claude-code";
   } catch {
-    return false;
+    // Fall back to the stored OpenCode logins.
   }
+  return "anthropic";
 }
 
 export const anthropicProvider: QuotaProvider = {
@@ -296,13 +319,14 @@ export const anthropicProvider: QuotaProvider = {
   cachePolicy: {
     kind: "resolved-auth",
     resolveScope: async (ctx) =>
-      (await usesClaudeCodeCredentials(ctx)) ? "claude-code" : "opencode-auth",
+      (await anthropicRuntime(ctx)) === "anthropic" ? "opencode-auth" : "claude-code",
     async resolveIdentity(ctx) {
-      const useClaudeCode = await usesClaudeCodeCredentials(ctx);
-      const logins = useClaudeCode ? [] : await readAnthropicLogins();
-      const configDirs = useClaudeCode
-        ? await safeClaudeAgentConfigDirs(ctx.locationDirectory)
-        : undefined;
+      const runtime = await anthropicRuntime(ctx);
+      const logins = runtime === "anthropic" ? await readAnthropicLogins() : [];
+      const configDirs =
+        runtime === "claude-agent"
+          ? await safeClaudeAgentConfigDirs(ctx.locationDirectory)
+          : undefined;
       return anthropicLoginsIdentity(logins, {
         binaryPath: ctx.config.anthropicBinaryPath,
         configDirs,
@@ -318,14 +342,15 @@ export const anthropicProvider: QuotaProvider = {
     });
     if (!providerAvailable) return false;
 
-    const useClaudeCodeCredentials = await usesClaudeCodeCredentials(ctx);
-    const configDirs = useClaudeCodeCredentials
-      ? await safeClaudeAgentConfigDirs(ctx.locationDirectory)
-      : undefined;
+    const runtime = await anthropicRuntime(ctx);
+    const configDirs =
+      runtime === "claude-agent"
+        ? await safeClaudeAgentConfigDirs(ctx.locationDirectory)
+        : undefined;
 
     return await hasAnthropicCredentialsConfigured({
       binaryPath: ctx.config?.anthropicBinaryPath,
-      useClaudeCodeCredentials,
+      useClaudeCodeCredentials: runtime !== "anthropic",
       configDirs,
     });
   },
@@ -340,9 +365,9 @@ export const anthropicProvider: QuotaProvider = {
       binaryPath: ctx.config?.anthropicBinaryPath,
       requestTimeoutMs: ctx.config?.requestTimeoutMs,
     };
-    if (await usesClaudeCodeCredentials(ctx)) {
-      return await fetchFromClaudeAgentFolders(ctx, cliOptions);
-    }
+    const runtime = await anthropicRuntime(ctx);
+    if (runtime === "claude-agent") return await fetchFromClaudeAgentFolders(ctx, cliOptions);
+    if (runtime === "claude-code") return await fetchFromClaudeCli(cliOptions);
     const logins = await readAnthropicLogins();
     if (logins.length === 0) return await fetchFromClaudeCli(cliOptions);
 

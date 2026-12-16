@@ -6,6 +6,8 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { LABEL_MAX_CODE_POINTS } from "../core/validate.js";
+import { sanitizeSingleLineDisplayText } from "./display-sanitize.js";
 import { asRecord } from "./json-guards.js";
 import { readOpenCodeConfigs } from "./opencode-config-files.js";
 
@@ -41,22 +43,17 @@ export function isDefaultClaudeConfigDir(
     : normalized === defaultDir;
 }
 
-/** `settings.configDir` as OpenCode accepts it: one folder path or a list of them. */
-function configDirValues(settings: Record<string, unknown>): string[] {
-  const value = settings["configDir"];
+/** Missing settings inherit the previous layer. An explicit empty list uses Claude's own folder. */
+function configDirValues(settings: Record<string, unknown> | null): string[] | undefined {
+  const value = settings?.["configDir"];
+  if (value === undefined) return undefined;
   const list = Array.isArray(value) ? value : [value];
-  return list.filter((item): item is string => typeof item === "string" && item.trim() !== "");
+  return list.filter((item): item is string => typeof item === "string");
 }
 
 function expandConfigDir(rawPath: string): string {
-  const trimmed = rawPath.trim();
-  const expanded =
-    trimmed === "~"
-      ? homedir()
-      : trimmed.startsWith("~/") || trimmed.startsWith("~\\")
-        ? join(homedir(), trimmed.slice(2))
-        : trimmed;
-  return resolve(expanded).normalize("NFC");
+  const path = rawPath.replace(/\{env:([^}]+)\}/gu, (_, name: string) => process.env[name] ?? "");
+  return resolve(path.startsWith("~/") ? join(homedir(), path.slice(2)) : path).normalize("NFC");
 }
 
 function dedupeKey(
@@ -76,7 +73,7 @@ function dedupeKey(
  * `settings.configDir` (else Claude's default) plus every enabled model's own `settings.configDir`.
  *
  * Within each config file, native `providers` overrides legacy `provider`. Higher-priority files
- * override or clear (`null`, `""`, or `[]`) provider-level and per-model `configDir`.
+ * override or clear (`null` or `[]`) provider-level and per-model `configDir`.
  *
  * `undefined` stands for Claude's default folder (matching OpenCode's `withoutDefaultFolder()`
  * when `CLAUDE_CONFIG_DIR` is unset).
@@ -86,46 +83,26 @@ export async function claudeAgentConfigDirs(directory: string): Promise<Array<st
   const modelEntries = new Map<string, { dirs?: string[]; disabled?: boolean }>();
 
   for (const { config } of await readOpenCodeConfigs(directory)) {
-    // Legacy `provider` first, then native `providers` overrides it within the same file.
-    for (const key of ["provider", "providers"] as const) {
-      const agent = asRecord(asRecord(config[key])?.["claude-agent"]);
-      if (!agent) continue;
+    // OpenCode migrates v1 options, then replaces whole providers with same-file v2 entries.
+    const native = asRecord(asRecord(config["providers"])?.["claude-agent"]);
+    const agent = native ?? asRecord(asRecord(config["provider"])?.["claude-agent"]);
+    if (!agent) continue;
+    const key = native ? "settings" : "options";
+    providerDirs = configDirValues(asRecord(agent[key])) ?? providerDirs;
 
-      const providerSettings = asRecord(agent["settings"]);
-      if (
-        providerSettings &&
-        Object.hasOwn(providerSettings, "configDir") &&
-        providerSettings["configDir"] !== undefined
-      ) {
-        const own = configDirValues(providerSettings);
-        providerDirs = own.length > 0 ? own : undefined;
+    for (const [modelId, rawModel] of Object.entries(asRecord(agent["models"]) ?? {})) {
+      if (rawModel === null) {
+        modelEntries.delete(modelId);
+        continue;
       }
+      const model = asRecord(rawModel);
+      if (!model) continue;
 
-      const models = asRecord(agent["models"]);
-      if (!models) continue;
-      for (const [modelId, rawModel] of Object.entries(models)) {
-        if (rawModel === null) {
-          modelEntries.delete(modelId);
-          continue;
-        }
-        const model = asRecord(rawModel);
-        if (!model) continue;
-
-        const entry = modelEntries.get(modelId) ?? {};
-        if (typeof model["disabled"] === "boolean") {
-          entry.disabled = model["disabled"];
-        }
-        const modelSettings = asRecord(model["settings"]);
-        if (
-          modelSettings &&
-          Object.hasOwn(modelSettings, "configDir") &&
-          modelSettings["configDir"] !== undefined
-        ) {
-          const own = configDirValues(modelSettings);
-          entry.dirs = own.length > 0 ? own : undefined;
-        }
-        modelEntries.set(modelId, entry);
-      }
+      const entry = modelEntries.get(modelId) ?? {};
+      if (typeof model["disabled"] === "boolean") entry.disabled = model["disabled"];
+      const dirs = configDirValues(asRecord(model[key]));
+      if (dirs !== undefined) entry.dirs = dirs;
+      modelEntries.set(modelId, entry);
     }
   }
 
@@ -137,12 +114,14 @@ export async function claudeAgentConfigDirs(directory: string): Promise<Array<st
     return envDir === undefined && isDefaultClaudeConfigDir(expanded) ? undefined : expanded;
   };
 
-  const candidates: Array<string | undefined> = [
-    ...(providerDirs ?? [undefined]),
-    ...[...modelEntries.values()].flatMap((entry) =>
-      entry.disabled === true ? [] : (entry.dirs ?? []),
-    ),
-  ];
+  const candidates: Array<string | undefined> = providerDirs?.length
+    ? [...providerDirs]
+    : [undefined];
+  for (const entry of modelEntries.values()) {
+    if (entry.disabled || !entry.dirs) continue;
+    if (entry.dirs.length === 0) candidates.push(undefined);
+    else candidates.push(...entry.dirs);
+  }
 
   const dirs: Array<string | undefined> = [];
   const seen = new Set<string>();
@@ -164,7 +143,7 @@ function cleanSegment(segment: string): string {
 function pathSegments(dir: string): string[] {
   return dir
     .split(/[\\/]+/u)
-    .map((segment) => segment.trim())
+    .map(sanitizeSingleLineDisplayText)
     .filter(Boolean);
 }
 
@@ -179,10 +158,8 @@ export function claudeAgentFolderLabels(dirs: ReadonlyArray<string | undefined>)
   const defaultDir = defaultClaudeConfigDir();
 
   const entries = dirs.map((dir) => {
-    const isDefault =
-      (dir === undefined && envDir === undefined) ||
-      (dir !== undefined && isDefaultClaudeConfigDir(dir));
     const effectiveDir = dir ?? envDir ?? defaultDir;
+    const isDefault = effectiveDir === "~/.claude" || isDefaultClaudeConfigDir(effectiveDir);
     const rawSegments = pathSegments(effectiveDir);
     const cleanedSegments = rawSegments.map(cleanSegment);
     return {
@@ -223,11 +200,30 @@ export function claudeAgentFolderLabels(dirs: ReadonlyArray<string | undefined>)
     if (!changed) break;
   }
 
-  const finalCounts = new Map<string, number>();
-  return entries.map((entry) => {
-    const key = entry.label.toLowerCase();
-    const seen = (finalCounts.get(key) ?? 0) + 1;
-    finalCounts.set(key, seen);
-    return seen === 1 ? entry.label : `${entry.label} (${seen})`;
+  // Truncation can introduce new collisions. Reserve even names that occur later in the list.
+  const labels = entries.map(({ label }) => boundedLabel(label));
+  const reserved = new Set(labels.map((label) => label.toLowerCase()));
+  const assigned = new Set<string>();
+  return labels.map((label) => {
+    let candidate = label;
+    if (assigned.has(label.toLowerCase())) {
+      let number = 2;
+      do {
+        candidate = boundedLabel(label, ` (${number++})`);
+      } while (reserved.has(candidate.toLowerCase()));
+      reserved.add(candidate.toLowerCase());
+    }
+    assigned.add(candidate.toLowerCase());
+    return candidate;
   });
+}
+
+function boundedLabel(label: string, suffix = ""): string {
+  const points = Array.from(label);
+  const limit = LABEL_MAX_CODE_POINTS - suffix.length;
+  if (points.length <= limit) return label + suffix;
+  return `${points
+    .slice(0, limit - 1)
+    .join("")
+    .trimEnd()}…${suffix}`;
 }

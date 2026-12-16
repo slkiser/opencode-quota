@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import type { ProviderSourceHost } from "../core/provider-source.js";
 import { loadSettings } from "../settings/index.js";
 import { offProviderId, PROVIDER_IDS } from "../settings/schema.js";
-import { hasAnthropicCredentialsConfigured } from "./anthropic.js";
+import { hasAnthropicCredentialsConfigured, readAnthropicLogins } from "./anthropic.js";
 import { API_KEY_VENDORS, resolveApiKeyLogin } from "./api-key-resolver.js";
 import { claudeAgentConfigDirs } from "./claude-agent-config.js";
 import {
@@ -148,10 +148,10 @@ function parseArgs(command: CliCommand, argv: string[]): ParsedArgs {
 async function loadCliAuthenticatedProviderIds(
   anthropicBinaryPath: string,
   directory: string,
-  options: { skipAnthropicProbe?: boolean } = {},
+  options: { skipClaudeCliProbe?: boolean } = {},
 ): Promise<string[]> {
   let configDirs: Array<string | undefined> | undefined;
-  if (!options.skipAnthropicProbe) {
+  if (!options.skipClaudeCliProbe) {
     try {
       configDirs = await claudeAgentConfigDirs(directory);
     } catch {
@@ -159,8 +159,11 @@ async function loadCliAuthenticatedProviderIds(
     }
   }
   const [anthropicConfigured, kimiGlobalAuth, kimiCnAuth, consoleAuth] = await Promise.all([
-    options.skipAnthropicProbe
-      ? Promise.resolve(false)
+    options.skipClaudeCliProbe
+      ? readAnthropicLogins().then(
+          (logins) => logins.length > 0,
+          () => false,
+        )
       : hasAnthropicCredentialsConfigured({ binaryPath: anthropicBinaryPath, configDirs }),
     resolveApiKeyLogin(API_KEY_VENDORS["kimi-code-plan-global"], directory),
     resolveApiKeyLogin(API_KEY_VENDORS["kimi-code-plan-cn"], directory),
@@ -190,15 +193,15 @@ export function createCliQuotaClient(params: {
       providers: async () => {
         providerIdsPromise ??= (async () => {
           const configuredIds = await loadConfiguredProviderIds(params.directory);
-          // When OpenCode config already selects `claude-agent` or `claude-code` without
-          // `anthropic`, keep that runtime unshadowed so Claude Agent configDir folders apply.
-          const skipAnthropicProbe =
+          // A Claude CLI login belongs to the declared runtime. Stored OpenCode OAuth logins
+          // still contribute their own Anthropic provider.
+          const skipClaudeCliProbe =
             configuredIds.some((id) => id === "claude-agent" || id === "claude-code") &&
             !configuredIds.includes("anthropic");
           const authenticatedIds = await loadCliAuthenticatedProviderIds(
             params.anthropicBinaryPath,
             params.directory,
-            { skipAnthropicProbe },
+            { skipClaudeCliProbe },
           );
           return [...new Set([...configuredIds, ...authenticatedIds])];
         })();

@@ -16,6 +16,7 @@ const { authMocks, mockProviders } = vi.hoisted(() => ({
 }));
 
 vi.mock("../src/lib/anthropic.js", () => ({
+  readAnthropicLogins: vi.fn(async () => []),
   hasAnthropicCredentialsConfigured: vi.fn(async () => authMocks.anthropicConfigured),
 }));
 

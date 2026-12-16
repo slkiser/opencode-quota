@@ -95,7 +95,7 @@ export function rowsFromProviderResult(
 ): ProviderFetch {
   const debug = result.debug.map((item) => detail(item.key, item.value));
   const candidates: Candidate[] = result.accounts.flatMap((account) => {
-    const accountText = accountFromGroup(providerId, account.name);
+    const accountText = account.accountLabel ?? accountFromGroup(providerId, account.name);
     return account.rows.map(({ key, ...fields }) => ({
       row: {
         ...fields,
