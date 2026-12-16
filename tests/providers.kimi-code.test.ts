@@ -161,7 +161,7 @@ describe.each(REGIONS)("Kimi Code $region", ({ provider, envVar, integrationId, 
     );
   });
 
-  it("asks only the env key when keys are also stored", async () => {
+  it("asks the stored key, not the env key, when both are set", async () => {
     process.env[envVar] = "env-key";
     world.storeLogins([keyLogin("work", integrationId, "work-key", { label: "Work" })]);
     const http = fakeHttp(() => weeklyReply(10));
@@ -169,11 +169,11 @@ describe.each(REGIONS)("Kimi Code $region", ({ provider, envVar, integrationId, 
     const fetched = await fetchRows(provider);
 
     expect(http).toHaveBeenCalledOnce();
-    expect(requestHeader(http.mock.calls[0]?.[1], "Authorization")).toBe("Bearer env-key");
+    expect(requestHeader(http.mock.calls[0]?.[1], "Authorization")).toBe("Bearer work-key");
     expect(rowSummary(fetched.rows)).toEqual([
-      [`${id}.weekly`, null, "Weekly limit", "week", 90, null],
+      [`${id}.weekly`, "Work", "Weekly limit", "week", 90, null],
     ]);
-    expect(fetched.rowLogins).toBeUndefined();
+    expect(fetched.rowLogins).toEqual(["work"]);
   });
 });
 

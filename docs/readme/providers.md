@@ -105,7 +105,7 @@ The agent saves the provider switched off: until you switch it on, it is never f
 To write one yourself, add it to `providers.custom` in `settings.jsonc` ([where](configuration.md#where-settings-live)); `/quota_status` checks it with the plugin's own validator.
 
 - **Identity:** `id` is the stable identity; add `providerId` only when it differs. A definition is on unless it has `"enabled": false`. Definitions keep file order, and `custom` in `providers.off` skips them all.
-- **Credentials:** the variable named by `apiKeyEnv`, then `provider.<providerId>.options.apiKey` in the [OpenCode config files](troubleshooting.md#opencode-config-files) (no `{env:…}` unless it names `apiKeyEnv`), then an API-key login saved in OpenCode 2 (`opencode.db`) for that provider id.
+- **Credentials:** an API-key login saved in OpenCode 2 (`opencode.db`) for that provider id (the active login OpenCode uses), then the variable named by `apiKeyEnv`, then `provider.<providerId>.options.apiKey` in the [OpenCode config files](troubleshooting.md#opencode-config-files) (no `{env:…}` unless it names `apiKeyEnv`).
 - **Models:** `modelIds` only limits `words.onlyCurrentModel` and which requests a local estimate counts. Use exact, case-sensitive model ids without the provider prefix, or leave it out to cover every model of that provider.
 - **Check interval:** optional `minIntervalMs` is a positive whole number of milliseconds between automatic checks of this definition (for example `600000` for ten minutes). OpenCode processes sharing a snapshot count from the last check of the same saved login. Skipped checks keep the last rows and error. Manual refresh and `/quota_status` check immediately.
 - **Local estimate:** 1–16 windows; `utc-day` resets at UTC midnight, `rolling` uses `durationMinutes` (up to 366 days). Every window needs `requestLimit`; `usdBudget` is optional. Each check counts the completed requests in OpenCode's own messages; nothing else is stored.
@@ -296,7 +296,7 @@ OpenCode Quota sends a fixed authenticated `GET` and waits up to `providers.chec
 
 ## API keys
 
-These providers read an API key from, in order: an environment variable, then `provider.<id>.options.apiKey` (or OpenCode 2's native `providers.<id>.settings.apiKey`) in the session's [OpenCode config files](troubleshooting.md#opencode-config-files), then an API-key login, not an OAuth sign-in, saved in OpenCode 2 (`opencode.db`).
+These providers read an API key from, in order: an API-key login, not an OAuth sign-in, saved in OpenCode 2 (`opencode.db`) (the active login OpenCode uses), then an environment variable, then `provider.<id>.options.apiKey` (or OpenCode 2's native `providers.<id>.settings.apiKey`) in the session's [OpenCode config files](troubleshooting.md#opencode-config-files). This is the order OpenCode itself uses: a saved login wins over an environment variable, and the quota plugin shows the account OpenCode is signed in as.
 
 - Config counts as in OpenCode: the highest-ranked file that sets `apiKey` decides, so `""` there (or `null` in the native form) means no key from config, even when a lower file has one. A native `providers.<id>` entry replaces the `provider.<id>` entry with the same id. A `provider.<id>` entry OpenCode 2 drops for a wrong-typed field (such as `"apiKey": null`, or a `baseURL` that is not text) sets nothing, so a lower file's key still counts.
 - A whole value `{env:NAME}` is filled in only when `NAME` is one of that provider's own variables and is set. Other templates, such as `{file:…}`, are not filled in.
@@ -508,8 +508,8 @@ Shows your account balance: one **Total balance** row per currency, never added 
 
 Each regional plan has its own key and host. A key is sent only to its own host, and a failed request is never retried on the other one.
 
-- **Kimi Code (Global)** uses `api.kimi.ai`. Key order: `KIMI_GLOBAL_API_KEY` → `provider.kimi-code-plan-global.options.apiKey` in OpenCode config → `kimi-code-plan-global` API-key login saved in OpenCode 2.
-- **Kimi Code (CN)** uses `api.kimi.com`. Key order: `KIMI_CN_API_KEY` → `KIMI_API_KEY` → `KIMI_CODE_API_KEY` → OpenCode config under `kimi-code-plan-cn`, `kimi-for-coding`, `kimi-code`, or `kimi` → an API-key login saved in OpenCode 2 under those same ids. The legacy ids `kimi-for-coding`, `kimi-code`, and `kimi` belong to the CN plan.
+- **Kimi Code (Global)** uses `api.kimi.ai`. Key order: `kimi-code-plan-global` API-key login saved in OpenCode 2 → `KIMI_GLOBAL_API_KEY` → `provider.kimi-code-plan-global.options.apiKey` in OpenCode config.
+- **Kimi Code (CN)** uses `api.kimi.com`. Key order: an API-key login saved in OpenCode 2 under `kimi-code-plan-cn`, `kimi-for-coding`, `kimi-code`, or `kimi` → `KIMI_CN_API_KEY` → `KIMI_API_KEY` → `KIMI_CODE_API_KEY` → OpenCode config under those same ids. The legacy ids `kimi-for-coding`, `kimi-code`, and `kimi` belong to the CN plan.
 
 <a id="xiaomi-mimo"></a>
 
@@ -605,11 +605,11 @@ If you are signed in to the OpenCode Console in OpenCode 2, Go first asks the Co
 
 API key order:
 
-1. `OPENCODE_API_KEY`
-2. OpenCode config: `provider.opencode-go.options.apiKey`
-3. OpenCode config fallback: `provider.opencode.options.apiKey`
-4. An `opencode-go` API-key login saved in OpenCode 2 (`opencode.db`). `opencode auth login opencode-go` creates it.
-5. A legacy `opencode` API-key login as the final fallback.
+1. An `opencode-go` API-key login saved in OpenCode 2 (`opencode.db`). `opencode auth login opencode-go` creates it.
+2. A legacy `opencode` API-key login, when no `opencode-go` login exists.
+3. `OPENCODE_API_KEY`
+4. OpenCode config: `provider.opencode-go.options.apiKey`
+5. OpenCode config fallback: `provider.opencode.options.apiKey`
 
 - Go shows when OpenCode lists `opencode-go` (an account with Go access) or one of the API keys above is set; a Console sign-in without Go adds no Go line.
 - Go shows **Five-hour**, **Weekly** and **Monthly**; a window the API reports as `rate-limited` shows as 0% left. When the Console reports no Go subscription, no Go rows appear.
