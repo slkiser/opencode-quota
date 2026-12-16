@@ -487,6 +487,57 @@ describe("TUI quota client", () => {
     warn.mockRestore();
   });
 
+  it("drops settled RPC outcomes and errors when stop() runs before the consumer microtask", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (const mode of ["resolve", "reject"] as const) {
+        const onSnapshot = vi.fn();
+        const onFailure = vi.fn();
+        const rpc = {
+          snapshot: vi.fn(() =>
+            mode === "resolve"
+              ? Promise.resolve({ snapshot: snapshot(1, 50) })
+              : Promise.reject(new Error("late snapshot failure")),
+          ),
+          refresh: vi.fn(() =>
+            mode === "resolve"
+              ? Promise.resolve({ snapshot: snapshot(2, 60) })
+              : Promise.reject(new Error("late refresh failure")),
+          ),
+          notices: vi.fn(() =>
+            mode === "resolve"
+              ? Promise.resolve({ homeLine: "Late notice" })
+              : Promise.reject(new Error("late notices failure")),
+          ),
+          command: vi.fn(),
+          events: { on: vi.fn(() => () => {}) },
+        };
+        const host = {
+          location: { directory: process.cwd() },
+          data: {},
+          client: { rpc: () => rpc },
+        };
+        const client = createQuotaClient(host, onSnapshot, onFailure);
+        const stop = client.start();
+        client.watch("ses_1");
+        client.watchHome();
+        const pendingRefresh = client.refresh("turn", "ses_1");
+        queueMicrotask(stop);
+
+        expect(await pendingRefresh).toBeUndefined();
+        await settle();
+
+        expect(client.snapshot("ses_1")).toBeUndefined();
+        expect(client.homeLine()).toBe("");
+        expect(onSnapshot).not.toHaveBeenCalled();
+        expect(onFailure).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+      }
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   describe("transient rpc.unavailable retry", () => {
     const RPC_UNAVAILABLE = { type: "rpc.unavailable", message: "RPC method not registered" };
 

@@ -436,6 +436,7 @@ export function createQuotaClient(
       client.rpc(QuotaRpc).snapshot(sessionID ? { sessionID } : {}, options),
     )
       .then((outcome) => {
+        if (at !== mount) return;
         if (outcome.status === "ok") {
           apply(outcome.value.snapshot, outcome.directory, { id: sessionID, call, read });
         } else if (outcome.status === "error") {
@@ -456,6 +457,7 @@ export function createQuotaClient(
     loadingHomeLine = call;
     void runWithUnavailableRetry(at, (options) => client.rpc(QuotaRpc).notices({}, options))
       .then((outcome) => {
+        if (at !== mount) return;
         if (outcome.status === "ok") setHomeLine(outcome.value.homeLine);
         else if (outcome.status === "error") reportFailure(outcome.error);
       })
@@ -540,7 +542,7 @@ export function createQuotaClient(
       const outcome = await runWithUnavailableRetry(at, (options) =>
         client.rpc(QuotaRpc).refresh(input, options),
       );
-      if (outcome.status === "cancelled") return undefined;
+      if (at !== mount || outcome.status === "cancelled") return undefined;
       if (outcome.status === "error") {
         if (host.client === client) onFailure(outcome.error);
         reportFailure(outcome.error);
