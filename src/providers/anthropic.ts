@@ -318,15 +318,22 @@ export const anthropicProvider: QuotaProvider = {
   minIntervalMs: 300_000,
   cachePolicy: {
     kind: "resolved-auth",
-    resolveScope: async (ctx) =>
-      (await anthropicRuntime(ctx)) === "anthropic" ? "opencode-auth" : "claude-code",
+    async resolveScope(ctx) {
+      const runtime = await anthropicRuntime(ctx);
+      const dirs =
+        runtime === "claude-agent"
+          ? await safeClaudeAgentConfigDirs(ctx.locationDirectory)
+          : [undefined];
+      const inherited = readEnvClaudeConfigDir() ?? defaultClaudeConfigDir();
+      return JSON.stringify([runtime, dirs.map((dir) => (dir ?? inherited).normalize("NFC"))]);
+    },
     async resolveIdentity(ctx) {
       const runtime = await anthropicRuntime(ctx);
       const logins = runtime === "anthropic" ? await readAnthropicLogins() : [];
       const configDirs =
         runtime === "claude-agent"
           ? await safeClaudeAgentConfigDirs(ctx.locationDirectory)
-          : undefined;
+          : [undefined];
       return anthropicLoginsIdentity(logins, {
         binaryPath: ctx.config.anthropicBinaryPath,
         configDirs,

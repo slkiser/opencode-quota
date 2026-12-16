@@ -10,7 +10,7 @@
 
 import { AsyncLocalStorage } from "async_hooks";
 import { execFile } from "child_process";
-import { createHash } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { existsSync } from "fs";
 import { readFile } from "fs/promises";
 import { homedir } from "os";
@@ -156,6 +156,8 @@ type AnthropicLocalDiagnostics = {
   checkedCommands: string[];
   message?: string;
   localQuota?: AnthropicQuotaResult;
+  credentialIdentity?: ResolvedAuthIdentity | null;
+  opaqueProbeId?: string;
 };
 
 /** A probe's value; `reuseUntilMs` ends its cache entry sooner than the usual few seconds. */
@@ -1231,18 +1233,36 @@ async function claudeFolderIdentity(
     try {
       local = await getCachedAnthropicLocalDiagnostics(options.binaryPath);
     } catch {
-      return marker("opaque");
+      return marker(randomUUID());
     }
-    if (local.localQuota) return marker("cli-quota");
-    if (local.authStatus !== "authenticated") return marker(local.authStatus);
+    if (!local.localQuota && local.authStatus !== "authenticated") {
+      return (options.configDirs?.length ?? 0) > 1 ? marker(local.authStatus) : null;
+    }
 
     const credentials = await readClaudeOAuthAccessToken();
-    if (credentials.state !== "configured") return marker("opaque");
-    return deriveResolvedAuthIdentity({
-      providerId: "anthropic:claude-credentials",
-      principal: { kind: "credential", value: credentials.accessToken },
-      qualifiers,
-    });
+    const identity =
+      credentials.state === "configured"
+        ? await deriveResolvedAuthIdentity({
+            providerId: "anthropic:claude-credentials",
+            principal: { kind: "credential", value: credentials.accessToken },
+            qualifiers,
+          })
+        : null;
+
+    // A token swap can precede expiry of both the CLI probe and its derived quota.
+    const key = claudeProbeCacheKey(resolveAnthropicBinaryPath(options.binaryPath));
+    if (local.credentialIdentity !== undefined && local.credentialIdentity !== identity) {
+      localDiagnosticsCache.delete(key);
+      local = await getCachedAnthropicLocalDiagnostics(options.binaryPath);
+    }
+    if (local.credentialIdentity === undefined) diagnosticsCache.delete(key);
+    local.credentialIdentity = identity;
+    if (identity !== null) return identity;
+
+    // No account identifier is available. Share only this probe, never a five-minute
+    // folder-wide identity (even a null store identity reuses rows in memory).
+    local.opaqueProbeId ??= randomUUID();
+    return marker(local.opaqueProbeId);
   });
 }
 

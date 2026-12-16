@@ -205,6 +205,7 @@ function bearerTokensSent(): string[] {
 }
 
 beforeEach(() => {
+  readFileMock.mockRejectedValue(ENOENT_ERROR);
   vi.stubGlobal("fetch", fetchMock);
 });
 
@@ -1582,6 +1583,73 @@ describe("Anthropic runtime credentials", () => {
     };
     return createQuotaStore({ source: (model) => loadProviderSource(host, model), file: null });
   }
+
+  it("reads credentials again when the same Claude Agent folder reports CLI quota", async () => {
+    setProcessPlatform("linux");
+    mockExecSequence([CLI_VERSION, cliQuotaStatus(10, 20), CLI_VERSION, cliQuotaStatus(60, 70)]);
+    const options = { configDirs: [join(world.root, "work")] };
+    readFileMock.mockResolvedValueOnce(keychainToken("first").stdout);
+    readFileMock.mockResolvedValueOnce(keychainToken("second").stdout);
+    const first = await anthropicLoginsIdentity([], options);
+    const second = await anthropicLoginsIdentity([], options);
+    expect(readFileMock).toHaveBeenCalledTimes(2);
+    expect(first).not.toBeNull();
+    expect(second).not.toBeNull();
+    expect(second).not.toBe(first);
+  });
+
+  it("refreshes CLI quota after a token swap during the local probe lifetime", async () => {
+    setProcessPlatform("linux");
+    mockExecSequence([CLI_VERSION, cliQuotaStatus(10, 20), CLI_VERSION, cliQuotaStatus(60, 70)]);
+    const quota = store();
+    const model = { providerID: "claude-agent" };
+    try {
+      readFileMock.mockResolvedValue(keychainToken("first").stdout);
+      const first = await quota.refresh({ reason: "poll", model });
+      expect(first.providers[0]?.rows.map((row) => row.percentRemaining)).toEqual([90, 80]);
+      readFileMock.mockResolvedValue(keychainToken("second").stdout);
+      const next = await quota.refresh({ reason: "poll", model });
+      expect(next.providers[0]?.rows.map((row) => row.percentRemaining)).toEqual([40, 30]);
+    } finally {
+      await quota.dispose();
+    }
+  });
+
+  it("isolates unreadable Claude Agent folders and expires opaque rows with the CLI probe", async () => {
+    setProcessPlatform("linux");
+    useFakeNow();
+    readFileMock.mockRejectedValue(ENOENT_ERROR);
+    mockExecSequence([
+      CLI_VERSION,
+      cliQuotaStatus(10, 20),
+      CLI_VERSION,
+      CLI_AUTHENTICATED,
+      CLI_VERSION,
+      cliQuotaStatus(60, 70),
+    ]);
+    const quota = store();
+    const model = { providerID: "claude-agent" };
+    function select(folder: string) {
+      const settings = { configDir: join(world.root, folder) };
+      world.writeConfigFile(
+        "opencode.json",
+        JSON.stringify({ providers: { "claude-agent": { settings } } }),
+      );
+    }
+    try {
+      select("personal");
+      const first = await quota.refresh({ reason: "poll", model });
+      expect(first.providers[0]?.rows.map((row) => row.percentRemaining)).toEqual([90, 80]);
+      select("work");
+      expect((await quota.snapshot({ model, refresh: false })).providers[0]?.rows).toEqual([]);
+      select("personal");
+      vi.advanceTimersByTime(6_000);
+      const next = await quota.refresh({ reason: "poll", model });
+      expect(next.providers[0]?.rows.map((row) => row.percentRemaining)).toEqual([40, 30]);
+    } finally {
+      await quota.dispose();
+    }
+  });
 
   it("uses account B for claude-code and a different cache key from stored account A", async () => {
     mockOpenCodeLogin("account-a");
