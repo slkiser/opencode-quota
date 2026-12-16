@@ -1246,6 +1246,8 @@ function parseCopilotInternalUser(
     reportedPercentRemaining !== undefined &&
     reportedPercentRemaining >= 0 &&
     reportedPercentRemaining <= 100;
+  const creditsUsed = readFiniteNumber(snapshot?.credits_used);
+  const hasValidCreditsUsed = creditsUsed !== undefined && creditsUsed >= 0;
   const tokenBasedBilling = response.token_based_billing === true;
   const isPlaceholder =
     tokenBasedBilling &&
@@ -1268,8 +1270,8 @@ function parseCopilotInternalUser(
     return {
       success: true,
       mode: "user_quota",
-      unit: "premium_interactions",
-      used: 0,
+      unit: hasValidCreditsUsed ? "ai_credits" : "premium_interactions",
+      used: hasValidCreditsUsed ? creditsUsed : 0,
       authority: "provider_reported",
       unlimited: true,
       plan,
@@ -1301,8 +1303,6 @@ function parseCopilotInternalUser(
   }
   // Token-based billing reports a negative remaining once usage goes over the
   // entitlement, alongside a provider-reported clamp in [0, 100].
-  const creditsUsed = readFiniteNumber(snapshot?.credits_used);
-  const hasValidCreditsUsed = creditsUsed !== undefined && creditsUsed >= 0;
   if (
     tokenBasedBilling &&
     entitlement !== undefined &&

@@ -155,7 +155,10 @@ function personalEntries(result: CopilotQuotaResult): QuotaToastEntry[] {
         ? "Copilot Premium Interactions"
         : "Copilot Premium Requests";
 
-  if (result.unlimited) {
+  const hasReportedUnlimitedAiCredits =
+    result.unit === "ai_credits" && Number.isFinite(result.used) && result.used >= 0;
+
+  if (result.unlimited && !hasReportedUnlimitedAiCredits) {
     return [
       {
         kind: "value",
@@ -170,7 +173,12 @@ function personalEntries(result: CopilotQuotaResult): QuotaToastEntry[] {
   }
 
   const entries: QuotaToastEntry[] = [];
-  if (result.total !== undefined && result.total > 0 && result.percentRemaining !== undefined) {
+  if (
+    !result.unlimited &&
+    result.total !== undefined &&
+    result.total > 0 &&
+    result.percentRemaining !== undefined
+  ) {
     entries.push({
       accounting: remoteAccounting("quota", result.authority),
       name,
