@@ -404,10 +404,21 @@ describe("integration credential source", () => {
       ["cred_openai", true],
       ["cred_codex_newest", false],
     ]);
-    // A firstOnly read never lists, so it cannot tell and keeps the login.
+    // A firstOnly read never lists unless checkRegistration is set.
     expect(
       (await readCredentialRows(["codex"], { firstOnly: true })).map((row) => row.registered),
     ).toEqual([undefined]);
+    expect(
+      (
+        await readCredentialRows(["openai", "codex"], {
+          firstOnly: true,
+          checkRegistration: true,
+        })
+      ).map((row) => [row.id, row.registered]),
+    ).toEqual([
+      ["cred_openai", true],
+      ["cred_codex_newest", false],
+    ]);
   });
 
   it("skips env connections, which are not stored logins", async () => {
@@ -1020,6 +1031,22 @@ describe("readOAuthLogin", () => {
     ],
   ])("reads %s", (_name, login, expected) => {
     expect(readOAuthLogin(login)).toEqual(expected);
+  });
+
+  it("returns null for an OAuth row whose integration is unregistered while keeping registered or unknown rows", () => {
+    expect(
+      readOAuthLogin({ ...row({ type: "oauth", access: "a" }), registered: false }),
+    ).toBeNull();
+    expect(readOAuthLogin({ ...row({ type: "oauth", access: "a" }), registered: true })).toEqual({
+      state: "signed-in",
+      accessToken: "a",
+      fields: { type: "oauth", access: "a" },
+    });
+    expect(readOAuthLogin(row({ type: "oauth", access: "a" }))).toEqual({
+      state: "signed-in",
+      accessToken: "a",
+      fields: { type: "oauth", access: "a" },
+    });
   });
 });
 

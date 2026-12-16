@@ -229,10 +229,12 @@ export function resolveOpenAIOAuth(row: CredentialRow): ResolvedOpenAIOAuth {
  */
 export async function readOpenAIAuthCached(): Promise<ResolvedOpenAIOAuth> {
   const rows = activeCredentialRows(
-    await readActiveCredentialRowsCached({
-      maxAgeMs: OPENAI_AUTH_CACHE_MAX_AGE_MS,
-      integrationIds: OPENAI_AUTH_SOURCE_KEYS,
-    }),
+    (
+      await readActiveCredentialRowsCached({
+        maxAgeMs: OPENAI_AUTH_CACHE_MAX_AGE_MS,
+        integrationIds: OPENAI_AUTH_SOURCE_KEYS,
+      })
+    ).filter((row) => row.registered !== false),
   );
   for (const sourceKey of OPENAI_AUTH_SOURCE_KEYS) {
     const row = rows.find((active) => active.integrationId === sourceKey);
@@ -247,7 +249,9 @@ export type OpenAILogin = { row: CredentialRow; oauth?: OpenAIOAuthLogin };
 
 /** Every stored OpenAI login, OAuth and API key; a failed one stays so it shows as an error. */
 export async function readOpenAILogins(): Promise<OpenAILogin[]> {
-  const rows = await readCredentialRows(OPENAI_AUTH_SOURCE_KEYS, { methods: ["oauth", "key"] });
+  const rows = (
+    await readCredentialRows(OPENAI_AUTH_SOURCE_KEYS, { methods: ["oauth", "key"] })
+  ).filter((row) => row.registered !== false);
   return rows.map((row) => {
     if (row.value.type === "api") return { row };
     const oauth = resolveOpenAIOAuth(row);

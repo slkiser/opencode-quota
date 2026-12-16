@@ -453,7 +453,7 @@ function selectActiveCopilotLogin(rows: readonly CredentialRow[]): {
   login: OAuthLogin | null;
   keyName: CopilotAuthKeyName | null;
 } {
-  const active = activeCredentialRows(rows);
+  const active = activeCredentialRows(rows.filter((row) => row.registered !== false));
   for (const keyName of COPILOT_AUTH_KEYS) {
     const row = active.find((candidate) => candidate.integrationId === keyName);
     const login = row ? copilotOAuthLogin(row) : null;
@@ -469,7 +469,9 @@ export type CopilotLogins = { pat: CopilotPatReadResult; oauth: CredentialRow[] 
 export async function readCopilotLogins(): Promise<CopilotLogins> {
   return {
     pat: readQuotaConfigWithMeta(),
-    oauth: await readCredentialRows(COPILOT_AUTH_KEYS, { methods: ["oauth"] }),
+    oauth: (await readCredentialRows(COPILOT_AUTH_KEYS, { methods: ["oauth"] })).filter(
+      (row) => row.registered !== false,
+    ),
   };
 }
 

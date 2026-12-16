@@ -477,6 +477,41 @@ describe("the terminal command's database login reader", () => {
     expect((await readCredentialRows(["openai"])).map((row) => row.registered)).toEqual([false]);
   });
 
+  it("keeps logins for providers declared only in OPENCODE_CONFIG_CONTENT", async () => {
+    writeCredentialDatabase(databasePath, BASE_ROWS);
+    insertV7Catalog(databasePath, v7Catalog([snapshot("other")]));
+    vi.stubEnv(
+      "OPENCODE_CONFIG_CONTENT",
+      `{
+        // JSONC inline config
+        "providers": { "deepseek": { "name": "Inline DeepSeek" } },
+        "provider": { "openai": { "name": "Inline OpenAI" } },
+      }`,
+    );
+
+    const rows = await readCredentialRows(["deepseek", "openai", "github-copilot"]);
+    expect(rows.map((row) => [row.id, row.registered, row.integrationName])).toEqual([
+      ["deepseek", true, "Inline DeepSeek"],
+      ["openai", true, "Inline OpenAI"],
+      ["copilot", false, undefined],
+    ]);
+  });
+
+  it.each(["{broken", "[]", '"text"', "123", ""])(
+    "ignores malformed or non-object OPENCODE_CONFIG_CONTENT (%s) without throwing",
+    async (inlineContent) => {
+      writeCredentialDatabase(databasePath, BASE_ROWS);
+      insertV7Catalog(databasePath, v7Catalog([snapshot("deepseek", "DeepSeek")]));
+      vi.stubEnv("OPENCODE_CONFIG_CONTENT", inlineContent);
+
+      const rows = await readCredentialRows(["deepseek", "openai"]);
+      expect(rows.map((row) => [row.id, row.registered, row.integrationName])).toEqual([
+        ["deepseek", true, "DeepSeek"],
+        ["openai", false, undefined],
+      ]);
+    },
+  );
+
   it("leaves the database file byte-for-byte unchanged and reports sqlite as the source", async () => {
     writeCredentialDatabase(databasePath, BASE_ROWS);
     const before = sha256(databasePath);

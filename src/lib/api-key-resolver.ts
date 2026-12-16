@@ -279,7 +279,11 @@ export async function resolveApiKey(
   directory: string,
 ): Promise<ApiKeyResult | null> {
   const { integrationIds, ...options } = loginReadOptions(spec);
-  const rows = await readCredentialRows(integrationIds, { ...options, firstOnly: true });
+  const rows = await readCredentialRows(integrationIds, {
+    ...options,
+    firstOnly: true,
+    checkRegistration: true,
+  });
   const key = extractStoredApiKey(rows, spec.authKeys ?? spec.providerKeys);
   if (key) return { key, source: "opencode.db" };
 

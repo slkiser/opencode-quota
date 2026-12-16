@@ -30,6 +30,7 @@ import {
   getApiKeyLoginDiagnostics,
   firstLoginRow,
   parseApiKeyLogin,
+  readApiKeyLoginRow,
   readKeyLogins,
   readVendorKeys,
   resolveApiKey,
@@ -686,6 +687,63 @@ describe("logins OpenCode no longer registers", () => {
       ignored: ["kimi-for-coding"],
     });
     expect(mocks.readActiveCredentialRowsCached).not.toHaveBeenCalled();
+  });
+
+  it("ignores an unregistered kimi-for-coding login in resolveApiKey, resolveApiKeyLogin, and readApiKeyLoginRow so KIMI_CN_API_KEY wins", async () => {
+    const actual = await vi.importActual<typeof import("../src/lib/opencode-auth.js")>(
+      "../src/lib/opencode-auth.js",
+    );
+    mocks.readActiveCredentialRowsCached.mockImplementation(actual.readActiveCredentialRowsCached);
+    process.env.KIMI_CN_API_KEY = "env-cn-key";
+    const spec = API_KEY_VENDORS["kimi-code-plan-cn"];
+
+    await withLogins(
+      [keyLogin("kimi-for-coding", "cred_stranded", false, "stranded-key")],
+      async () => {
+        await expect(readApiKeyLoginRow(spec)).resolves.toBeUndefined();
+        await expect(resolveApiKey(spec, PROJECT)).resolves.toEqual({
+          key: "env-cn-key",
+          source: "env:KIMI_CN_API_KEY",
+        });
+        await expect(resolveApiKeyLogin(spec, PROJECT)).resolves.toEqual({
+          state: "configured",
+          apiKey: "env-cn-key",
+        });
+      },
+    );
+
+    await withLogins(
+      [keyLogin("kimi-code-plan-cn", "cred_active", true, "stored-key")],
+      async () => {
+        await expect(readApiKeyLoginRow(spec)).resolves.toMatchObject({
+          id: "cred_active",
+          registered: true,
+        });
+        await expect(resolveApiKey(spec, PROJECT)).resolves.toEqual({
+          key: "stored-key",
+          source: "opencode.db",
+        });
+        await expect(resolveApiKeyLogin(spec, PROJECT)).resolves.toEqual({
+          state: "configured",
+          apiKey: "stored-key",
+        });
+      },
+    );
+
+    await withLogins(
+      [keyLogin("kimi-for-coding", "cred_active_unknown", false, "active-when-list-fails")],
+      async (integration) => {
+        integration.list.mockRejectedValue(new Error("list failed"));
+        await expect(resolveApiKey(spec, PROJECT)).resolves.toEqual({
+          key: "active-when-list-fails",
+          source: "opencode.db",
+        });
+        await expect(resolveApiKeyLogin(spec, PROJECT)).resolves.toEqual({
+          state: "configured",
+          apiKey: "active-when-list-fails",
+        });
+      },
+    );
   });
 });
 

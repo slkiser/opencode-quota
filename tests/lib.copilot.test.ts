@@ -263,6 +263,52 @@ describe("Copilot credential sources", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("drops unregistered Copilot OAuth rows while keeping registered rows and rows when list() throws", async () => {
+    const bindWith = (registered: boolean) => {
+      const integration = createFakeIntegration([
+        {
+          integrationId: "github-copilot",
+          id: "cred_copilot",
+          label: "default",
+          registered,
+          method: "oauth",
+          value: { type: "oauth", access: "copilot-token" },
+        },
+      ]);
+      const unbind = bindCredentialSource(createIntegrationCredentialSource(integration as never));
+      notifyCredentialsChanged();
+      return { integration, unbind };
+    };
+
+    const unregistered = bindWith(false);
+    try {
+      await expect(readCopilotLogins()).resolves.toMatchObject({ oauth: [] });
+    } finally {
+      unregistered.unbind();
+      notifyCredentialsChanged();
+    }
+
+    const registered = bindWith(true);
+    try {
+      const logins = await readCopilotLogins();
+      expect(logins.oauth.map((row) => [row.id, row.registered])).toEqual([["cred_copilot", true]]);
+    } finally {
+      registered.unbind();
+      notifyCredentialsChanged();
+    }
+
+    const listFails = bindWith(false);
+    try {
+      listFails.integration.list.mockRejectedValueOnce(new Error("list failed"));
+      const logins = await readCopilotLogins();
+      expect(logins.oauth.map((row) => row.id)).toEqual(["cred_copilot"]);
+      expect(logins.oauth[0]).not.toHaveProperty("registered");
+    } finally {
+      listFails.unbind();
+      notifyCredentialsChanged();
+    }
+  });
+
   it.each([
     { token: "", tier: "pro" },
     { token: "github_pat_invalid" },

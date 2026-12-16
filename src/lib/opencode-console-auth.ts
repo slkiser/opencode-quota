@@ -47,7 +47,7 @@ export async function resolveOpenCodeConsoleAuth(params?: {
   // Only the active Console login counts, the way OpenCode itself picks it.
   const rows = await readCredentialRows([OPENCODE_CONSOLE_INTEGRATION_ID], { firstOnly: true });
   const row = rows[0];
-  if (!row) return { state: "none" };
+  if (!row || row.registered === false) return { state: "none" };
   if (row.resolveError !== undefined) return { state: "invalid", error: row.resolveError };
 
   // An API key under `opencode` (service account or workspace key) is not a sign-in.

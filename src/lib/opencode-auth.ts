@@ -64,6 +64,11 @@ type ReadCredentialRowsOptions = {
   methods?: readonly CredentialMethod[];
   /** Read only the active connection of each integration id. */
   firstOnly?: boolean;
+  /**
+   * With `firstOnly`, also call `list()` to record whether OpenCode still registers each id
+   * (`registered: true | false`; omitted when `list()` fails).
+   */
+  checkRegistration?: boolean;
 };
 
 type CredentialReadRequest = ReadCredentialRowsOptions & {
@@ -509,6 +514,23 @@ async function credentialRowsForSlots(
   );
 }
 
+/**
+ * Integration ids `list()` currently registers; undefined when `list()` fails so callers leave
+ * `registered` unknown instead of dropping active logins.
+ */
+async function listedIntegrationIds(
+  integration: CredentialIntegration,
+): Promise<ReadonlySet<string> | undefined> {
+  try {
+    const { data } = await integration.list();
+    lastListError = undefined;
+    return new Set(data.map((info) => info.id));
+  } catch (error) {
+    lastListError = { at: Date.now(), detail: safeErrorText(error) };
+    return undefined;
+  }
+}
+
 /** The credential source backed by the server plugin's `ctx.integration`. */
 export function createIntegrationCredentialSource(
   integration: CredentialIntegration,
@@ -517,9 +539,13 @@ export function createIntegrationCredentialSource(
     kind: "opencode-integration-api",
     async readRows(request) {
       if (request.firstOnly) {
+        const listedIds = request.checkRegistration
+          ? await listedIntegrationIds(integration)
+          : undefined;
         const slots: ConnectionSlot[] = [];
         for (const integrationId of request.integrationIds) {
-          slots.push(...(await activeConnectionSlots(integration, integrationId)));
+          const registered = listedIds === undefined ? undefined : listedIds.has(integrationId);
+          slots.push(...(await activeConnectionSlots(integration, integrationId, registered)));
         }
         return credentialRowsForSlots(integration, slots, request.methods);
       }
@@ -562,8 +588,9 @@ function trimmedText(value: unknown): string | undefined {
   return typeof value === "string" ? value.trim() || undefined : undefined;
 }
 
-/** The OAuth sign-in a row holds; null for a row of another method. */
+/** The OAuth sign-in a row holds; null for another method or an unregistered integration. */
 export function readOAuthLogin(row: CredentialRow): OAuthLogin | null {
+  if (row.registered === false) return null;
   const { value } = row;
   if (value.type !== "oauth") return null;
   if (row.resolveError !== undefined) return { state: "failed", error: row.resolveError };
@@ -656,11 +683,13 @@ export async function readActiveCredentialRowsCached(params: {
   maxAgeMs: number;
   integrationIds: readonly string[];
   methods?: readonly CredentialMethod[];
+  checkRegistration?: boolean;
 }): Promise<CredentialRow[]> {
   const maxAgeMs = Math.max(0, params.maxAgeMs);
+  const checkRegistration = params.checkRegistration ?? true;
   const cacheKey = `${[...params.integrationIds].sort().join(",")}|${
     params.methods ? [...params.methods].sort().join(",") : "any"
-  }`;
+  }|${checkRegistration ? "reg" : "any"}`;
   const cached = rowCache.get(cacheKey);
   const now = Date.now();
 
@@ -677,6 +706,7 @@ export async function readActiveCredentialRowsCached(params: {
     const value = await readCredentialRows(params.integrationIds, {
       methods: params.methods,
       firstOnly: true,
+      checkRegistration,
     });
     // A login change during the read may make this value stale: return it, but do not cache it.
     if (generation === rowCacheGeneration) {

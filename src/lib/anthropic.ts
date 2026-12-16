@@ -242,7 +242,7 @@ export type AnthropicLogin = {
  */
 export async function readAnthropicLogins(): Promise<AnthropicLogin[]> {
   return (await readCredentialRows(["anthropic"], { methods: ["oauth"] })).flatMap((row) => {
-    if (row.integrationId !== "anthropic") return [];
+    if (row.integrationId !== "anthropic" || row.registered === false) return [];
     const auth = resolveAnthropicOAuth(row);
     return auth.state === "none" ? [] : [{ row, auth }];
   });

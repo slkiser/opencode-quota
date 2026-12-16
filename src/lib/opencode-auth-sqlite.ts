@@ -18,7 +18,7 @@ import {
   type CredentialSource,
   getCredentialDatabasePaths,
 } from "./opencode-auth.js";
-import { readOpenCodeConfigs } from "./opencode-config-files.js";
+import { parseOpenCodeConfig, readOpenCodeConfigs } from "./opencode-config-files.js";
 import { getOpencodeRuntimeDirs } from "./opencode-runtime-paths.js";
 import { openOpenCodeSqliteReadOnly, type SqliteConn } from "./opencode-sqlite.js";
 
@@ -96,7 +96,15 @@ function readCachedCatalog(database: SqliteConn, path: string): Providers | null
 /** OpenCode also registers providers defined by the user, independently of models.dev. */
 async function readConfiguredProviders(directory: string): Promise<Providers> {
   const providers = new Map<string, string | undefined>();
-  for (const { config } of await readOpenCodeConfigs(directory)) {
+  const configs: Record<string, unknown>[] = (await readOpenCodeConfigs(directory)).map(
+    ({ config }) => config,
+  );
+  const inlineContent = process.env.OPENCODE_CONFIG_CONTENT;
+  if (inlineContent !== undefined) {
+    const inlineConfig = parseOpenCodeConfig(inlineContent);
+    if (inlineConfig) configs.push(inlineConfig);
+  }
+  for (const config of configs) {
     for (const section of [config.provider, config.providers]) {
       if (!isRecord(section)) continue;
       for (const [id, entry] of Object.entries(section)) {
