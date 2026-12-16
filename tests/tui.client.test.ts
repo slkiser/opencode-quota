@@ -486,4 +486,275 @@ describe("TUI quota client", () => {
     again();
     warn.mockRestore();
   });
+
+  describe("transient rpc.unavailable retry", () => {
+    const RPC_UNAVAILABLE = { type: "rpc.unavailable", message: "RPC method not registered" };
+
+    function retryHarness() {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const onFailure = vi.fn();
+      const rpc = {
+        snapshot: vi.fn<() => Promise<{ snapshot: QuotaSnapshot }>>(),
+        refresh: vi.fn<() => Promise<{ snapshot: QuotaSnapshot }>>(),
+        notices: vi.fn<() => Promise<{ homeLine: string }>>(async () => ({ homeLine: "" })),
+        command: vi.fn(),
+        events: { on: vi.fn(() => () => {}) },
+      };
+      const host = {
+        location: { directory: "/workspace/a" },
+        data: {},
+        client: { rpc: () => rpc },
+      };
+      const client = createQuotaClient(host, undefined, onFailure);
+      return { client, host, rpc, onFailure, warn };
+    }
+
+    it("recovers from transient rpc.unavailable on load, loadHomeLine, and refresh while keeping single-flight dedupe", async () => {
+      vi.useFakeTimers();
+      const { client, rpc, onFailure, warn } = retryHarness();
+      try {
+        rpc.snapshot
+          .mockRejectedValueOnce(RPC_UNAVAILABLE)
+          .mockRejectedValueOnce(RPC_UNAVAILABLE)
+          .mockResolvedValueOnce({ snapshot: snapshot(9, 42) });
+        rpc.notices
+          .mockRejectedValueOnce(RPC_UNAVAILABLE)
+          .mockResolvedValueOnce({ homeLine: "Notice ready" });
+        rpc.refresh
+          .mockRejectedValueOnce(RPC_UNAVAILABLE)
+          .mockResolvedValueOnce({ snapshot: snapshot(8, 99) });
+
+        const stop = client.start();
+        client.watch("ses_1");
+        client.watchHome();
+        const refreshed = client.refresh("turn", "ses_2");
+
+        // Flush attempt 0 rejections; intermediate retries must not report failures.
+        await vi.advanceTimersByTimeAsync(0);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(1);
+        expect(rpc.notices).toHaveBeenCalledTimes(1);
+        expect(rpc.refresh).toHaveBeenCalledTimes(1);
+        expect(onFailure).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+
+        // A second surface watching the same session during retry must share the in-flight call.
+        const unwatchDuplicate = client.watch("ses_1");
+        expect(rpc.snapshot).toHaveBeenCalledTimes(1);
+
+        // Retry 1 at +300ms: notices and refresh recover, snapshot fails once more.
+        await vi.advanceTimersByTimeAsync(300);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(2);
+        expect(rpc.notices).toHaveBeenCalledTimes(2);
+        expect(rpc.refresh).toHaveBeenCalledTimes(2);
+        expect(client.homeLine()).toBe("Notice ready");
+        expect((await refreshed)?.revision).toBe(8);
+        expect(onFailure).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+
+        // Retry 2 at +700ms: snapshot recovers silently.
+        await vi.advanceTimersByTimeAsync(700);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(3);
+        expect(client.snapshot("ses_1")).toMatchObject({
+          revision: 9,
+          sessionTokens: { input: 42 },
+        });
+        expect(onFailure).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+
+        unwatchDuplicate();
+        stop();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("reports once after burst exhaustion and probes only once on subsequent 60s polls", async () => {
+      vi.useFakeTimers();
+      const { client, rpc, onFailure, warn } = retryHarness();
+      try {
+        rpc.snapshot.mockRejectedValue(RPC_UNAVAILABLE);
+        const stop = client.start();
+        client.watch("ses_1");
+
+        // Initial attempt + 3 bounded retries (300, 700, 1500 ms) = 4 total attempts.
+        await vi.advanceTimersByTimeAsync(0);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(1);
+        expect(onFailure).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(300);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(2);
+        expect(onFailure).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(700);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(3);
+        expect(onFailure).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(1500);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(4);
+        expect(onFailure).toHaveBeenCalledTimes(1);
+        expect(onFailure).toHaveBeenCalledWith(RPC_UNAVAILABLE);
+        expect(warn).toHaveBeenCalledTimes(1);
+
+        // Next 60s poll fires at t = 60_000 (57_500ms later) and must only send a single probe.
+        await vi.advanceTimersByTimeAsync(57_500);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(5);
+        expect(onFailure).toHaveBeenCalledTimes(2);
+        expect(warn).toHaveBeenCalledTimes(2);
+
+        // Advancing past the retry window must not trigger any re-burst.
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(5);
+        expect(onFailure).toHaveBeenCalledTimes(2);
+
+        stop();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("re-arms the retry burst after a successful call so hourly Location evictions recover", async () => {
+      vi.useFakeTimers();
+      const { client, rpc, onFailure, warn } = retryHarness();
+      try {
+        rpc.snapshot.mockRejectedValue(RPC_UNAVAILABLE);
+        const stop = client.start();
+        client.watch("ses_1");
+
+        // Exhaust the initial burst (4 calls over 2500ms).
+        await vi.advanceTimersByTimeAsync(2_500);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(4);
+        expect(onFailure).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledTimes(1);
+
+        // Next 60s poll succeeds and re-arms the retry burst.
+        rpc.snapshot.mockResolvedValueOnce({ snapshot: snapshot(10, 100) });
+        await vi.advanceTimersByTimeAsync(57_500);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(5);
+        expect(client.snapshot("ses_1")?.revision).toBe(10);
+
+        // Later poll hits transient rpc.unavailable (hourly Location eviction) and recovers via burst.
+        rpc.snapshot
+          .mockRejectedValueOnce(RPC_UNAVAILABLE)
+          .mockRejectedValueOnce(RPC_UNAVAILABLE)
+          .mockResolvedValueOnce({ snapshot: snapshot(1, 200, "server-2") });
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(6);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(8);
+        expect(client.snapshot("ses_1")).toMatchObject({
+          serverId: "server-2",
+          revision: 1,
+          sessionTokens: { input: 200 },
+        });
+        expect(onFailure).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledTimes(1);
+
+        stop();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("cancels pending retry timers cleanly on stop() without leaking timers or reporting errors", async () => {
+      vi.useFakeTimers();
+      const { client, rpc, onFailure, warn } = retryHarness();
+      try {
+        rpc.snapshot.mockRejectedValue(RPC_UNAVAILABLE);
+        rpc.notices.mockRejectedValue(RPC_UNAVAILABLE);
+        rpc.refresh.mockRejectedValue(RPC_UNAVAILABLE);
+
+        const stop = client.start();
+        client.watch("ses_1");
+        client.watchHome();
+        const pendingRefresh = client.refresh("manual", "ses_1");
+
+        await vi.advanceTimersByTimeAsync(0);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(1);
+        expect(rpc.notices).toHaveBeenCalledTimes(1);
+        expect(rpc.refresh).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBeGreaterThan(1);
+
+        stop();
+        expect(vi.getTimerCount()).toBe(0);
+        expect(await pendingRefresh).toBeUndefined();
+
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(1);
+        expect(rpc.notices).toHaveBeenCalledTimes(1);
+        expect(rpc.refresh).toHaveBeenCalledTimes(1);
+        expect(onFailure).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("fails immediately without retrying on non-rpc.unavailable errors", async () => {
+      vi.useFakeTimers();
+      const { client, rpc, onFailure, warn } = retryHarness();
+      try {
+        const boom = { type: "rpc.internal", message: "boom" };
+        rpc.snapshot.mockRejectedValue(boom);
+        rpc.refresh.mockRejectedValue(new Error("transport failed"));
+
+        const stop = client.start();
+        client.watch("ses_1");
+        const refreshed = client.refresh("manual", "ses_1");
+
+        await vi.advanceTimersByTimeAsync(0);
+        expect(await refreshed).toBeUndefined();
+        expect(rpc.snapshot).toHaveBeenCalledTimes(1);
+        expect(rpc.refresh).toHaveBeenCalledTimes(1);
+        expect(onFailure).toHaveBeenCalledTimes(2);
+        expect(warn).toHaveBeenCalledTimes(2);
+        // Only the 60s poll interval should remain active (no retry timers).
+        expect(vi.getTimerCount()).toBe(1);
+
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(1);
+        expect(rpc.refresh).toHaveBeenCalledTimes(1);
+
+        stop();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("tracks exhausted rpc.unavailable bursts per directory", async () => {
+      vi.useFakeTimers();
+      const { client, host, rpc, onFailure, warn } = retryHarness();
+      try {
+        rpc.snapshot.mockRejectedValue(RPC_UNAVAILABLE);
+        const stop = client.start();
+        const unwatchA = client.watch("ses_a");
+
+        // Exhaust burst for /workspace/a.
+        await vi.advanceTimersByTimeAsync(2_500);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(4);
+        expect(onFailure).toHaveBeenCalledTimes(1);
+        unwatchA();
+
+        // /workspace/b still gets its own boot retry burst and recovers on retry 1.
+        host.location = { directory: "/workspace/b" };
+        rpc.snapshot
+          .mockRejectedValueOnce(RPC_UNAVAILABLE)
+          .mockResolvedValueOnce({ snapshot: snapshot(3, 55, "server-b") });
+        const unwatchB = client.watch("ses_b");
+        await vi.advanceTimersByTimeAsync(300);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(6);
+        expect(client.snapshot("ses_b")).toMatchObject({
+          serverId: "server-b",
+          revision: 3,
+          sessionTokens: { input: 55 },
+        });
+        expect(onFailure).toHaveBeenCalledTimes(1);
+
+        unwatchB();
+        stop();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
 });

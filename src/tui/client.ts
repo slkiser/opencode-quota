@@ -27,6 +27,11 @@ import {
 
 const POLL_INTERVAL_MS = 60_000;
 const RPC_TIMEOUT_MS = 60_000;
+/**
+ * Short bounded backoff when OpenCode answers `rpc.unavailable` while a newly booted or
+ * hourly-evicted Location is still registering the server plugin's RPC methods.
+ */
+const RPC_UNAVAILABLE_RETRY_DELAYS_MS = [300, 700, 1500] as const;
 /** Expire old sessions outside the most recently read unwatched sessions; always keep watched ones. */
 const SESSION_VIEW_KEEP_MS = 5 * 60_000;
 const SESSION_VIEW_KEEP_COUNT = 20;
@@ -157,15 +162,21 @@ export function errorToast(error: unknown, title = "OpenCode Quota") {
   return { variant: "error", title, message } as const;
 }
 
-export function reportFailure(error: unknown): void {
-  // OpenCode answers rpc.unavailable when no server plugin registered the quota RPC here.
-  const hint =
+/** True when OpenCode answered `rpc.unavailable` (no server plugin registered the quota RPC). */
+export function isRpcUnavailable(error: unknown): boolean {
+  return (
     typeof error === "object" &&
     error !== null &&
     "type" in error &&
     error.type === "rpc.unavailable"
-      ? " (OpenCode Quota's server plugin is not loaded for this folder)"
-      : "";
+  );
+}
+
+export function reportFailure(error: unknown): void {
+  // OpenCode answers rpc.unavailable when no server plugin registered the quota RPC here.
+  const hint = isRpcUnavailable(error)
+    ? " (OpenCode Quota's server plugin is not loaded for this folder)"
+    : "";
   console.warn(`[opencode-quota] failed to load quota: ${rpcErrorMessage(error)}${hint}`);
 }
 
@@ -200,10 +211,82 @@ export function createQuotaClient(
   let mount = 0;
   /** Snapshot calls on their way, by session ("" for none), with their call numbers. */
   const loading = new Map<string, number>();
+  /** In-flight `notices` call number (0 when idle), keeping retries single-flight. */
+  let loadingHomeLine = 0;
+  /**
+   * Directories where a full `rpc.unavailable` retry burst already exhausted since mount or the
+   * last successful call. Subsequent polls probe once until a call succeeds and re-arms the burst.
+   */
+  const unavailableExhausted = new Set<string>();
+  /** Cancels every pending retry timer immediately on `stop()`. */
+  const retryCancels = new Set<() => void>();
   /** The `changed` subscription while running, made with the first snapshot call. */
   let events: AbortController | undefined;
 
   const rpc = () => host.client.rpc(QuotaRpc);
+
+  function waitForRetry(delayMs: number, at: number): Promise<boolean> {
+    if (at !== mount) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const cancel = () => {
+        clearTimeout(timer);
+        retryCancels.delete(cancel);
+        resolve(false);
+      };
+      const timer = setTimeout(() => {
+        retryCancels.delete(cancel);
+        resolve(at === mount);
+      }, delayMs);
+      retryCancels.add(cancel);
+    });
+  }
+
+  type RetryOutcome<T> =
+    | { status: "ok"; value: T; directory: string }
+    | { status: "cancelled" }
+    | { status: "error"; error: unknown };
+
+  async function runWithUnavailableRetry<T>(
+    at: number,
+    invoke: (options: QuotaRpcCallOptions) => Promise<T>,
+  ): Promise<RetryOutcome<T>> {
+    let initialOptions: QuotaRpcCallOptions;
+    try {
+      initialOptions = quotaCallOptions(host);
+    } catch (error) {
+      if (at !== mount) return { status: "cancelled" };
+      return { status: "error", error };
+    }
+    const directory = initialOptions.location?.directory ?? "";
+    const allowBurst = !unavailableExhausted.has(directory);
+    const maxRetries = allowBurst ? RPC_UNAVAILABLE_RETRY_DELAYS_MS.length : 0;
+    for (let attempt = 0; ; attempt += 1) {
+      const options =
+        attempt === 0
+          ? initialOptions
+          : {
+              ...(initialOptions.location ? { location: initialOptions.location } : {}),
+              signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
+            };
+      try {
+        const value = await invoke(options);
+        if (at !== mount) return { status: "cancelled" };
+        unavailableExhausted.delete(directory);
+        return { status: "ok", value, directory };
+      } catch (error) {
+        if (at !== mount) return { status: "cancelled" };
+        if (!isRpcUnavailable(error)) return { status: "error", error };
+        if (attempt >= maxRetries) {
+          if (allowBurst) unavailableExhausted.add(directory);
+          return { status: "error", error };
+        }
+        if (unavailableExhausted.has(directory)) return { status: "error", error };
+        const continued = await waitForRetry(RPC_UNAVAILABLE_RETRY_DELAYS_MS[attempt]!, at);
+        if (!continued) return { status: "cancelled" };
+        if (unavailableExhausted.has(directory)) return { status: "error", error };
+      }
+    }
+  }
 
   function forgetInactiveSessions(): void {
     const cutoff = Date.now() - SESSION_VIEW_KEEP_MS;
@@ -242,6 +325,7 @@ export function createQuotaClient(
     directory: string,
     session?: { id?: string; call: number; notices?: boolean; read?: SessionRead },
   ): void {
+    unavailableExhausted.delete(directory);
     forgetInactiveSessions();
     const {
       sessionID: snapshotSessionID,
@@ -348,24 +432,16 @@ export function createQuotaClient(
     const client = host.client;
     loading.set(key, call);
     subscribe();
-    let request: Promise<QuotaRpcSnapshotOutput>;
-    let directory = "";
-    try {
-      const options = quotaCallOptions(host);
-      directory = options.location?.directory ?? "";
-      request = rpc().snapshot(sessionID ? { sessionID } : {}, options);
-    } catch (error) {
-      // A client without the RPC, or no folder to name: fail like a rejected call.
-      request = Promise.reject(error);
-    }
-    request
-      .then((output) => {
-        if (at === mount) apply(output.snapshot, directory, { id: sessionID, call, read });
-      })
-      .catch((error) => {
-        if (at !== mount) return;
-        if (host.client === client) onFailure(error);
-        reportFailure(error);
+    void runWithUnavailableRetry(at, (options) =>
+      client.rpc(QuotaRpc).snapshot(sessionID ? { sessionID } : {}, options),
+    )
+      .then((outcome) => {
+        if (outcome.status === "ok") {
+          apply(outcome.value.snapshot, outcome.directory, { id: sessionID, call, read });
+        } else if (outcome.status === "error") {
+          if (host.client === client) onFailure(outcome.error);
+          reportFailure(outcome.error);
+        }
       })
       .finally(() => {
         if (loading.get(key) === call) loading.delete(key);
@@ -373,14 +449,18 @@ export function createQuotaClient(
   }
 
   function loadHomeLine(): void {
+    if (loadingHomeLine > 0) return;
+    const call = ++calls;
     const at = mount;
-    rpc()
-      .notices({}, quotaCallOptions(host))
-      .then((output) => {
-        if (at === mount) setHomeLine(output.homeLine);
+    const client = host.client;
+    loadingHomeLine = call;
+    void runWithUnavailableRetry(at, (options) => client.rpc(QuotaRpc).notices({}, options))
+      .then((outcome) => {
+        if (outcome.status === "ok") setHomeLine(outcome.value.homeLine);
+        else if (outcome.status === "error") reportFailure(outcome.error);
       })
-      .catch((error) => {
-        if (at === mount) reportFailure(error);
+      .finally(() => {
+        if (loadingHomeLine === call) loadingHomeLine = 0;
       });
   }
 
@@ -455,25 +535,24 @@ export function createQuotaClient(
       const call = ++calls;
       const at = mount;
       const client = host.client;
-      try {
-        const input: QuotaRpcRefreshInput = sessionID ? { reason, sessionID } : { reason };
-        subscribe();
-        const options = quotaCallOptions(host);
-        const output = await rpc().refresh(input, options);
-        if (at !== mount) return undefined;
-        apply(output.snapshot, options.location?.directory ?? "", {
-          id: sessionID,
-          call,
-          notices: true,
-          read,
-        });
-        return snapshot(sessionID, options.location?.directory ?? "");
-      } catch (error) {
-        if (at !== mount) return undefined;
-        if (host.client === client) onFailure(error);
-        reportFailure(error);
+      const input: QuotaRpcRefreshInput = sessionID ? { reason, sessionID } : { reason };
+      subscribe();
+      const outcome = await runWithUnavailableRetry(at, (options) =>
+        client.rpc(QuotaRpc).refresh(input, options),
+      );
+      if (outcome.status === "cancelled") return undefined;
+      if (outcome.status === "error") {
+        if (host.client === client) onFailure(outcome.error);
+        reportFailure(outcome.error);
         return undefined;
       }
+      apply(outcome.value.snapshot, outcome.directory, {
+        id: sessionID,
+        call,
+        notices: true,
+        read,
+      });
+      return snapshot(sessionID, outcome.directory);
     },
 
     start() {
@@ -487,7 +566,10 @@ export function createQuotaClient(
         stopped = true;
         running = false;
         mount += 1;
+        for (const cancel of retryCancels) cancel();
+        unavailableExhausted.clear();
         loading.clear();
+        loadingHomeLine = 0;
         events?.abort();
         events = undefined;
         clearInterval(timer);
