@@ -161,6 +161,15 @@ function budgetRow(budget: CopilotBudgetResult, resetTimeIso?: string): Provider
   return { ...row, text };
 }
 
+/** Copilot quota resets on UTC calendar-month boundaries, not fixed 30-day windows. */
+function copilotMonthStart(resetTimeIso?: string): string | undefined {
+  const resetMs = Date.parse(resetTimeIso ?? "");
+  if (!Number.isFinite(resetMs)) return undefined;
+  const reset = new Date(resetMs);
+  if (resetMs !== Date.UTC(reset.getUTCFullYear(), reset.getUTCMonth(), 1)) return undefined;
+  return new Date(Date.UTC(reset.getUTCFullYear(), reset.getUTCMonth() - 1, 1)).toISOString();
+}
+
 const ALLOWANCE_UNITS = {
   ai_credits: { label: "Credits", unit: "credit" },
   premium_interactions: { label: "Premium interactions", unit: "interaction" },
@@ -178,8 +187,10 @@ function personalRow(result: CopilotQuotaResult): ProviderRow {
   };
   if (result.unlimited) return { ...copilotRow({ ...base, type: "quota" }), text: "Unlimited" };
   if (result.total !== undefined && result.total > 0 && result.percentRemaining !== undefined) {
+    const windowStartedAt = copilotMonthStart(result.resetTimeIso);
     return {
       ...copilotRow({ ...base, type: "quota" }),
+      ...(windowStartedAt ? { windowStartedAt } : {}),
       percentRemaining: result.percentRemaining,
       ...usedAndLimit(countDecimal(result.used), countDecimal(result.total), {
         kind: "count",

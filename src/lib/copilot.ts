@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import type { ErrorFacts } from "../core/errors.js";
+import { parseCalendarDate } from "./calendar-date.js";
 import { sanitizeDisplaySnippet, sanitizeSingleLineDisplaySnippet } from "./display-sanitize.js";
 import { errorWords, failureFacts, RequestFailedError, requestJson, thrownFacts } from "./http.js";
 import { finiteNumber } from "./json-guards.js";
@@ -955,6 +956,8 @@ function toLegacyResult(
 
 function normalizeResetTime(value: unknown): string | undefined {
   if (typeof value !== "string" || !value.trim()) return undefined;
+  const isoDate = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim())?.[1];
+  if (isoDate && !parseCalendarDate(isoDate)) return undefined;
   const timestamp = Date.parse(value);
   return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : undefined;
 }
