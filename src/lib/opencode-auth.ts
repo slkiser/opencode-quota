@@ -341,8 +341,10 @@ async function listedConnectionSlots(
   for (const integrationId of integrationIds) {
     const connections = listed?.get(integrationId);
     if (connections === undefined) {
-      // Not registered: OpenCode can neither use nor log out this login.
-      for (const slot of await activeConnectionSlots(integration, integrationId, false)) {
+      // Only mark unregistered when list() succeeded and omitted this id; if list() failed,
+      // registration is unknown so active logins are not falsely dropped as stranded.
+      const registered = listed === undefined ? undefined : false;
+      for (const slot of await activeConnectionSlots(integration, integrationId, registered)) {
         slots.push(slot);
         if ("connection" in slot) activeConnections.set(integrationId, slot.connection);
       }

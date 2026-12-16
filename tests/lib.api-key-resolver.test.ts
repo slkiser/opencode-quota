@@ -561,7 +561,10 @@ describe("logins OpenCode no longer registers", () => {
   }
 
   /** Binds these logins as the credential source while `check` runs. */
-  async function withLogins<T>(credentials: FakeCredential[], check: () => Promise<T>): Promise<T> {
+  async function withLogins<T>(
+    credentials: FakeCredential[],
+    check: (integration: ReturnType<typeof createFakeIntegration>) => Promise<T>,
+  ): Promise<T> {
     const actual = await vi.importActual<typeof import("../src/lib/opencode-auth.js")>(
       "../src/lib/opencode-auth.js",
     );
@@ -570,7 +573,7 @@ describe("logins OpenCode no longer registers", () => {
       actual.createIntegrationCredentialSource(integration as never),
     );
     try {
-      return await check();
+      return await check(integration);
     } finally {
       unbind();
       actual.notifyCredentialsChanged();
@@ -606,6 +609,65 @@ describe("logins OpenCode no longer registers", () => {
 
     expect(result.logins.map(({ row }) => row.id)).toEqual(["cred_new"]);
     expect(result.ignored).toEqual([]);
+  });
+
+  it("keeps two ids holding different keys as two logins, including when authKeys[0] is present", async () => {
+    const result = await withLogins(
+      [
+        keyLogin("kimi-code-plan-cn", "cred_primary", true, "primary-key"),
+        keyLogin("kimi-for-coding", "cred_alias", true, "alias-key"),
+      ],
+      () => readKeyLogins(API_KEY_VENDORS["kimi-code-plan-cn"]),
+    );
+
+    expect(result.logins.map(({ row }) => row.id)).toEqual(["cred_primary", "cred_alias"]);
+    expect(result.ignored).toEqual([]);
+  });
+
+  it("counts one key stored under two registered ids as one login, keeping distinct keys", async () => {
+    const result = await withLogins(
+      [
+        keyLogin("kimi-for-coding", "cred_old", true, " shared-key "),
+        keyLogin("kimi-code-plan-cn", "cred_new", true, "shared-key"),
+        keyLogin("kimi", "cred_distinct", true, "other-key"),
+      ],
+      () => readKeyLogins(API_KEY_VENDORS["kimi-code-plan-cn"]),
+    );
+
+    expect(result.logins.map(({ row }) => row.id)).toEqual(["cred_new", "cred_distinct"]);
+    expect(result.ignored).toEqual([]);
+  });
+
+  it("keeps active logins when integration.list() throws", async () => {
+    const result = await withLogins(
+      [keyLogin("kimi-code-plan-cn", "cred_active", true, "active-key")],
+      async (integration) => {
+        integration.list.mockRejectedValueOnce(new Error("list failed"));
+        return readKeyLogins(API_KEY_VENDORS["kimi-code-plan-cn"]);
+      },
+    );
+
+    expect(result.logins.map(({ row, auth }) => [row.id, auth])).toEqual([
+      ["cred_active", { state: "configured", apiKey: "active-key" }],
+    ]);
+    expect(result.ignored).toEqual([]);
+  });
+
+  it("ignores a stranded unregistered login so an env key is still used", async () => {
+    process.env.KIMI_CN_API_KEY = "env-cn-key";
+    mockConfigFiles({ [TRUSTED.json]: legacyConfig({ "kimi-code-plan-cn": "config-key" }) });
+
+    const keys = await withLogins(
+      [keyLogin("kimi-for-coding", "cred_stranded", false, "stranded-key")],
+      () => readVendorKeys(API_KEY_VENDORS["kimi-code-plan-cn"], PROJECT),
+    );
+
+    expect(keys).toEqual({
+      envOrConfig: { key: "env-cn-key", source: "env:KIMI_CN_API_KEY" },
+      logins: [],
+      broken: null,
+      ignored: ["kimi-for-coding"],
+    });
   });
 
   it("never reads the fallback login row for a vendor whose only login is stranded", async () => {

@@ -691,16 +691,6 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     for (const provider of operation.source.providers) {
       const key = current ? operation.keys.get(provider.key ?? provider.id)?.key : undefined;
       const entry = key === undefined ? undefined : entries.get(key);
-      // A provider that answered with nothing (no plan, no quota) has no account to show and no
-      // error to explain: it is left out, not rendered as a bare title.
-      if (
-        entry !== undefined &&
-        entry.checkedAtMs !== undefined &&
-        entry.error === undefined &&
-        entry.rows.length === 0
-      ) {
-        continue;
-      }
       for (const notice of entry?.notices ?? []) {
         if (nowMs - notice.atMs <= RESET_NOTICE_KEEP_MS) resetNotices.push(notice);
       }

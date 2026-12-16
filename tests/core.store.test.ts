@@ -583,8 +583,9 @@ describe("quota store", () => {
 
     const snapshot = await store.refresh({ reason: "manual" });
 
-    // Nothing to show and nothing wrong: the provider is left out rather than drawn as a title.
-    expect(snapshot.providers).toEqual([]);
+    expect(only(snapshot).rows).toEqual([]);
+    expect(only(snapshot)).not.toHaveProperty("error");
+    expect(only(snapshot).okAtMs).toBe(clock);
   });
 
   it.each([
@@ -617,18 +618,12 @@ describe("quota store", () => {
       buildExportPart,
     });
 
-    const refreshed = await store.refresh({ reason: "poll" });
+    const snapshot = only(await store.refresh({ reason: "poll" }));
     const recordedError = error ?? (answer.code ? { code: answer.code } : undefined);
-    if (answer.rows.length === 0 && recordedError === undefined) {
-      // Nothing to show and nothing wrong: the provider is left out of the snapshot.
-      expect(refreshed.providers).toEqual([]);
-    } else {
-      const snapshot = only(refreshed);
-      expect(snapshot.rows).toEqual(answer.replaces ? answer.rows : [row("allowance", 50)]);
-      expect(snapshot.okAtMs).toBe(answer.replaces ? clock : START_MS);
-      expect(snapshot.checkedAtMs).toBe(clock);
-      expect(snapshot.error).toEqual(recordedError);
-    }
+    expect(snapshot.rows).toEqual(answer.replaces ? answer.rows : [row("allowance", 50)]);
+    expect(snapshot.okAtMs).toBe(answer.replaces ? clock : START_MS);
+    expect(snapshot.checkedAtMs).toBe(clock);
+    expect(snapshot.error).toEqual(recordedError);
     expect(buildExportPart).toHaveBeenCalledExactlyOnceWith({
       rows: answer.rows,
       ...(recordedError ? { error: recordedError } : {}),

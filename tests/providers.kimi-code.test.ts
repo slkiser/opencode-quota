@@ -348,6 +348,29 @@ describe("Kimi Code regions", () => {
     expect(fetched.debug).toContainEqual({ key: "auth_logins_ignored", value: "kimi-for-coding" });
   });
 
+  it("uses the env key when the only stored login is under an unregistered id", async () => {
+    process.env.KIMI_CN_API_KEY = "env-cn-key";
+    world.storeLogins([keyLogin("stranded", "kimi-for-coding", "stranded-key")], {
+      catalog: { "kimi-code-plan-cn": {} },
+    });
+    const http = fakeHttp(() => weeklyReply(20));
+
+    const fetched = await fetchRows(kimiCodePlanCnProvider);
+
+    expect(http).toHaveBeenCalledOnce();
+    expect(requestHeader(http.mock.calls[0]?.[1], "Authorization")).toBe("Bearer env-cn-key");
+    expect(fetched.error).toBeUndefined();
+    expect(rowSummary(fetched.rows)).toEqual([
+      ["kimi-code-plan-cn.weekly", null, "Weekly limit", "week", 80, null],
+    ]);
+    expect(fetched.debug).toEqual(
+      expect.arrayContaining([
+        { key: "api_key_source", value: "env:KIMI_CN_API_KEY" },
+        { key: "auth_logins_ignored", value: "kimi-for-coding" },
+      ]),
+    );
+  });
+
   it.each([
     ["kimi-code-plan-global/k3", true, false],
     ["kimi-code-plan-cn/k3", false, true],

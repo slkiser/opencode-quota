@@ -16,7 +16,6 @@ import {
   getCredentialDatabasePaths,
   readActiveCredentialRowsCached,
   readCredentialRows,
-  selectConnectionCredentialRows,
 } from "./opencode-auth.js";
 import {
   existingOpenCodeConfigFiles,
@@ -393,11 +392,33 @@ export type KeyLogin = {
 };
 
 /**
+ * Collapse usable key logins that hold the same API key across alias ids (for example the same
+ * key saved under both `kimi-code-plan-cn` and `kimi-for-coding`), preferring the id listed
+ * earlier in `authKeys`. Logins holding distinct keys, and broken logins, are all kept.
+ */
+function dedupeKeyLogins(logins: readonly KeyLogin[], authKeys: readonly string[]): KeyLogin[] {
+  const preferred = new Map<string, KeyLogin>();
+  for (const login of logins) {
+    if (login.auth.state !== "configured") continue;
+    const previous = preferred.get(login.auth.apiKey);
+    if (
+      !previous ||
+      authKeys.indexOf(login.row.integrationId) < authKeys.indexOf(previous.row.integrationId)
+    ) {
+      preferred.set(login.auth.apiKey, login);
+    }
+  }
+  return logins.filter(
+    (login) => login.auth.state !== "configured" || preferred.get(login.auth.apiKey) === login,
+  );
+}
+
+/**
  * Every key login of the vendor stored in OpenCode, in OpenCode's order, with what each one
- * holds. `selectRows` narrows the logins further; by default a login holding a value another
- * login already holds is the same account, so it appears once. A login stored under an
- * integration id OpenCode no longer registers is dropped and reported instead: OpenCode can
- * neither use nor log it out.
+ * holds. `selectRows` narrows the logins further; by default logins sharing the same API key
+ * across aliases are collapsed to one while distinct keys across all registered ids are kept.
+ * A login stored under an integration id OpenCode no longer registers is dropped and reported
+ * instead: OpenCode can neither use nor log it out.
  */
 export async function readKeyLogins(
   spec: ApiKeyLoginSpec,
@@ -412,15 +433,14 @@ export async function readKeyLogins(
     ),
   ].sort();
   const kept = vendorRows.filter((row) => row.registered !== false);
-  const rows = options.selectRows
-    ? options.selectRows(kept)
-    : selectConnectionCredentialRows(kept, spec.authKeys[0]);
-  const logins = rows.flatMap((row) => {
+  const rows = options.selectRows ? options.selectRows(kept) : kept;
+  const parsed = rows.flatMap((row) => {
     const auth = parseApiKeyLogin(spec, row);
     if (auth.state === "none") return [];
     if (auth.state === "invalid" && spec.skipBrokenLogins) return [];
     return [{ row, auth }];
   });
+  const logins = options.selectRows ? parsed : dedupeKeyLogins(parsed, spec.authKeys);
   return { logins, ignored };
 }
 

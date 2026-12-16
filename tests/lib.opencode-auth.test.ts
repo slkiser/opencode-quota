@@ -497,6 +497,18 @@ describe("integration credential source", () => {
     expect(getCredentialSourceDiagnostics().lastListError).toBeUndefined();
   });
 
+  it("leaves registration unknown when list() fails so active logins are not marked unregistered", async () => {
+    const integration = bindFakeIntegration([
+      keyCredential("kimi-code-plan-cn", "cred_active"),
+      keyCredential("kimi-code-plan-cn", "cred_inactive"),
+    ]);
+    integration.list.mockRejectedValueOnce(new Error("Credential value failed to decode"));
+
+    const rows = await readCredentialRows(["kimi-code-plan-cn"], { methods: ["key"] });
+    expect(rows.map((row) => row.id)).toEqual(["cred_active"]);
+    expect(rows[0]).not.toHaveProperty("registered");
+  });
+
   it("stars the connection active() reports for each id, not the first row", async () => {
     bindFakeIntegration(
       [
