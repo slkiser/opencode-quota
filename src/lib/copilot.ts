@@ -971,6 +971,20 @@ function parseCopilotInternalUser(
   );
   const snapshot = response.quota_snapshots?.premium_interactions;
   if (snapshot?.unlimited === true) {
+    // Copilot Business/Enterprise seats can be marked unlimited while still reporting
+    // cumulative AI credit usage; show credits used instead of "Unlimited" when present.
+    const creditsUsed = finiteNumber(snapshot.credits_used);
+    if (creditsUsed !== undefined && creditsUsed >= 0) {
+      return {
+        success: true,
+        mode: "user_quota",
+        unit: "ai_credits",
+        used: creditsUsed === 0 ? 0 : creditsUsed,
+        authority: "provider_reported",
+        plan,
+        resetTimeIso,
+      };
+    }
     return {
       success: true,
       mode: "user_quota",

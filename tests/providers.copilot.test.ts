@@ -299,6 +299,87 @@ describe("copilot provider", () => {
       ],
     },
     {
+      name: "unlimited seat with used AI credits shows usage text",
+      replies: () =>
+        fakeHttp(() =>
+          copilotUser({
+            copilot_plan: "business",
+            ...snapshot({
+              entitlement: 0,
+              remaining: 0,
+              percent_remaining: 100,
+              unlimited: true,
+              credits_used: 2111,
+            }),
+          }),
+        ),
+      rows: [
+        [
+          "copilot.allowance",
+          "business",
+          "Credits",
+          "usage",
+          "provider_reported",
+          "Used 2,111",
+          null,
+          null,
+          RESET,
+        ],
+      ],
+    },
+    {
+      name: "unlimited seat with explicit zero AI credits shows Used 0",
+      replies: () =>
+        fakeHttp(() =>
+          copilotUser({
+            copilot_plan: "enterprise",
+            ...snapshot({
+              entitlement: 0,
+              remaining: 0,
+              percent_remaining: 100,
+              unlimited: true,
+              credits_used: 0,
+            }),
+          }),
+        ),
+      rows: [
+        [
+          "copilot.allowance",
+          "enterprise",
+          "Credits",
+          "usage",
+          "provider_reported",
+          "Used 0",
+          null,
+          null,
+          RESET,
+        ],
+      ],
+    },
+    {
+      name: "unlimited seat with invalid credits_used keeps Unlimited",
+      replies: () =>
+        fakeHttp(() =>
+          copilotUser({
+            copilot_plan: "business",
+            ...snapshot({ unlimited: true, credits_used: -1 }),
+          }),
+        ),
+      rows: [
+        [
+          "copilot.allowance",
+          "business",
+          "Premium interactions",
+          "quota",
+          "provider_reported",
+          "Unlimited",
+          null,
+          null,
+          RESET,
+        ],
+      ],
+    },
+    {
       name: "the plan alone when usage needs a billing token",
       replies: () =>
         fakeHttp(() =>
