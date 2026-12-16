@@ -168,6 +168,97 @@ describe("copilot provider", () => {
     ]);
   });
 
+  it.each([
+    { used: 2111, expectedValue: "Used 2,111" },
+    { used: 0, expectedValue: "Used 0" },
+  ])(
+    "renders unlimited seats with reported AI credits as $expectedValue (#577)",
+    async ({ used, expectedValue }) => {
+      const { queryCopilotQuota } = await import("../src/lib/copilot.js");
+      (queryCopilotQuota as any).mockResolvedValueOnce({
+        success: true,
+        mode: "user_quota",
+        unit: "ai_credits",
+        used,
+        authority: "provider_reported",
+        unlimited: true,
+        plan: "business",
+        resetTimeIso: "2026-02-01T00:00:00.000Z",
+      });
+
+      const out = await copilotProvider.fetch({} as any);
+      expectAttemptedWithNoErrors(out);
+      expect(visibleEntries(out.entries, "copilot")).toEqual([
+        {
+          kind: "value",
+          name: "Copilot AI Credits",
+          group: "Copilot (personal)",
+          label: "Credits:",
+          value: expectedValue,
+          resetTimeIso: "2026-02-01T00:00:00.000Z",
+        },
+      ]);
+      expect(out.entries[0]).not.toHaveProperty("percentRemaining");
+      expect(out.entries[0]).not.toHaveProperty("right");
+      expect(out.entries[0]?.accounting).toMatchObject({
+        resultType: "usage",
+        authority: "provider_reported",
+      });
+    },
+  );
+
+  it.each([
+    {
+      result: {
+        success: true,
+        mode: "user_quota",
+        unit: "premium_interactions",
+        used: 0,
+        authority: "provider_reported",
+        unlimited: true,
+        plan: "enterprise",
+        resetTimeIso: "2026-02-01T00:00:00.000Z",
+      },
+      expectedName: "Copilot Premium Interactions",
+    },
+    {
+      result: {
+        success: true,
+        mode: "user_quota",
+        unit: "ai_credits",
+        used: -1,
+        authority: "provider_reported",
+        unlimited: true,
+        plan: "business",
+        resetTimeIso: "2026-02-01T00:00:00.000Z",
+      },
+      expectedName: "Copilot AI Credits",
+    },
+  ])(
+    "keeps Unlimited when an unlimited seat has no valid reported AI credits",
+    async ({ result, expectedName }) => {
+      const { queryCopilotQuota } = await import("../src/lib/copilot.js");
+      (queryCopilotQuota as any).mockResolvedValueOnce(result);
+
+      const out = await copilotProvider.fetch({} as any);
+      expectAttemptedWithNoErrors(out);
+      expect(visibleEntries(out.entries, "copilot")).toEqual([
+        {
+          kind: "value",
+          name: expectedName,
+          group: "Copilot (personal)",
+          label: "Quota:",
+          value: "Unlimited",
+          resetTimeIso: "2026-02-01T00:00:00.000Z",
+        },
+      ]);
+      expect(out.entries[0]?.accounting).toMatchObject({
+        resultType: "quota",
+        authority: "provider_reported",
+      });
+    },
+  );
+
   it("renders pooled organization credits plus a real additional-usage budget", async () => {
     const { queryCopilotQuota } = await import("../src/lib/copilot.js");
     (queryCopilotQuota as any).mockResolvedValueOnce({

@@ -288,6 +288,86 @@ describe("GitHub Copilot AI Credit accounting", () => {
     });
   });
 
+  it.each([
+    { creditsUsed: 2111, label: "positive credits_used" },
+    { creditsUsed: 0, label: "explicit zero credits_used" },
+  ])(
+    "parses unlimited OAuth snapshots with $label as reported AI credits (#577)",
+    async ({ creditsUsed }) => {
+      authMocks.readAuthFile.mockResolvedValue({
+        "github-copilot": { type: "oauth", access: "oauth-token" },
+      });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          json(
+            copilotUser({
+              copilot_plan: "business",
+              quota_snapshots: {
+                premium_interactions: {
+                  entitlement: 0,
+                  remaining: 0,
+                  percent_remaining: 100,
+                  credits_used: creditsUsed,
+                  unlimited: true,
+                },
+              },
+            }),
+          ),
+        ) as any,
+      );
+
+      const { queryCopilotQuota } = await import("../src/lib/copilot.js");
+      await expect(queryCopilotQuota()).resolves.toEqual({
+        success: true,
+        mode: "user_quota",
+        unit: "ai_credits",
+        used: creditsUsed,
+        authority: "provider_reported",
+        unlimited: true,
+        plan: "business",
+        resetTimeIso: "2026-02-01T00:00:00.000Z",
+      });
+    },
+  );
+
+  it.each([{ credits_used: undefined }, { credits_used: -1 }, { credits_used: "2111" }])(
+    "keeps unlimited OAuth snapshots as premium_interactions when credits_used is absent or invalid",
+    async (snapshot) => {
+      authMocks.readAuthFile.mockResolvedValue({
+        "github-copilot": { type: "oauth", access: "oauth-token" },
+      });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          json(
+            copilotUser({
+              copilot_plan: "business",
+              quota_snapshots: {
+                premium_interactions: {
+                  unlimited: true,
+                  ...snapshot,
+                },
+              },
+            }),
+          ),
+        ) as any,
+      );
+
+      const { queryCopilotQuota } = await import("../src/lib/copilot.js");
+      await expect(queryCopilotQuota()).resolves.toEqual({
+        success: true,
+        mode: "user_quota",
+        unit: "premium_interactions",
+        used: 0,
+        authority: "provider_reported",
+        unlimited: true,
+        plan: "business",
+        resetTimeIso: "2026-02-01T00:00:00.000Z",
+      });
+    },
+  );
+
   it("does not derive a percentage from zero entitlement", async () => {
     authMocks.readAuthFile.mockResolvedValue({
       "github-copilot": { type: "oauth", access: "oauth-token" },
