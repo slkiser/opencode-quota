@@ -126,6 +126,8 @@ async function queryZenMuxBalance(
 
 export const zenmuxProvider: QuotaProvider = {
   id: "zenmux",
+  // The management balance endpoint rate-limits quota checks separately from model requests.
+  minIntervalMs: 300_000,
   cachePolicy: vendorKeysPolicy("zenmux"),
 
   async isAvailable(ctx: QuotaProviderContext): Promise<boolean> {

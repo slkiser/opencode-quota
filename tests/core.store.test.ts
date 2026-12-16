@@ -461,6 +461,25 @@ describe("quota store", () => {
     expect(remote.fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a provider's own floor when a turn asks for a check", async () => {
+    const zenmux = fakeProvider("zenmux");
+    zenmux.provider.minIntervalMs = 5 * MINUTE;
+    const store = makeStore([zenmux.provider], 10 * SECOND);
+    await store.refresh({ reason: "poll" });
+    expect(zenmux.fetch).toHaveBeenCalledTimes(1);
+
+    clock += 40 * SECOND;
+    await store.refresh({ reason: "turn" });
+    expect(zenmux.fetch).toHaveBeenCalledTimes(1);
+
+    clock += 5 * MINUTE;
+    await store.refresh({ reason: "turn" });
+    expect(zenmux.fetch).toHaveBeenCalledTimes(2);
+
+    await store.refresh({ reason: "manual" });
+    expect(zenmux.fetch).toHaveBeenCalledTimes(3);
+  });
+
   it("refreshes only the providers asked for", async () => {
     const copilot = fakeProvider("copilot");
     const openai = fakeProvider("openai");

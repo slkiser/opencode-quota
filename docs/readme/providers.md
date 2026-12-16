@@ -510,6 +510,8 @@ Shows your account balance: one **Total balance** row per currency, never added 
 
 Shows the Pay As You Go balance: **Balance**, and in detailed output **Topped up** and **Bonus**. There is no reset window, so there is no percentage. The balance API takes only a Management API key created in the ZenMux management console: the model API key OpenCode saves is rejected with "Invalid API key". Set `ZENMUX_MANAGEMENT_API_KEY`, or, without an environment variable, `providers.zenmux.settings.managementApiKey` in the OpenCode config. It calls the base URL OpenCode uses for `zenmux` (`providers.zenmux.settings.baseURL`, default `https://zenmux.ai/api/v1`), so the quota host follows the API host.
 
+To reduce rate limits, automatic checks wait at least **5 minutes** between requests, including after a model turn or a limit error. A longer `providers.checking.minIntervalMs` or repeated failures can extend the wait. Manual refresh and `/quota_status` check immediately.
+
 <a id="kimi-code"></a>
 
 ### Kimi Code
