@@ -8,6 +8,7 @@ import { isCanonicalProviderAvailable } from "../lib/provider-availability.js";
 import { getQuotaProviderRuntimeIds } from "../lib/provider-metadata.js";
 import { modelProviderMatchesRuntimeId } from "../lib/provider-model-matching.js";
 import {
+  envWithCaseInsensitiveOverride,
   envWithTrustedPath,
   isInsideProject,
   isShellLauncherPath,
@@ -74,9 +75,18 @@ async function resolveAgy(workspace: string) {
       if (windows && path.extname(file).toLowerCase() !== ".exe") continue;
       if (!(await stat(file)).isFile()) continue;
       await access(file, constants.X_OK);
+      // Temporary workaround for google-antigravity/antigravity-cli#1866: prevent background
+      // updater console flashes on Windows during quota probes. Exact lowercase "true" is required
+      // per google-antigravity/antigravity-cli#1046; remove once upstream hides `--bg-updater`
+      // children with CREATE_NO_WINDOW.
+      const env = envWithCaseInsensitiveOverride(
+        envWithTrustedPath(process.env, trusted, path),
+        "AGY_CLI_DISABLE_AUTO_UPDATE",
+        "true",
+      );
       return {
         file,
-        env: envWithTrustedPath(process.env, trusted, path),
+        env,
         cwd: inside(home) ? path.parse(home).root : home,
       };
     } catch {

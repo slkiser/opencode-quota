@@ -103,6 +103,23 @@ export function isShellLauncherPath(paths: path.PlatformPath, file: string): boo
   );
 }
 
+/** Returns a copy of `env` with every case variant of `key` replaced by `key=value`, so Windows
+ * never passes duplicate keys that differ only in casing. */
+export function envWithCaseInsensitiveOverride(
+  env: NodeJS.ProcessEnv,
+  key: string,
+  value: string,
+): NodeJS.ProcessEnv {
+  const lower = key.toLowerCase();
+  const result: NodeJS.ProcessEnv = {};
+  for (const [name, existing] of Object.entries(env)) {
+    if (name.toLowerCase() === lower) continue;
+    result[name] = existing;
+  }
+  result[key] = value;
+  return result;
+}
+
 /** The child gets exactly one PATH: the filtered list. Windows reads environment names without case
  * and a parent can carry both `Path` and `PATH`, so every case variant is dropped first. */
 export function envWithTrustedPath(
@@ -110,13 +127,7 @@ export function envWithTrustedPath(
   trusted: readonly string[],
   paths: path.PlatformPath,
 ): NodeJS.ProcessEnv {
-  const result: NodeJS.ProcessEnv = {};
-  for (const [name, value] of Object.entries(env)) {
-    if (name.toLowerCase() === "path") continue;
-    result[name] = value;
-  }
-  result.PATH = trusted.join(paths.delimiter);
-  return result;
+  return envWithCaseInsensitiveOverride(env, "PATH", trusted.join(paths.delimiter));
 }
 
 export type CliSpawnRequest = {
