@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { envWithCaseInsensitiveOverride } from "../src/lib/quota-cli.js";
 import { googleAgyAcpProvider as provider } from "../src/providers/google-agy-acp.js";
 import { googleAgyProvider } from "../src/providers/google-agy.js";
 import { fetchRows, rowSummary, useProviderWorld } from "./helpers/provider-fetch.js";
@@ -82,6 +83,21 @@ ${script}
   process.env.OPENCODE_AGY_PATH = file;
   return { file, log };
 }
+
+it("deduplicates case-variant env keys when setting AGY_CLI_DISABLE_AUTO_UPDATE", () => {
+  const parent: NodeJS.ProcessEnv = {
+    KEEP: "1",
+    agy_cli_disable_auto_update: "false",
+    Agy_Cli_Disable_Auto_Update: "0",
+    AGY_CLI_DISABLE_AUTO_UPDATE: "TRUE",
+  };
+  const next = envWithCaseInsensitiveOverride(parent, "AGY_CLI_DISABLE_AUTO_UPDATE", "true");
+  expect(next).toEqual({
+    KEEP: "1",
+    AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+  });
+  expect(parent.agy_cli_disable_auto_update).toBe("false");
+});
 
 describe.runIf(process.platform !== "win32")("local agy process", () => {
   it("uses usage --json first and shows both families without epoch resets", async () => {
@@ -182,6 +198,20 @@ exit 1`);
     expect(result.rows).toEqual([]);
     expect(result.error?.code).toBe(code);
     expect(JSON.stringify(result)).not.toContain("private");
+  });
+
+  it("passes AGY_CLI_DISABLE_AUTO_UPDATE=true and deduplicates case variants for the child", async () => {
+    const envLog = join(world.root, "agy-env");
+    process.env.agy_cli_disable_auto_update = "false";
+    process.env.Agy_Cli_Disable_Auto_Update = "0";
+    process.env.AGY_CLI_DISABLE_AUTO_UPDATE = "false";
+    shim(`env | grep -i '^agy_cli_disable_auto_update=' > "${envLog}"
+echo '${usage}'`);
+    const result = await fetchRows(provider);
+    expect(result.rows).toHaveLength(4);
+    expect(readFileSync(envLog, "utf8").trim().split("\n")).toEqual([
+      "AGY_CLI_DISABLE_AUTO_UPDATE=true",
+    ]);
   });
 
   it("stops an unresponsive process group on timeout", async () => {

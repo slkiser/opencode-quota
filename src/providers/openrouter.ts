@@ -28,7 +28,7 @@ const OPENROUTER_KEY_SOURCE = {
   format: "openrouter-key-v1",
 } satisfies RemoteApiQuotaProviderDefinition;
 
-/** The key from the env variable, OpenCode's config files for `directory`, or its logins. */
+/** The key from OpenCode's saved login, the env variable, or OpenCode's config files for `directory`. */
 export async function resolveOpenRouterApiKey(
   directory: string,
 ): Promise<QuotaProviderAuthResolution> {

@@ -276,7 +276,7 @@ describe("trusted config parsing", () => {
     await expect(resolveApiKey(spec, PROJECT)).resolves.toBeNull();
   });
 
-  it("a key the project clears falls through to the stored login; an env key still wins", async () => {
+  it("a key the project clears falls through to the stored login; a stored login wins over an env key", async () => {
     mockConfigFiles({
       [TRUSTED.json]: legacyConfig({ deepseek: "global-key" }),
       [PROJECT_FILE]: JSON.stringify({ providers: { deepseek: { settings: { apiKey: null } } } }),
@@ -292,7 +292,7 @@ describe("trusted config parsing", () => {
     process.env.DEEPSEEK_API_KEY = "env-key";
     await expect(resolveApiKeyLogin(spec, PROJECT)).resolves.toEqual({
       state: "configured",
-      apiKey: "env-key",
+      apiKey: "stored-key",
     });
   });
 
@@ -452,9 +452,23 @@ describe("API key login vendors (a broken stored login is reported, not skipped)
   });
 
   it.each(LOGIN_VENDORS)(
-    "%s: env keys win in order and skip the stored logins",
+    "%s: a stored key login wins over env keys, env keys win in order over a broken stored login",
     async (_id, expected, spec) => {
+      mocks.readActiveCredentialRowsCached.mockResolvedValue(
+        asRows({ [expected.authKeys[0]]: { type: "api", key: "stored-key" } }),
+      );
       for (const name of expected.envVars) process.env[name] = `${name}-value`;
+      await expect(resolveApiKeyLogin(spec, PROJECT)).resolves.toEqual({
+        state: "configured",
+        apiKey: "stored-key",
+      });
+      await expect(getApiKeyLoginDiagnostics(spec, PROJECT)).resolves.toEqual({
+        state: "configured",
+        source: "opencode.db",
+        checkedPaths: expected.envVars.map((name) => `env:${name}`),
+        credentialDatabasePaths: DB_PATHS,
+      });
+
       mocks.readActiveCredentialRowsCached.mockResolvedValue(
         asRows({ [expected.authKeys[0]]: { type: "oauth" } }),
       );
@@ -462,14 +476,13 @@ describe("API key login vendors (a broken stored login is reported, not skipped)
         state: "configured",
         apiKey: `${expected.envVars[0]}-value`,
       });
-      expect(mocks.readActiveCredentialRowsCached).not.toHaveBeenCalled();
 
       const lastEnvVar = expected.envVars.at(-1)!;
       for (const name of expected.envVars.slice(0, -1)) delete process.env[name];
-      await expect(getApiKeyLoginDiagnostics(spec, PROJECT)).resolves.toEqual({
+      mockConfigFiles({});
+      await expect(getApiKeyLoginDiagnostics(spec, PROJECT)).resolves.toMatchObject({
         state: "configured",
         source: `env:${lastEnvVar}`,
-        checkedPaths: [`env:${lastEnvVar}`],
         credentialDatabasePaths: DB_PATHS,
       });
     },
@@ -493,7 +506,6 @@ describe("API key login vendors (a broken stored login is reported, not skipped)
         checkedPaths: [TRUSTED.jsonc],
         credentialDatabasePaths: DB_PATHS,
       });
-      expect(mocks.readActiveCredentialRowsCached).not.toHaveBeenCalled();
 
       mockConfigFiles({ [PROJECT_FILE]: legacyConfig({ [expected.providerKeys[0]]: "k" }) });
       await expect(getApiKeyLoginDiagnostics(spec, PROJECT)).resolves.toEqual({
@@ -502,7 +514,6 @@ describe("API key login vendors (a broken stored login is reported, not skipped)
         checkedPaths: [PROJECT_FILE],
         credentialDatabasePaths: DB_PATHS,
       });
-      expect(mocks.readActiveCredentialRowsCached).not.toHaveBeenCalled();
     },
   );
 

@@ -249,6 +249,9 @@ describe("GUI quota bridge", () => {
     rpc.refresh.mockRejectedValue({ type: "rpc.unavailable", message: "no such RPC" });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(percentOf(gui.snapshot("/p"))).toBe(40);
+    expect(gui.failure("/p")).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2_500);
+    expect(percentOf(gui.snapshot("/p"))).toBe(40);
     expect(gui.failure("/p")).toEqual({ kind: "unavailable" });
     unwatch();
   });
@@ -331,6 +334,7 @@ describe("GUI quota bridge", () => {
   );
 
   it("says the server has no quota RPC, instead of loading forever", async () => {
+    vi.useFakeTimers();
     const rpc = fakeRpc();
     const client = { rpc: () => rpc };
     rpc.snapshot.mockRejectedValue({ type: "rpc.unavailable", message: "no such RPC" });
@@ -339,7 +343,9 @@ describe("GUI quota bridge", () => {
       directory: () => "/p",
     });
     const unwatch = gui.watch("/p");
-    await settle();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(gui.failure("/p")).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2_500);
     expect(gui.snapshot("/p")).toBeUndefined();
     expect(gui.failure("/p")).toEqual({ kind: "unavailable" });
     unwatch();

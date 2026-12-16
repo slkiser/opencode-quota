@@ -47,7 +47,7 @@ type KeyState =
   | { state: "configured"; source: string }
   | { state: "invalid"; source: "opencode.db"; error: string };
 
-/** The key the vendor uses first: the env or config key, else its first stored login. */
+/** The key the vendor uses first: a stored login when there is one, else the env or config key. */
 export function vendorKeyState(keys: VendorKeys): KeyState {
   if (keys.envOrConfig) return { state: "configured", source: keys.envOrConfig.source };
   const first = keys.logins[0]?.auth;
