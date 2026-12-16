@@ -117,10 +117,11 @@ export async function readGoogleLogins(
   },
   directory: string,
 ): Promise<GoogleLogins> {
-  const [rows, configuredProjectId] = await Promise.all([
+  const [rawRows, configuredProjectId] = await Promise.all([
     readCredentialRows(flavor.authKeys, { methods: ["oauth"] }),
     resolveGoogleConfiguredProjectId(flavor, directory),
   ]);
+  const rows = rawRows.filter((row) => row.registered !== false);
   const antigravityLogins = await findAntigravityGoogleLogins(rows);
   return {
     rows: rows.filter(
@@ -192,7 +193,7 @@ export function inspectGoogleAuthPresence<Key extends GoogleAuthSourceKey>(
   flavor: GoogleAuthFlavor<Key>,
   logins: GoogleLogins,
 ): GoogleAuthPresence<Key> {
-  const active = activeCredentialRows(logins.rows);
+  const active = activeCredentialRows(logins.rows.filter((row) => row.registered !== false));
   const activeLogin = (key: Key) => {
     const row = active.find((candidate) => candidate.integrationId === key);
     return row ? readOAuthLogin(row) : null;

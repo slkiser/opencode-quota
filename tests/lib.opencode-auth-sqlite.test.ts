@@ -11,9 +11,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { createSqliteCredentialSource } from "../src/lib/opencode-auth-sqlite.js";
+import {
+  clearCredentialCatalogCacheForTests,
+  createSqliteCredentialSource,
+} from "../src/lib/opencode-auth-sqlite.js";
 import {
   bindCredentialSource,
   clearCredentialRowCacheForTests,
@@ -85,6 +89,25 @@ function withRow(id: string, changes: Partial<CredentialDatabaseRow>): Credentia
   return BASE_ROWS.map((row) => (row.id === id ? { ...row, ...changes } : row));
 }
 
+function snapshot(id: string, name = id) {
+  return { info: { id, name }, models: [] };
+}
+
+function v7Catalog(snapshots: unknown[]): string {
+  const base = gzipSync(JSON.stringify(snapshots)).toString("base64");
+  return JSON.stringify({ updatedAt: 1, digest: "test", version: "2.5.1", base, dateCosts: [] });
+}
+
+function insertV7Catalog(path: string, value: string): void {
+  const database = new DatabaseSync(path);
+  try {
+    database.exec("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    database.prepare("INSERT INTO kv VALUES (?, ?)").run("models-dev:v7:catalog", value);
+  } finally {
+    database.close();
+  }
+}
+
 function sha256(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
@@ -104,13 +127,18 @@ beforeEach(() => {
   mkdirSync(dataDir, { recursive: true });
   databasePath = join(dataDir, "opencode.db");
   vi.stubEnv("XDG_DATA_HOME", root);
+  vi.stubEnv("XDG_CONFIG_HOME", join(root, "config"));
+  vi.stubEnv("OPENCODE_CONFIG", "");
+  vi.stubEnv("OPENCODE_CONFIG_DIR", "");
   vi.stubEnv("OPENCODE_DB", databasePath);
+  clearCredentialCatalogCacheForTests();
   unbind = bindCredentialSource(createSqliteCredentialSource());
 });
 
 afterEach(() => {
   unbind();
   clearCredentialRowCacheForTests();
+  clearCredentialCatalogCacheForTests();
   vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
 });
@@ -293,6 +321,196 @@ describe("the terminal command's database login reader", () => {
       openai: { type: "oauth", access: "usable-access" },
     });
   });
+
+  it("marks a row registered only when the cached models.dev catalog has its integration id", async () => {
+    writeCredentialDatabase(
+      databasePath,
+      [
+        {
+          id: "canonical",
+          integrationId: "kimi-code-plan-cn",
+          active: 1,
+          updated: 2,
+          value: { type: "key", key: "canonical-key" },
+        },
+        {
+          id: "stranded",
+          integrationId: "kimi-for-coding",
+          active: 0,
+          updated: 1,
+          value: { type: "key", key: "stranded-key" },
+        },
+      ],
+      { catalog: { "kimi-code-plan-cn": { id: "kimi-code-plan-cn" } } },
+    );
+
+    expect(
+      (await readCredentialRows(["kimi-code-plan-cn", "kimi-for-coding"])).map((row) => [
+        row.id,
+        row.registered,
+      ]),
+    ).toEqual([
+      ["canonical", true],
+      ["stranded", false],
+    ]);
+  });
+
+  it("accepts the catalog body as an object, and keeps every login when it cannot be read", async () => {
+    writeCredentialDatabase(databasePath, [BASE_ROWS[2]!]);
+    const database = new DatabaseSync(databasePath);
+    database.exec("CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    const insert = database.prepare("INSERT INTO kv VALUES (?, ?)");
+    insert.run(
+      "models-dev:v2:catalog",
+      JSON.stringify({ updatedAt: 0, digest: "test", body: { deepseek: {} } }),
+    );
+    database.close();
+    expect((await readCredentialRows(["deepseek"])).map((row) => row.registered)).toEqual([true]);
+
+    for (const value of ["{broken", JSON.stringify({ updatedAt: 0, body: {} })]) {
+      rmSync(databasePath, { force: true });
+      writeCredentialDatabase(databasePath, [BASE_ROWS[2]!]);
+      clearCredentialCatalogCacheForTests();
+      const broken = new DatabaseSync(databasePath);
+      broken.exec("CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+      broken.prepare("INSERT INTO kv VALUES (?, ?)").run("models-dev:v2:catalog", value);
+      broken.close();
+
+      const [row] = await readCredentialRows(["deepseek"]);
+      expect(row).not.toHaveProperty("registered");
+    }
+  });
+
+  it("takes each login's integration name from the cached models.dev catalog", async () => {
+    writeCredentialDatabase(databasePath, BASE_ROWS, {
+      catalog: { "github-copilot": { name: "GitHub Copilot" }, openai: { name: "OpenAI" } },
+    });
+
+    const rows = await readCredentialRows(["github-copilot", "openai", "deepseek"]);
+    expect(rows.map((row) => [row.id, row.integrationName])).toEqual([
+      ["deepseek", undefined],
+      ["openai", "OpenAI"],
+      ["copilot", "GitHub Copilot"],
+    ]);
+  });
+
+  it("leaves the integration name absent when the database has no cached catalog", async () => {
+    writeCredentialDatabase(databasePath, BASE_ROWS);
+
+    const rows = await readCredentialRows(["github-copilot", "openai", "deepseek"]);
+    expect(rows.map((row) => row.integrationName)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("prefers OpenCode 2.5.1's gzipped v7 catalog over stale v2 ids and names", async () => {
+    writeCredentialDatabase(databasePath, BASE_ROWS, {
+      catalog: { deepseek: { name: "Old name" }, openai: {} },
+    });
+    insertV7Catalog(
+      databasePath,
+      v7Catalog([snapshot("deepseek", "DeepSeek"), snapshot("github-copilot", "GitHub Copilot")]),
+    );
+
+    const rows = await readCredentialRows(["deepseek", "openai", "github-copilot"]);
+    expect(rows.map((row) => [row.id, row.registered, row.integrationName])).toEqual([
+      ["deepseek", true, "DeepSeek"],
+      ["openai", false, undefined],
+      ["copilot", true, "GitHub Copilot"],
+    ]);
+  });
+
+  it.each([
+    ["invalid JSON", "{broken"],
+    ["invalid gzip", JSON.stringify({ base: "not-valid-gzip" })],
+    ["invalid compressed JSON", JSON.stringify({ base: gzipSync("{broken").toString("base64") })],
+    ["no providers", v7Catalog([])],
+    ["malformed snapshot", v7Catalog([snapshot("openai"), { info: { id: "deepseek" } }])],
+  ])("keeps logins with unknown registration when v7 has %s", async (_reason, value) => {
+    writeCredentialDatabase(databasePath, BASE_ROWS, { catalog: { openai: {} } });
+    insertV7Catalog(databasePath, value);
+
+    const rows = await readCredentialRows(["deepseek"]);
+    expect(rows.map((row) => row.id)).toEqual(["deepseek"]);
+    expect(rows[0]).not.toHaveProperty("registered");
+  });
+
+  it("keeps separate catalogs when the database path changes", async () => {
+    const otherPath = join(dataDir, "other.db");
+    writeCredentialDatabase(databasePath, BASE_ROWS);
+    insertV7Catalog(databasePath, v7Catalog([snapshot("deepseek")]));
+    writeCredentialDatabase(otherPath, BASE_ROWS, { catalog: { openai: {} } });
+
+    for (const path of [databasePath, otherPath, databasePath]) {
+      vi.stubEnv("OPENCODE_DB", path);
+      const rows = await readCredentialRows(["deepseek", "openai"]);
+      expect(rows.map((row) => [row.id, row.registered])).toEqual([
+        ["deepseek", path === databasePath],
+        ["openai", path === otherPath],
+      ]);
+    }
+  });
+
+  it("keeps global and project providers missing from models.dev without changing the cached catalog", async () => {
+    const configDir = join(root, "config", "opencode");
+    mkdirSync(configDir, { recursive: true });
+    writeFileSync(
+      join(configDir, "opencode.json"),
+      JSON.stringify({ providers: { deepseek: { name: "Custom DeepSeek" } } }),
+    );
+    const project = join(root, "project");
+    mkdirSync(project);
+    writeFileSync(
+      join(project, "opencode.jsonc"),
+      JSON.stringify({ provider: { openai: { name: "Project OpenAI" } } }),
+    );
+    writeCredentialDatabase(databasePath, BASE_ROWS);
+    insertV7Catalog(databasePath, v7Catalog([snapshot("other")]));
+
+    const source = createSqliteCredentialSource({ directory: project });
+    const rows = await source.readRows({
+      integrationIds: ["deepseek", "openai", "github-copilot"],
+    });
+    expect(rows.map((row) => [row.id, row.registered, row.integrationName])).toEqual([
+      ["deepseek", true, "Custom DeepSeek"],
+      ["openai", true, "Project OpenAI"],
+      ["copilot", false, undefined],
+    ]);
+    expect((await readCredentialRows(["openai"])).map((row) => row.registered)).toEqual([false]);
+  });
+
+  it("keeps logins for providers declared only in OPENCODE_CONFIG_CONTENT", async () => {
+    writeCredentialDatabase(databasePath, BASE_ROWS);
+    insertV7Catalog(databasePath, v7Catalog([snapshot("other")]));
+    vi.stubEnv(
+      "OPENCODE_CONFIG_CONTENT",
+      `{
+        // JSONC inline config
+        "providers": { "deepseek": { "name": "Inline DeepSeek" } },
+        "provider": { "openai": { "name": "Inline OpenAI" } },
+      }`,
+    );
+
+    const rows = await readCredentialRows(["deepseek", "openai", "github-copilot"]);
+    expect(rows.map((row) => [row.id, row.registered, row.integrationName])).toEqual([
+      ["deepseek", true, "Inline DeepSeek"],
+      ["openai", true, "Inline OpenAI"],
+      ["copilot", false, undefined],
+    ]);
+  });
+
+  it.each(["{broken", "[]", '"text"', "123", ""])(
+    "ignores malformed or non-object OPENCODE_CONFIG_CONTENT (%s) without throwing",
+    async (inlineContent) => {
+      writeCredentialDatabase(databasePath, BASE_ROWS);
+      insertV7Catalog(databasePath, v7Catalog([snapshot("deepseek", "DeepSeek")]));
+      vi.stubEnv("OPENCODE_CONFIG_CONTENT", inlineContent);
+
+      const rows = await readCredentialRows(["deepseek", "openai"]);
+      expect(rows.map((row) => [row.id, row.registered, row.integrationName])).toEqual([
+        ["deepseek", true, "DeepSeek"],
+        ["openai", false, undefined],
+      ]);
+    },
+  );
 
   it("leaves the database file byte-for-byte unchanged and reports sqlite as the source", async () => {
     writeCredentialDatabase(databasePath, BASE_ROWS);

@@ -32,12 +32,24 @@ export type CredentialRow = {
   active: boolean;
   value: Record<string, unknown>;
   /**
+   * The registered name of the row's integration (`GitHub Copilot` for
+   * `github-copilot`). OpenCode labels every login the user never named with this
+   * name, so a label equal to it is not an alias; absent when unknown.
+   */
+  integrationName?: string;
+  /**
    * Why OpenCode could not return this login (for example a failed token
    * refresh), as `<category>: <scrubbed detail>`. A failed row keeps its id,
    * label and position, but its `value` is only `{ type: "api" | "oauth" | "external" }`;
    * consumers show `resolveError` as a per-account error.
    */
   resolveError?: string;
+  /**
+   * Whether OpenCode still registers this row's integration id: a login stored
+   * under an id OpenCode no longer has cannot be used or logged out there.
+   * Absent means the source cannot tell, so the login is kept.
+   */
+  registered?: boolean;
 };
 
 /**
@@ -52,6 +64,11 @@ type ReadCredentialRowsOptions = {
   methods?: readonly CredentialMethod[];
   /** Read only the active connection of each integration id. */
   firstOnly?: boolean;
+  /**
+   * With `firstOnly`, also call `list()` to record whether OpenCode still registers each id
+   * (`registered: true | false`; omitted when `list()` fails).
+   */
+  checkRegistration?: boolean;
 };
 
 type CredentialReadRequest = ReadCredentialRowsOptions & {
@@ -122,6 +139,19 @@ let lastListError: { at: number; detail: string } | undefined;
  */
 const GENERIC_CREDENTIAL_LABELS: ReadonlySet<string> = new Set(["default", "oauth", "api key"]);
 
+/**
+ * Whether `label` is the name OpenCode itself gives an unnamed login: the
+ * integration's registered name, numbered `"<name> 2"` for the second login.
+ */
+function isIntegrationAutoLabel(label: string, integrationName: string | undefined): boolean {
+  const name = integrationName?.trim().toLowerCase();
+  if (!name) return false;
+  const candidate = label.toLowerCase();
+  if (candidate === name) return true;
+  if (!candidate.startsWith(`${name} `)) return false;
+  return /^ \d+$/u.test(candidate.slice(name.length));
+}
+
 export function formatCredentialDisplayNames(
   providerName: string,
   credentials: ReadonlyArray<{
@@ -134,7 +164,8 @@ export function formatCredentialDisplayNames(
     const alias = row.label.trim();
     return !alias ||
       GENERIC_CREDENTIAL_LABELS.has(alias.toLowerCase()) ||
-      alias.toLowerCase() === providerName.toLowerCase()
+      alias.toLowerCase() === providerName.toLowerCase() ||
+      isIntegrationAutoLabel(alias, row.integrationName)
       ? ""
       : alias;
   });
@@ -227,21 +258,36 @@ export function getCredentialSourceDiagnostics(): CredentialSourceDiagnostics {
 }
 
 type ConnectionSlot =
-  | { integrationId: string; connection: CredentialConnection }
-  | { integrationId: string; activeFailure: CredentialFailure };
+  | {
+      integrationId: string;
+      connection: CredentialConnection;
+      registered?: boolean;
+      integrationName?: string;
+    }
+  | {
+      integrationId: string;
+      activeFailure: CredentialFailure;
+      registered?: boolean;
+      integrationName?: string;
+    };
 
 type ResolveOutcome = { value: CredentialValue } | { failure: CredentialFailure };
 
-/** The active connection of one integration id; works for ids OpenCode has not registered. */
+/**
+ * The active connection of one integration id; works for ids OpenCode has not registered.
+ * `registered` is passed on when the caller knows whether OpenCode still lists the id.
+ */
 async function activeConnectionSlots(
   integration: CredentialIntegration,
   integrationId: string,
+  registered?: boolean,
 ): Promise<ConnectionSlot[]> {
+  const known = registered === undefined ? {} : { registered };
   try {
     const connection = await integration.connection.active(integrationId);
     credentialFailures.delete(integrationId);
     // An env connection means no stored login; providers apply their own env rules.
-    return connection?.type === "credential" ? [{ integrationId, connection }] : [];
+    return connection?.type === "credential" ? [{ integrationId, connection, ...known }] : [];
   } catch (error) {
     const activeFailure: CredentialFailure = {
       at: Date.now(),
@@ -251,7 +297,7 @@ async function activeConnectionSlots(
       label: "",
     };
     credentialFailures.set(integrationId, activeFailure);
-    return [{ integrationId, activeFailure }];
+    return [{ integrationId, activeFailure, ...known }];
   }
 }
 
@@ -284,9 +330,11 @@ async function listedConnectionSlots(
   integrationIds: readonly string[],
 ): Promise<{ slots: ConnectionSlot[]; activeConnections: Map<string, CredentialConnection> }> {
   let listed: Map<string, readonly Connection[]> | undefined;
+  let integrationNames: Map<string, string> | undefined;
   try {
     const { data } = await integration.list();
     listed = new Map(data.map((info) => [info.id, info.connections]));
+    integrationNames = new Map(data.map((info) => [info.id, info.name]));
     lastListError = undefined;
   } catch (error) {
     // One malformed login anywhere makes list() fail; each id's active login still reads.
@@ -298,7 +346,10 @@ async function listedConnectionSlots(
   for (const integrationId of integrationIds) {
     const connections = listed?.get(integrationId);
     if (connections === undefined) {
-      for (const slot of await activeConnectionSlots(integration, integrationId)) {
+      // Only mark unregistered when list() succeeded and omitted this id; if list() failed,
+      // registration is unknown so active logins are not falsely dropped as stranded.
+      const registered = listed === undefined ? undefined : false;
+      for (const slot of await activeConnectionSlots(integration, integrationId, registered)) {
         slots.push(slot);
         if ("connection" in slot) activeConnections.set(integrationId, slot.connection);
       }
@@ -308,7 +359,15 @@ async function listedConnectionSlots(
       (connection): connection is CredentialConnection => connection.type === "credential",
     );
     if (credentials.length === 0) continue;
-    for (const connection of credentials) slots.push({ integrationId, connection });
+    const integrationName = integrationNames?.get(integrationId);
+    for (const connection of credentials) {
+      slots.push({
+        integrationId,
+        connection,
+        registered: true,
+        ...(integrationName ? { integrationName } : {}),
+      });
+    }
     const active = await activeListedConnection(integration, integrationId);
     if (active) activeConnections.set(integrationId, active);
   }
@@ -389,6 +448,7 @@ async function credentialRowForSlot(
   slot: ConnectionSlot,
   methods: readonly CredentialMethod[] | undefined,
 ): Promise<CredentialRow> {
+  const registered = slot.registered === undefined ? {} : { registered: slot.registered };
   if ("activeFailure" in slot) {
     const failure = slot.activeFailure;
     return {
@@ -400,6 +460,7 @@ async function credentialRowForSlot(
       // gets a key-shaped failure, every other read an OAuth-shaped one.
       value: { type: methods && !methods.includes("oauth") ? "api" : "oauth" },
       resolveError: `${failure.category}: ${failure.detail}`,
+      ...registered,
     };
   }
 
@@ -410,6 +471,8 @@ async function credentialRowForSlot(
     integrationId: slot.integrationId,
     label: connection.label,
     active: false,
+    ...registered,
+    ...(slot.integrationName ? { integrationName: slot.integrationName } : {}),
   };
   return "value" in outcome
     ? { ...row, value: credentialRowValue(outcome.value) }
@@ -451,6 +514,23 @@ async function credentialRowsForSlots(
   );
 }
 
+/**
+ * Integration ids `list()` currently registers; undefined when `list()` fails so callers leave
+ * `registered` unknown instead of dropping active logins.
+ */
+async function listedIntegrationIds(
+  integration: CredentialIntegration,
+): Promise<ReadonlySet<string> | undefined> {
+  try {
+    const { data } = await integration.list();
+    lastListError = undefined;
+    return new Set(data.map((info) => info.id));
+  } catch (error) {
+    lastListError = { at: Date.now(), detail: safeErrorText(error) };
+    return undefined;
+  }
+}
+
 /** The credential source backed by the server plugin's `ctx.integration`. */
 export function createIntegrationCredentialSource(
   integration: CredentialIntegration,
@@ -459,9 +539,13 @@ export function createIntegrationCredentialSource(
     kind: "opencode-integration-api",
     async readRows(request) {
       if (request.firstOnly) {
+        const listedIds = request.checkRegistration
+          ? await listedIntegrationIds(integration)
+          : undefined;
         const slots: ConnectionSlot[] = [];
         for (const integrationId of request.integrationIds) {
-          slots.push(...(await activeConnectionSlots(integration, integrationId)));
+          const registered = listedIds === undefined ? undefined : listedIds.has(integrationId);
+          slots.push(...(await activeConnectionSlots(integration, integrationId, registered)));
         }
         return credentialRowsForSlots(integration, slots, request.methods);
       }
@@ -504,8 +588,9 @@ function trimmedText(value: unknown): string | undefined {
   return typeof value === "string" ? value.trim() || undefined : undefined;
 }
 
-/** The OAuth sign-in a row holds; null for a row of another method. */
+/** The OAuth sign-in a row holds; null for another method or an unregistered integration. */
 export function readOAuthLogin(row: CredentialRow): OAuthLogin | null {
+  if (row.registered === false) return null;
   const { value } = row;
   if (value.type !== "oauth") return null;
   if (row.resolveError !== undefined) return { state: "failed", error: row.resolveError };
@@ -598,11 +683,13 @@ export async function readActiveCredentialRowsCached(params: {
   maxAgeMs: number;
   integrationIds: readonly string[];
   methods?: readonly CredentialMethod[];
+  checkRegistration?: boolean;
 }): Promise<CredentialRow[]> {
   const maxAgeMs = Math.max(0, params.maxAgeMs);
+  const checkRegistration = params.checkRegistration ?? true;
   const cacheKey = `${[...params.integrationIds].sort().join(",")}|${
     params.methods ? [...params.methods].sort().join(",") : "any"
-  }`;
+  }|${checkRegistration ? "reg" : "any"}`;
   const cached = rowCache.get(cacheKey);
   const now = Date.now();
 
@@ -619,6 +706,7 @@ export async function readActiveCredentialRowsCached(params: {
     const value = await readCredentialRows(params.integrationIds, {
       methods: params.methods,
       firstOnly: true,
+      checkRegistration,
     });
     // A login change during the read may make this value stale: return it, but do not cache it.
     if (generation === rowCacheGeneration) {

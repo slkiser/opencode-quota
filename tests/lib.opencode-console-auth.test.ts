@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { inspectCursorAuthPresence } from "../src/lib/cursor-detection.js";
 import {
   bindCredentialSource,
   clearCredentialRowCacheForTests,
@@ -16,6 +17,7 @@ import { createFakeIntegration, type FakeCredential } from "./helpers/fake-integ
 const unbinds: Array<() => void> = [];
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const unbind of unbinds.splice(0)) unbind();
   notifyCredentialsChanged();
   clearCredentialRowCacheForTests();
@@ -59,6 +61,38 @@ function deviceLogin(
     overrides,
   );
 }
+
+describe.each([
+  { registration: "absent", consoleState: "none", cursorState: "missing" },
+  { registration: "listed", consoleState: "configured", cursorState: "present" },
+  { registration: "unknown", consoleState: "configured", cursorState: "present" },
+])(
+  "active login when registration is $registration",
+  ({ registration, consoleState, cursorState }) => {
+    function bindLogin(integrationId: string) {
+      const integration = bindConsoleLogins([
+        deviceLogin({}, { integrationId, registered: registration === "listed" }),
+      ]);
+      if (registration === "unknown") integration.list.mockRejectedValue(new Error("list failed"));
+      return integration;
+    }
+
+    it("checks the Console login", async () => {
+      const integration = bindLogin("opencode");
+      expect((await resolveOpenCodeConsoleAuth()).state).toBe(consoleState);
+      expect(integration.list).toHaveBeenCalledOnce();
+    });
+
+    it("checks the Cursor login without fallback credentials", async () => {
+      vi.stubEnv("CURSOR_API_KEY", undefined);
+      vi.stubEnv("CURSOR_ACP_HOME_DIR", "/empty-cursor-home");
+      vi.stubEnv("XDG_CONFIG_HOME", "/empty-cursor-config");
+      const integration = bindLogin("cursor");
+      expect((await inspectCursorAuthPresence()).state).toBe(cursorState);
+      expect(integration.list).toHaveBeenCalledOnce();
+    });
+  },
+);
 
 describe("OpenCode Console credential reader", () => {
   it("returns none without console credentials", async () => {
@@ -148,7 +182,7 @@ describe("OpenCode Console credential reader", () => {
       state: "configured",
       credential: { accessToken: "cred_active-access", orgId: "wrk_active" },
     });
-    expect(integration.list).not.toHaveBeenCalled();
+    expect(integration.list).toHaveBeenCalledOnce();
     expect(integration.connection.resolve).toHaveBeenCalledOnce();
   });
 });

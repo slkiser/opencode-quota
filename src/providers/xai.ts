@@ -83,6 +83,7 @@ function resolveXaiOAuth(row: CredentialRow): ResolvedXaiOAuth {
  */
 async function readXaiLogins(): Promise<XaiLogin[]> {
   return (await readCredentialRows(["xai"], { methods: ["oauth"] })).flatMap((row) => {
+    if (row.registered === false) return [];
     const auth = resolveXaiOAuth(row);
     return auth.state === "none" ? [] : [{ row, auth }];
   });

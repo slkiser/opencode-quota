@@ -226,11 +226,13 @@ async function runCliReport(params: {
   stderr: Pick<NodeJS.WriteStream, "write">;
   providers: ProviderSourceHost["providers"];
 }): Promise<number> {
-  const unbind = bindCredentialSource(createSqliteCredentialSource());
+  // The folder the command runs in stands for OpenCode's session folder.
+  const locationDirectory = resolve(params.cwd);
+  const unbind = bindCredentialSource(
+    createSqliteCredentialSource({ directory: locationDirectory }),
+  );
   let unbindPricingSettings = () => {};
   try {
-    // The folder the command runs in stands for OpenCode's session folder.
-    const locationDirectory = resolve(params.cwd);
     const workspaceRoot = findGitWorktreeRoot(locationDirectory) ?? locationDirectory;
     // The terminal reads the settings as they are; only OpenCode writes the v5 conversion.
     const loaded = await loadSettings({ projectDir: workspaceRoot });

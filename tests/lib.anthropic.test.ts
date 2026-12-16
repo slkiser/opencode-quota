@@ -28,6 +28,7 @@ import {
   bindCredentialSource,
   type CredentialRow,
   createIntegrationCredentialSource,
+  notifyCredentialsChanged,
 } from "../src/lib/opencode-auth.js";
 import { __resetResolvedAuthIdentityForTests } from "../src/lib/resolved-auth-identity.js";
 import { anthropicProvider } from "../src/providers/anthropic.js";
@@ -1354,6 +1355,54 @@ describe("readAnthropicLogins", () => {
     ]);
 
     await expect(readAnthropicLogins()).resolves.toStrictEqual([]);
+  });
+
+  it("drops unregistered Anthropic OAuth rows while keeping registered rows and rows when list() throws", async () => {
+    const bindWith = (registered: boolean) => {
+      const integration = createFakeIntegration([
+        {
+          integrationId: "anthropic",
+          id: "cred_claude",
+          label: "default",
+          registered,
+          method: "oauth",
+          value: { type: "oauth", access: "claude-token", expires: Date.now() + 60_000 },
+        },
+      ]);
+      const unbind = bindCredentialSource(createIntegrationCredentialSource(integration as never));
+      notifyCredentialsChanged();
+      return { integration, unbind };
+    };
+
+    const unregistered = bindWith(false);
+    try {
+      await expect(readAnthropicLogins()).resolves.toStrictEqual([]);
+    } finally {
+      unregistered.unbind();
+      notifyCredentialsChanged();
+    }
+
+    const registered = bindWith(true);
+    try {
+      const logins = await readAnthropicLogins();
+      expect(logins.map((login) => [login.row.id, login.row.registered])).toEqual([
+        ["cred_claude", true],
+      ]);
+    } finally {
+      registered.unbind();
+      notifyCredentialsChanged();
+    }
+
+    const listFails = bindWith(false);
+    try {
+      listFails.integration.list.mockRejectedValueOnce(new Error("list failed"));
+      const logins = await readAnthropicLogins();
+      expect(logins.map((login) => login.row.id)).toEqual(["cred_claude"]);
+      expect(logins[0]?.row).not.toHaveProperty("registered");
+    } finally {
+      listFails.unbind();
+      notifyCredentialsChanged();
+    }
   });
 });
 

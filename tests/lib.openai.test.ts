@@ -28,7 +28,9 @@ import {
   bindCredentialSource,
   clearCredentialRowCacheForTests,
   type CredentialRow,
+  notifyCredentialsChanged,
 } from "../src/lib/opencode-auth.js";
+import { createFakeIntegration, type FakeCredential } from "./helpers/fake-integration.js";
 
 const POSIX_IDENTITY_STORAGE = process.platform !== "win32" && typeof process.getuid === "function";
 const LOGIN: OpenAIOAuthLogin = { state: "configured", sourceKey: "openai", accessToken: "a.b.c" };
@@ -221,6 +223,75 @@ describe("OpenAI login identity", () => {
   it("gives a login OpenCode could not return no identity", async () => {
     await expect(identityOf({ type: "oauth" }, "refresh_failed: HTTP 400")).resolves.toBeNull();
     expect(mocks.deriveResolvedAuthIdentity).not.toHaveBeenCalled();
+  });
+});
+
+describe("OpenAI registration filtering", () => {
+  function oauthCred(integrationId: string, id: string, registered: boolean): FakeCredential {
+    return {
+      integrationId,
+      id,
+      label: "default",
+      registered,
+      method: "oauth",
+      value: { type: "oauth", access: `${id}-access`, refresh: `${id}-refresh`, expires: 10 },
+    };
+  }
+
+  async function withRealIntegration<T>(
+    credentials: FakeCredential[],
+    run: (integration: ReturnType<typeof createFakeIntegration>) => Promise<T>,
+  ): Promise<T> {
+    const actual = await vi.importActual<typeof import("../src/lib/opencode-auth.js")>(
+      "../src/lib/opencode-auth.js",
+    );
+    mocks.readCredentialRows.mockImplementation(actual.readCredentialRows);
+    const integration = createFakeIntegration(credentials);
+    const unbind = actual.bindCredentialSource(
+      actual.createIntegrationCredentialSource(integration as never),
+    );
+    actual.notifyCredentialsChanged();
+    clearCredentialRowCacheForTests();
+    try {
+      return await run(integration);
+    } finally {
+      unbind();
+      actual.notifyCredentialsChanged();
+      notifyCredentialsChanged();
+      clearCredentialRowCacheForTests();
+    }
+  }
+
+  it("drops an unregistered codex OAuth login while keeping registered logins and logins when list() throws", async () => {
+    await withRealIntegration([oauthCred("codex", "cred_stranded", false)], async () => {
+      await expect(readOpenAILogins()).resolves.toEqual([]);
+      await expect(readOpenAIAuthCached()).resolves.toEqual({ state: "none" });
+    });
+
+    await withRealIntegration(
+      [oauthCred("codex", "cred_stranded", false), oauthCred("openai", "cred_active", true)],
+      async () => {
+        const logins = await readOpenAILogins();
+        expect(logins.map((login) => login.row.id)).toEqual(["cred_active"]);
+        await expect(readOpenAIAuthCached()).resolves.toMatchObject({
+          state: "configured",
+          sourceKey: "openai",
+          accessToken: "cred_active-access",
+        });
+      },
+    );
+
+    await withRealIntegration([oauthCred("codex", "cred_unknown", false)], async (integration) => {
+      integration.list.mockRejectedValue(new Error("list failed"));
+      const logins = await readOpenAILogins();
+      expect(logins.map((login) => login.row.id)).toEqual(["cred_unknown"]);
+      expect(logins[0]?.row).not.toHaveProperty("registered");
+      await expect(readOpenAIAuthCached()).resolves.toMatchObject({
+        state: "configured",
+        sourceKey: "codex",
+        accessToken: "cred_unknown-access",
+      });
+    });
   });
 });
 
