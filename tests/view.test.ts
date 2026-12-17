@@ -432,6 +432,23 @@ describe("view text", () => {
     ]);
   });
 
+  it("keeps the custom heading distinct from another provider's account title", () => {
+    const claude = provider("anthropic", "Claude", [
+      row("anthropic.weekly", { account: "Work", label: "Weekly", percentRemaining: 80 }),
+    ]);
+    const custom = provider("quota-providers", "Custom providers", [
+      row("quota-providers.custom.team.balance", {
+        account: "Claude (Work)",
+        label: "Balance",
+        text: "$5.00",
+      }),
+    ]);
+    expect(groups("sidebar", [claude, custom]).map((group) => group.title)).toEqual([
+      "Claude (Work)",
+      "Custom providers (Claude (Work))",
+    ]);
+  });
+
   it("draws the expanded sidebar with bars, percents, reset times and session tokens", () => {
     const lines = sidebarLines({
       groups: groups("sidebar"),

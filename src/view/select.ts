@@ -90,40 +90,23 @@ export function ordered<T>(
  * the status line and the big bar show first. A failed check can't be told apart by account
  * (a custom source that failed has none), so the other accounts keep their rows without it.
  */
-function groupsOf(
-  provider: ProviderSnapshot,
-  rows: VisibleRow[],
-  providers: ProviderSnapshot[],
-): Group[] {
+function groupsOf(provider: ProviderSnapshot, rows: VisibleRow[]): Group[] {
   const accounts = [...new Set(provider.rows.map((row) => row.account))];
   if (accounts.length === 0) accounts.push(undefined);
   const several = accounts.length > 1;
   const unchecked = provider.checkedAtMs === undefined && provider.rows.length === 0;
-  const group = (account: string | undefined, own: VisibleRow[], name = provider.label): Group => ({
+  const group = (account: string | undefined, own: VisibleRow[]): Group => ({
     id:
       several && account !== undefined
         ? `${provider.providerId} (${account})`
         : provider.providerId,
     providerId: provider.providerId,
-    title: account ? `${name} (${account})` : name,
-    name,
+    title: account ? `${provider.label} (${account})` : provider.label,
+    name: provider.label,
     ...(account === undefined ? {} : { account }),
     rows: own,
     unchecked,
   });
-  const [account] = accounts;
-  // A partial failure can belong to another custom source with no rows of its own.
-  if (
-    provider.providerId === "quota-providers" &&
-    !several &&
-    !provider.error &&
-    account &&
-    !providers.some(
-      (other) => other !== provider && other.label.toLowerCase() === account.toLowerCase(),
-    )
-  ) {
-    return rows.length ? [group(undefined, rows, account)] : [];
-  }
   const groups = accounts
     .map((account) =>
       group(
@@ -163,7 +146,7 @@ export function visibleGroups(
       !hidden.has(provider.providerId) &&
       (currentModel === undefined || currentModel.includes(provider.providerId)),
   );
-  return providers.flatMap((provider) => {
+  const groups = providers.flatMap((provider) => {
     // A provider whose rows serve different models shows only those of the current one.
     const prefixes = rowPrefixes?.[provider.providerId];
     const rows = ordered(provider.rows, (row) => row.id, shown.rowOrder[provider.providerId] ?? [])
@@ -173,8 +156,26 @@ export function visibleGroups(
       )
       .filter((row) => words.detail === "detailed" || row.prominence === "primary")
       .map((row) => visibleRow(row, names));
-    return groupsOf(provider, rows, providers);
+    return groupsOf(provider, rows);
   });
+
+  // Only a single account has the bare provider id. A partial failure may belong to
+  // a different custom source with no rows, so keep the collective heading there.
+  const custom = groups.find((group) => group.id === "quota-providers");
+  if (custom?.account && !custom.error) {
+    const name = custom.account.toLowerCase();
+    const collision = groups.some(
+      (other) =>
+        other !== custom &&
+        (other.name.toLowerCase() === name || other.title.toLowerCase() === name),
+    );
+    if (!collision) {
+      custom.name = custom.account;
+      custom.title = custom.account;
+      delete custom.account;
+    }
+  }
+  return groups;
 }
 
 /**
