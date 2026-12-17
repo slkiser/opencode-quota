@@ -398,6 +398,40 @@ describe("view text", () => {
     window: {},
   });
 
+  it("titles a single custom sidebar group with its own name and keeps multiple accounts distinct", () => {
+    const balance = (account: string) =>
+      row(`quota-providers.custom.${account}.balance`, {
+        account,
+        label: "Balance",
+        text: "485.40 RUB",
+      });
+    const custom = (...names: string[]) =>
+      provider("quota-providers", "Custom providers", names.map(balance));
+    const single = groups("sidebar", [custom("ProxyAPI")]);
+    expect(sidebarLines({ groups: single, ...drawn, width: 40 }).map(lineText)).toEqual([
+      "ProxyAPI",
+      " Balance  485.40 RUB",
+    ]);
+    expect(groups("sidebar", [custom("ProxyAPI", "Team")]).map((group) => group.title)).toEqual([
+      "Custom providers (ProxyAPI)",
+      "Custom providers (Team)",
+    ]);
+  });
+
+  it("keeps the custom heading when another provider has the same name", () => {
+    const custom = provider("quota-providers", "Custom providers", [
+      row("quota-providers.custom.team.balance", {
+        account: "Claude",
+        label: "Balance",
+        text: "$5.00",
+      }),
+    ]);
+    expect(groups("sidebar", [CLAUDE, custom]).map((group) => group.title)).toEqual([
+      "Claude",
+      "Custom providers (Claude)",
+    ]);
+  });
+
   it("draws the expanded sidebar with bars, percents, reset times and session tokens", () => {
     const lines = sidebarLines({
       groups: groups("sidebar"),

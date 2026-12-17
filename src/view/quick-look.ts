@@ -92,7 +92,7 @@ function blocksOf(
       (group) => !claimed.has(group) && groupServesUsage(group, row.providerID, customRowProviders),
     );
     for (const group of own) claimed.add(group);
-    // One group: its title names the account ("Custom providers (Team)").
+    // One group: its title names the account.
     const name = own.length === 1 ? own[0].title : own[0]?.name;
     return {
       name: name ?? usageProviderName(row.providerID, report?.providerNames),

@@ -90,23 +90,40 @@ export function ordered<T>(
  * the status line and the big bar show first. A failed check can't be told apart by account
  * (a custom source that failed has none), so the other accounts keep their rows without it.
  */
-function groupsOf(provider: ProviderSnapshot, rows: VisibleRow[], hadRows: boolean): Group[] {
+function groupsOf(
+  provider: ProviderSnapshot,
+  rows: VisibleRow[],
+  providers: ProviderSnapshot[],
+): Group[] {
   const accounts = [...new Set(provider.rows.map((row) => row.account))];
   if (accounts.length === 0) accounts.push(undefined);
   const several = accounts.length > 1;
   const unchecked = provider.checkedAtMs === undefined && provider.rows.length === 0;
-  const group = (account: string | undefined, own: VisibleRow[]): Group => ({
+  const group = (account: string | undefined, own: VisibleRow[], name = provider.label): Group => ({
     id:
       several && account !== undefined
         ? `${provider.providerId} (${account})`
         : provider.providerId,
     providerId: provider.providerId,
-    title: account ? `${provider.label} (${account})` : provider.label,
-    name: provider.label,
+    title: account ? `${name} (${account})` : name,
+    name,
     ...(account === undefined ? {} : { account }),
     rows: own,
     unchecked,
   });
+  const [account] = accounts;
+  // A partial failure can belong to another custom source with no rows of its own.
+  if (
+    provider.providerId === "quota-providers" &&
+    !several &&
+    !provider.error &&
+    account &&
+    !providers.some(
+      (other) => other !== provider && other.label.toLowerCase() === account.toLowerCase(),
+    )
+  ) {
+    return rows.length ? [group(undefined, rows, account)] : [];
+  }
   const groups = accounts
     .map((account) =>
       group(
@@ -115,7 +132,7 @@ function groupsOf(provider: ProviderSnapshot, rows: VisibleRow[], hadRows: boole
       ),
     )
     // An account whose rows are all hidden is left out.
-    .filter((item) => !hadRows || item.rows.length > 0);
+    .filter((item) => provider.rows.length === 0 || item.rows.length > 0);
   if (!provider.error) return groups;
   // Every row hidden: the error still shows, on a line of the provider's own.
   const [first = group(several ? undefined : accounts[0], []), ...rest] = groups;
@@ -156,7 +173,7 @@ export function visibleGroups(
       )
       .filter((row) => words.detail === "detailed" || row.prominence === "primary")
       .map((row) => visibleRow(row, names));
-    return groupsOf(provider, rows, provider.rows.length > 0);
+    return groupsOf(provider, rows, providers);
   });
 }
 
