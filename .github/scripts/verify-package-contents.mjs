@@ -58,7 +58,9 @@ if (manifestPath) {
 const manifest = parsePackManifest(rawManifest);
 const files = manifest.files.map((entry) => entry.path).sort();
 const allowedRootFiles = new Set(["LICENSE", "README.md", "package.json"]);
-const unexpected = files.filter((file) => !allowedRootFiles.has(file) && !file.startsWith("dist/"));
+const unexpected = files.filter(
+  (file) => !allowedRootFiles.has(file) && !file.startsWith("dist/") && !file.startsWith("gui/"),
+);
 
 if (unexpected.length > 0) {
   console.error("npm package contains files outside the strict allowlist:");
@@ -91,6 +93,21 @@ for (const target of Object.values(packageJson.exports ?? {})) {
   for (const value of Object.values(target ?? {})) addManifestPath(value);
 }
 
+const guiBundle = packageJson.exports?.["./gui-experimental"]?.slice(2);
+if (guiBundle === "gui/plugin.toml") {
+  requiredFiles.add("gui/plugin.toml");
+  for (const name of [
+    "init.js",
+    "format.js",
+    "i18n.js",
+    "settings-data.js",
+    "settings-view.js",
+    "usage-view.js",
+  ]) {
+    requiredFiles.add(`gui/${name}`);
+  }
+}
+
 const missing = [...requiredFiles].filter((file) => !files.includes(file)).sort();
 if (missing.length > 0) {
   console.error("npm package is missing required release output:");
@@ -100,7 +117,6 @@ if (missing.length > 0) {
 
 // The GUI bundle runs in the OpenCode app, which gives it only these modules (the list in
 // `@opencode/plugin/gui/vite`), Electron and Node built-ins; anything else must be bundled.
-const guiBundle = packageJson.exports?.["./gui-experimental"]?.slice(2);
 const guiProvidedModules = new Set([
   "effect",
   "@opencode/plugin/gui",
@@ -118,19 +134,22 @@ const guiProvidedModules = new Set([
   "@opencode/client/solid",
   "electron",
 ]);
-if (guiBundle !== "dist/gui-experimental.cjs") {
-  console.error(`package.json ./gui-experimental must be ./dist/gui-experimental.cjs.`);
-  process.exit(1);
-}
-const guiSource = await readFile(path.join(repoRoot, guiBundle), "utf8");
-const guiRequires = [...guiSource.matchAll(/\brequire\((["'`])([^"'`]+)\1\)/gu)].map(
-  (match) => match[2],
-);
-const unprovided = guiRequires.filter((id) => !guiProvidedModules.has(id) && !isBuiltin(id));
-if (unprovided.length > 0 || guiSource.includes("import(")) {
-  console.error(`${guiBundle} needs modules the OpenCode app does not provide:`);
-  for (const id of unprovided) console.error(`- ${id}`);
-  if (guiSource.includes("import(")) console.error("- a dynamic import()");
+if (guiBundle === "dist/gui-experimental.cjs") {
+  const guiSource = await readFile(path.join(repoRoot, guiBundle), "utf8");
+  const guiRequires = [...guiSource.matchAll(/\brequire\((["'`])([^"'`]+)\1\)/gu)].map(
+    (match) => match[2],
+  );
+  const unprovided = guiRequires.filter((id) => !guiProvidedModules.has(id) && !isBuiltin(id));
+  if (unprovided.length > 0 || guiSource.includes("import(")) {
+    console.error(`${guiBundle} needs modules the OpenCode app does not provide:`);
+    for (const id of unprovided) console.error(`- ${id}`);
+    if (guiSource.includes("import(")) console.error("- a dynamic import()");
+    process.exit(1);
+  }
+} else if (guiBundle !== "gui/plugin.toml") {
+  console.error(
+    `package.json ./gui-experimental must be ./gui/plugin.toml or ./dist/gui-experimental.cjs.`,
+  );
   process.exit(1);
 }
 

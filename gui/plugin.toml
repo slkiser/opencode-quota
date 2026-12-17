@@ -1,0 +1,9 @@
+id = "opencode-quota-zh"
+name = "OpenCode Quota (中文)"
+version = "6.4.1"
+contract = "1.21"
+description = "在 OpenCode Desktop 中显示各提供商的额度、用量与重置时间"
+capabilities = ["server-write"]
+authors = ["slkiser", "opencode-quota-zh"]
+homepage = "https://github.com/slkiser/opencode-quota"
+license = "MIT"

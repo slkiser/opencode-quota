@@ -61,6 +61,18 @@ function requiredPackageFiles(): string[] {
     if (typeof target === "string") add(target);
     else for (const value of Object.values(target)) add(value);
   }
+  if (pkg.exports["./gui-experimental"] === "./gui/plugin.toml") {
+    for (const name of [
+      "init.js",
+      "format.js",
+      "i18n.js",
+      "settings-data.js",
+      "settings-view.js",
+      "usage-view.js",
+    ]) {
+      add(`gui/${name}`);
+    }
+  }
   return [...paths];
 }
 

@@ -22,10 +22,11 @@
       "types": "./dist/tui.d.ts",
       "default": "./dist/tui.js"
     },
-    "./gui-experimental": "./dist/gui-experimental.cjs"
+    "./gui-experimental": "./gui/plugin.toml"
   },
   "files": [
     "dist",
+    "gui",
     "README.md",
     "LICENSE"
   ],
