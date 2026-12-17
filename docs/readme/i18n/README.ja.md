@@ -7,7 +7,7 @@
     </picture>
   </a>
 </p>
-<p align="center">OpenCode の TUI と Desktop で、クォータ、使用量、コストを確認できます。</p>
+<p align="center">OpenCode の TUI、CLI、Web、Desktop でクォータ、使用量、コストを確認できます。</p>
 <p align="center">
   <a href="https://www.npmjs.com/package/@slkiser/opencode-quota"><img alt="npm" src="https://img.shields.io/npm/v/%40slkiser%2Fopencode-quota?style=flat-square" /></a>
   <a href="https://www.npmjs.com/package/@slkiser/opencode-quota"><img alt="npm downloads" src="https://img.shields.io/npm/dm/%40slkiser%2Fopencode-quota?style=flat-square" /></a>
@@ -36,18 +36,17 @@
 opencode plugin add @slkiser/opencode-quota
 ```
 
-OpenCode を再起動して `/quota` と入力します。上限を表示するウィンドウが開きます。Usage（使用量）、Limits（上限）、Plugin（プラグイン）、または Settings（設定）内のタブをクリックするか、`tab` を押してタブを切り替えます。閉じるには、クリックするか `esc` を押します。
+OpenCode を再起動し、`/quota` と入力して上限を確認します。TUI ではタブをクリックするか `Tab` キーで表示を切り替え、`Esc` キーで閉じます。
 
 > [!IMPORTANT]
-> OpenCode 2.x（`2.0.28+`）には v6（`@latest`）をお使いください。v4.x（`@4`）は OpenCode 1.x 専用です。ターミナルのコマンドには Node.js `22.13+` または `23.4+` も必要です。
-
-> [!NOTE]
-> まだ OpenCode 1 を使っている場合は、代わりに `npx @slkiser/opencode-quota@4 init` を実行し、[OpenCode 1 の README](https://github.com/slkiser/opencode-quota/blob/release/4.x/README.md) も参照してください。
+> **OpenCode 2.x（`2.0.28+`）** では v6（`@latest`）を使います。ターミナルのコマンドには Node.js `22.13+` または `23.4+` も必要です。
+>
+> **OpenCode 1.x** には v4 が必要です。代わりに `npx @slkiser/opencode-quota@4 init` を実行してください。詳しくは [OpenCode 1 の README](https://github.com/slkiser/opencode-quota/blob/release/4.x/README.md) を参照してください。
 
 <details>
-<summary><code>opencode.json</code> を自分で編集する</summary>
+<summary><code>opencode.json</code> で手動インストール</summary>
 
-`opencode.jsonc` または `opencode.json` にプラグインを追加します。ほかのプラグインはそのまま残してください。`~/.config/opencode` に書けばすべてのプロジェクトで、プロジェクトのフォルダーに書けばそのプロジェクトだけで動きます。この 1 つのエントリーで、サーバーと TUI の両方が読み込まれます：
+既存のプラグインを残したまま、`opencode.json` または `opencode.jsonc` に追加します。すべてのプロジェクトで使う場合は `~/.config/opencode` に、特定のプロジェクトだけで使う場合はそのプロジェクトのフォルダーに設定ファイルを置きます。
 
 ```jsonc
 {
@@ -56,53 +55,62 @@ OpenCode を再起動して `/quota` と入力します。上限を表示する�
 }
 ```
 
+この 1 項目でサーバーと TUI の両方が読み込まれます。
+
 </details>
 
 ## 主な機能
 
-- **TUI：** `/quota` ウィンドウ、サイドバーのパネル、ステータスライン、トースト。
-- **Desktop（実験的、OpenCode `2.2.0+`）：** サイドタブ、ピル、下部のストリップ、トースト、使用量ウィンドウ（**Quota** コマンド）、設定ページ。オフにするには **Settings → Extensions → Plugins** を開きます。
-  <details>
-  <summary>各設定が TUI と Desktop で表示される場所</summary>
-  <table>
-  <tr><th>設定グループ</th><th>TUI</th><th>Desktop</th></tr>
-  <tr><td><code>sidebar</code></td><td>サイドバーの Quota パネル</td><td>Quota サイドタブ</td></tr>
-  <tr><td><code>collapsed</code></td><td>プロバイダーごとに 1 行へ折りたたんだサイドバーパネル</td><td>タイトルバーのピル、および折りたたんだときの Quota サイドタブ</td></tr>
-  <tr><td><code>statusLine</code></td><td>入力欄の下の行</td><td>ウィンドウ下部のストリップ、および入力欄の上のピル</td></tr>
-  <tr><td><code>toast</code></td><td>バー付きのトースト</td><td>Quota サイドタブと同じ行とバーのトースト（リセット通知は 1 文）</td></tr>
-  </table>
-  <p><b>補足：</b>TUI では、サイドバーにクォータが表示されている間、ステータスラインは非表示になります。<b>Next to the sidebar</b>（<code>statusLine.withSidebar</code>）をオンにすると表示されます。Desktop では、ストリップはデフォルトで Quota サイドタブの横にも表示されます。<b>Next to the side panel</b>（<code>statusLine.withSidePanel</code>）でこれをオフにできます。<code>statusLine.composerPill: false</code>（<b>Pill above the message box</b>）にすると、Desktop ではピルだけが非表示になります。</p>
-  </details>
-- **Web：** `/quota`、`/quota_usage`、`/quota_status` はチャットにレポートを投稿します。AI がそれを見ることはありません。
-- **ターミナル：** `npx @slkiser/opencode-quota@latest show`。OpenCode を閉じていても使えます。
-- **スクリプトとステータスバー：** JSON、エクスポートファイル、メトリクス（[方法](../external-integration.md)）。
-- **設定は即座に反映**され、開いているすべての OpenCode に適用されます。
+- **TUI** — サイドバーのパネル、メッセージ入力欄の下のステータス行、通知、`/quota` ウィンドウ。
+- **Desktop** （試験提供、OpenCode `2.2.0+`）— Quota のサイドタブ、バッジ、下部のバー、通知、設定ページ。**Quota** コマンドで使用量と上限を確認できます。
+- **Web** — `/quota`、`/quota_usage`、`/quota_status` がチャットにレポートを投稿します。AI には表示されません。
+- **ターミナル** — OpenCode を閉じていてもクォータを確認できます。
+
+スクリプトやステータスバー向けに、[JSON 出力、エクスポートファイル、メトリクス](../external-integration.md)も利用できます。
 
 ## コマンド
 
 | コマンド | 表示内容 |
 | --- | --- |
-| `/quota` | 上限。Web と Desktop では、上限と直近 7 日間の使用量を並べて表示 |
-| `/quota_usage [range]` | トークンと API コスト：`today`（デフォルト）、`24h`、`7d`、`30d`、`90d`、`all`、`session`（サブエージェントを含む）、`between`（2 つの日付の間） |
-| `/quota_status` | セットアップの確認：ログイン、プロバイダー、料金、お知らせ |
-| `/quota_settings` | 設定タブ（TUI のみ） |
+| `/quota` | 上限。Web と Desktop では直近 7 日間の使用量も表示します。 |
+| `/quota_usage [range]` | トークン数と API コスト。既定では今日の分を表示します。 |
+| `/quota_status` | ログイン状況、プロバイダー、料金、設定に関するお知らせ。 |
+| `/quota_settings` | TUI の設定。 |
 
-例：`/quota_usage 30d` や `/quota_usage between 2026-09-01 2026-09-25`。ターミナルでは、OpenCode が開いていてもいなくても、`npx @slkiser/opencode-quota@latest show` でクォータを表示し、`npx @slkiser/opencode-quota@latest status` でセットアップを確認できます（[2 つの違い](../troubleshooting.md#terminal-commands)）。`--help` を付けると、すべてのオプションを確認できます。
+**集計範囲** — `today`、`24h`、`7d`、`30d`、`90d`、`all`、`session`（サブエージェントを含む）、`between`（2 つの日付の間）。
 
-使用量レポートでは、表示する履歴全体に、現在のプロジェクトのローカル OpenCode 設定（`opencode.json` または `opencode.jsonc` の `providers.<provider>.models.<model>.cost`）の料金を優先して適用します。キャッシュ料金、無料の設定、コンテキスト長に応じた段階料金に対応します。Cursor の見積もりとローカル予算には引き続き自動取得した料金を使います。
+```text
+/quota_usage 30d
+/quota_usage between 2026-09-01 2026-09-25
+```
 
-他のプロバイダーも含めるには、TUI の **Providers → Token prices** で **Connected provider prices** を有効にします。Quota は models.dev の公開カタログとローカルで照合します。
+使用履歴には現在のプロジェクトの OpenCode 料金が優先されます。[料金の上書きと接続済みプロバイダーの料金](../configuration.md)を参照してください。
+
+### ターミナル
+
+```bash
+npx @slkiser/opencode-quota@latest show
+npx @slkiser/opencode-quota@latest status
+```
+
+`show` でクォータを表示し、`status` で設定を確認します。どちらも OpenCode の起動状態に関係なく使えます。`--help` で[その他のオプション](../troubleshooting.md#terminal-commands)を確認できます。
 
 ## 設定
 
-- 設定は `/quota_settings`（TUI）または Desktop の設定内の Quota ページで変更できます。どちらも OpenCode の設定フォルダー内の `opencode-quota/settings.jsonc` に保存し、コメントはそのまま残します。
-- カスタムプロバイダー、Claude CLI のパス、エクスポート先のパスはファイルでのみ設定できます。
-- バーの `┃` は、リセットまで均等に使った場合の位置を示します。**Even-use mark**（`layout.evenUse`）でオフにできます。
-- [設定とデフォルト値](../configuration.md)
+TUI では `/quota_settings`、Desktop では **Settings → Quota** を開きます。変更は起動中のすべての OpenCode に反映されます。
+
+どちらもコメントを残したまま OpenCode の設定フォルダー内の `opencode-quota/settings.jsonc` に保存します。カスタムプロバイダー、Claude CLI のパス、エクスポート先はファイルを直接編集して設定します。
+
+クォータバーの `┃` は、リセットまで均等に使った場合の現在の位置を示します。非表示にするには **Even-use mark**（`layout.evenUse`）をオフにします。
+
+[設定、既定値、TUI と Desktop での表示場所](../configuration.md)
 
 ## プロバイダー
 
 `/connect` でログインすると、そのプロバイダーが表示されます。プロバイダーのオン／オフは `/quota_settings` → **Providers** で切り替えます。
+
+<details>
+<summary>対応する 24 のプロバイダー、プラン、設定方法</summary>
 
 <table>
 <tr>
@@ -138,23 +146,31 @@ OpenCode を再起動して `/quota` と入力します。上限を表示する�
 | MiniMax Token Plan | 個人 · ビジネス |
 | MiniMax Token Plan (CN) | 個人 · ビジネス |
 | [Xiaomi MiMo](../providers.md#xiaomi-mimo)\* | 個人 |
-| Z.ai Coding Plan | 個人 |
+| Z.ai Coding Plan | 個人 · ビジネス |
 | Zhipu Coding Plan | 個人 · ビジネス |
 
 </td>
 </tr>
 </table>
 
-\* リンク付きの名前は、追加の手順が 1 つ必要です。それ以外はログインするだけで使えます。[各プロバイダーが報告する内容](../providers.md#pre-configured-providers)。
+\* 星印のあるプロバイダーやプランはリンク先の手順に従って設定してください。ほかはログインするだけで使えます。
 
-- ChatGPT のクォータを確認するには、OpenCode で Codex にログインします。**Sign in with ChatGPT** を使う場合は、[Codex CLI のクォータを有効にしてください](../providers.md#openai-and-xai)。
-- Gemini CLI には Gemini Code Assist Standard または Enterprise のアカウントが必要です。個人の Google アカウントは Google AGY を使ってください。
-- 中国のプロバイダーのビジネスプランでは、あなた自身の API キーの使用量だけが表示されます（Alibaba Token Plan：シートごとに Credits 行 1 つ）。
-- API キーは OpenCode または[環境変数](../providers.md#api-keys)から取得されます。
+- **ChatGPT** — OpenCode で Codex にログインします。**Sign in with ChatGPT** を使う場合は、[Codex CLI のクォータを有効にしてください](../providers.md#openai-and-xai)。
+- **Gemini** — Gemini CLI は Gemini Code Assist Standard または Enterprise の組織アカウント専用です。個人の Google アカウントでは Google AGY を使ってください。
+- **中国のプロバイダーのビジネスプラン** — 自分の API キーの使用量だけが表示されます。Alibaba Token Plan ではシートごとに Credits が 1 行表示されます。
+- **API キー** — Quota は OpenCode または[環境変数](../providers.md#api-keys)からキーを取得します。
+
+[各プロバイダーが報告する内容](../providers.md#pre-configured-providers)
+
+</details>
 
 ### カスタムプロバイダー
 
-ほかのどのプロバイダーでも、そのクォータ API またはローカルでの推定から追跡できます。エージェントにカスタムプロバイダーの追加を頼んでください。オフの状態で保存されるので、`/quota_settings` → **Providers** でオンにします。[コピー＆ペースト用のプロンプト](../providers.md#custom-providers)。
+ほかのプロバイダーもクォータ API やローカルの推定値で追跡できます。[エージェントにカスタムプロバイダーの追加を依頼](../providers.md#custom-providers)し、`/quota_settings` → **Providers** で有効にします。初期状態ではオフです。
+
+### 外部ソース
+
+連携プラグイン、アカウント切り替えツール、スクリプトは、`snapshot-v6.json` と同じ階層にある `sources/` に JSON ファイルを保存できます。OpenCode Quota が自動的にクォータを表示します。[ソースの形式](../external-integration.md#source-format-version-1)を参照してください。
 
 ## アップデート
 
@@ -162,24 +178,29 @@ OpenCode を再起動して `/quota` と入力します。上限を表示する�
 opencode plugin update
 ```
 
-OpenCode を再起動します。4.x または 5.x からのアップデートですか？設定は初回起動時に変換され、古い `/tokens_*` コマンドも引き続き使えます。[アップデート](../updating.md)を参照してください。
+OpenCode を再起動します。4.x または 5.x から更新した場合、初回起動時に設定が自動変換されます。従来の `/tokens_*` コマンドも引き続き使えます。
+
+[アップデートガイド](../updating.md)
 
 ## トラブルシューティング
 
-1. OpenCode のセッションで `/quota_status` を実行するか、ターミナルで `npx @slkiser/opencode-quota@latest status` を実行します。
-2. プロバイダーが表示されない場合は、OpenCode 2 でもう一度ログインしてください。
-3. コンパニオンプラグイン（Cursor、Google）を使っている場合は、`opencode.json` でそれを `@slkiser/opencode-quota` より**前**に書いてください。
-4. `claude` や `bl` が見つからない場合は、[サービス環境](../troubleshooting.md#service-environment)を参照してください。
-5. `/quota_usage` が空の場合は、一度 OpenCode を起動してから、モデルを使ってください。
-6. Desktop に Quota の GUI が出ない場合は、OpenCode `2.2.0+` が必要で、**Settings → Extensions → Plugins** のスイッチがオンである必要があります。Web はプラグインの GUI を表示しません。
+`/quota_status` でログイン状況、プロバイダー、料金を確認します。OpenCode を閉じている場合は `npx @slkiser/opencode-quota@latest status` を実行します。
 
-そのほかの解決方法：[トラブルシューティング](../troubleshooting.md)。
+| 問題 | 確認事項 |
+| --- | --- |
+| プロバイダーが表示されない | OpenCode 2 の `/connect` で再度ログインします。 |
+| Cursor または Google の連携プラグイン | `opencode.json` で `@slkiser/opencode-quota` **より前**に記載します。 |
+| `claude` または `bl` が見つからない | [サービスの実行環境](../troubleshooting.md#service-environment)を確認します。 |
+| `/quota_usage` が空 | まず OpenCode を起動し、モデルを使います。 |
+| Desktop に Quota が表示されない | OpenCode `2.2.0+` を使い、**Settings → Extensions → Plugins** で Quota を有効にします。Web にはプラグイン用の画面がありません。 |
+
+[その他のトラブルシューティング](../troubleshooting.md)
 
 ## リファレンス
 
-ガイド：[設定](../configuration.md) · [プロバイダー](../providers.md) · [トラブルシューティング](../troubleshooting.md) · [外部連携](../external-integration.md) · [アップデート](../updating.md)
+[設定](../configuration.md) · [プロバイダー](../providers.md) · [トラブルシューティング](../troubleshooting.md) · [外部連携](../external-integration.md) · [アップデート](../updating.md)
 
-外部リンク：[OpenCode ドキュメント](https://opencode.ai/docs/) · [OpenCode 設定](https://opencode.ai/docs/config/) · [OpenCode プラグイン](https://opencode.ai/docs/plugins/) · [OpenCode TUI](https://opencode.ai/docs/tui/) · [models.dev の料金データ](https://models.dev/) · [Node.js ダウンロード](https://nodejs.org/en/download)
+[OpenCode ドキュメント](https://opencode.ai/docs/) · [OpenCode 設定](https://opencode.ai/docs/config/) · [OpenCode プラグイン](https://opencode.ai/docs/plugins/) · [OpenCode TUI](https://opencode.ai/docs/tui/) · [models.dev の料金データ](https://models.dev/) · [Node.js ダウンロード](https://nodejs.org/en/download)
 
 ## コントリビューター
 

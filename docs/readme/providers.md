@@ -86,6 +86,7 @@ These tables show which plans a vendor sells. Except for Copilot organization/en
 | Kimi Code (CN)           | Automatic                          | Remote API   | Quota   |
 | MiniMax Token Plan       | Automatic                          | Remote API   | Quota   |
 | MiniMax Token Plan (CN)  | Automatic                          | Remote API   | Quota   |
+| Z.ai Coding Plan         | Automatic                          | Remote API   | Quota   |
 | Zhipu Coding Plan        | Automatic                          | Remote API   | Quota   |
 
 Except for Alibaba Token Plan, which reports one Credits row per team seat, these show only your own member API key's usage, not the whole organization's.

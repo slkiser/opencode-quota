@@ -7,7 +7,7 @@
     </picture>
   </a>
 </p>
-<p align="center">在 OpenCode 的 TUI 和 Desktop 中查看配額、用量和費用。</p>
+<p align="center">在 OpenCode 的 TUI、CLI、Web 和 Desktop 中查看配額、用量和費用。</p>
 <p align="center">
   <a href="https://www.npmjs.com/package/@slkiser/opencode-quota"><img alt="npm" src="https://img.shields.io/npm/v/%40slkiser%2Fopencode-quota?style=flat-square" /></a>
   <a href="https://www.npmjs.com/package/@slkiser/opencode-quota"><img alt="npm downloads" src="https://img.shields.io/npm/dm/%40slkiser%2Fopencode-quota?style=flat-square" /></a>
@@ -36,18 +36,17 @@
 opencode plugin add @slkiser/opencode-quota
 ```
 
-重新啟動 OpenCode，然後輸入 `/quota`。會開啟一個顯示你各項限額的視窗。點選分頁 Usage（用量）、Limits（限額）、Plugin（外掛）或某個 Settings（設定）分頁，或按 `tab` 在分頁之間切換；點一下或按 `esc` 關閉視窗。
+重新啟動 OpenCode，輸入 `/quota` 查看限額。在 TUI 中，點選分頁或按 `Tab` 切換檢視畫面，按 `Esc` 關閉。
 
 > [!IMPORTANT]
-> OpenCode 2.x（`2.0.28+`）請使用 v6（`@latest`）。v4.x（`@4`）僅適用於 OpenCode 1.x。終端機指令還需要 Node.js `22.13+` 或 `23.4+`。
-
-> [!NOTE]
-> 還在用 OpenCode 1？請改為執行 `npx @slkiser/opencode-quota@4 init`，並參見 [OpenCode 1 的 README](https://github.com/slkiser/opencode-quota/blob/release/4.x/README.md)。
+> **OpenCode 2.x（`2.0.28+`）** 使用 v6（`@latest`）。終端機指令還需要 Node.js `22.13+` 或 `23.4+`。
+>
+> **OpenCode 1.x** 需要 v4。請改為執行 `npx @slkiser/opencode-quota@4 init`，詳見 [OpenCode 1 的 README](https://github.com/slkiser/opencode-quota/blob/release/4.x/README.md)。
 
 <details>
-<summary>自行編輯 <code>opencode.json</code></summary>
+<summary>透過 <code>opencode.json</code> 手動安裝</summary>
 
-把外掛加入 `opencode.jsonc` 或 `opencode.json`，並保留你的其他外掛。寫在 `~/.config/opencode` 中會在所有專案生效；寫在某個專案的資料夾中則只在該專案生效。這一個項目會同時載入伺服器端和 TUI：
+將外掛加入 `opencode.json` 或 `opencode.jsonc`，並保留現有外掛。將設定檔放在 `~/.config/opencode` 即可套用至所有專案，放在專案資料夾則只套用至該專案。
 
 ```jsonc
 {
@@ -56,53 +55,62 @@ opencode plugin add @slkiser/opencode-quota
 }
 ```
 
+一筆設定即可同時載入伺服器和 TUI。
+
 </details>
 
 ## 功能
 
-- **TUI：** `/quota` 視窗、側邊欄面板、狀態列和 toast 通知。
-- **Desktop（實驗性，OpenCode `2.2.0+`）：** 側邊分頁、膠囊、底部狀態條、toast 通知、用量視窗（**Quota** 指令）和設定頁面。可在 **Settings → Extensions → Plugins** 中關閉。
-  <details>
-  <summary>各項設定在 TUI 和 Desktop 中的顯示位置</summary>
-  <table>
-  <tr><th>設定群組</th><th>TUI</th><th>Desktop</th></tr>
-  <tr><td><code>sidebar</code></td><td>側邊欄中的 Quota 面板</td><td>Quota 側邊分頁</td></tr>
-  <tr><td><code>collapsed</code></td><td>摺疊成每個供應商一行的側邊欄面板</td><td>標題列膠囊，以及摺疊時的 Quota 側邊分頁</td></tr>
-  <tr><td><code>statusLine</code></td><td>輸入框下方的一行</td><td>視窗底部狀態條，以及輸入框上方的膠囊</td></tr>
-  <tr><td><code>toast</code></td><td>帶進度條的 toast 通知</td><td>與 Quota 側邊分頁相同的列與進度條的 toast 通知；重置通知為一句話</td></tr>
-  </table>
-  <p><b>注意：</b>在 TUI 中，側邊欄顯示配額時狀態列會隱藏，除非開啟 <b>Next to the sidebar</b>（<code>statusLine.withSidebar</code>）。在 Desktop 中，狀態條預設也會顯示在 Quota 側邊分頁旁；<b>Next to the side panel</b>（<code>statusLine.withSidePanel</code>）可將其關閉。<code>statusLine.composerPill: false</code>（<b>Pill above the message box</b>）在 Desktop 中只隱藏膠囊。</p>
-  </details>
-- **Web：** `/quota`、`/quota_usage` 和 `/quota_status` 會在聊天中貼出報告。AI 永遠看不到它。
-- **終端機：** `npx @slkiser/opencode-quota@latest show`，即使 OpenCode 已關閉也能使用。
-- **腳本和狀態列：** JSON、匯出檔案和指標（[作法](../external-integration.md)）。
-- **設定即時生效**，套用到每個開啟中的 OpenCode。
+- **TUI** — 側邊欄面板、訊息輸入框下方的狀態列、通知和 `/quota` 視窗。
+- **Desktop** （實驗性，OpenCode `2.2.0+`）— Quota 側邊分頁、膠囊標籤、底部狀態列、通知和設定頁面。執行 **Quota** 指令查看用量和限額。
+- **Web** — `/quota`、`/quota_usage` 和 `/quota_status` 會在聊天中貼出報告。AI 看不到這些報告。
+- **終端機** — 即使已關閉 OpenCode，也能查看配額。
+
+Quota 也為指令碼和狀態列提供 [JSON 輸出、匯出檔案和指標](../external-integration.md)。
 
 ## 指令
 
 | 指令 | 顯示內容 |
 | --- | --- |
-| `/quota` | 限額。Web 和 Desktop：限額與最近 7 天的用量並列顯示 |
-| `/quota_usage [range]` | token 和 API 費用：`today`（預設）、`24h`、`7d`、`30d`、`90d`、`all`、`session`（含其子代理）、`between` 兩個日期之間 |
-| `/quota_status` | 設定檢查：登入、供應商、價格和通知 |
-| `/quota_settings` | 設定分頁（僅限 TUI） |
+| `/quota` | 限額。Web 和 Desktop 還會顯示最近 7 天的用量。 |
+| `/quota_usage [range]` | Token 用量和 API 費用，預設顯示今天的資料。 |
+| `/quota_status` | 登入狀態、供應商、價格和設定提示。 |
+| `/quota_settings` | TUI 中的設定。 |
 
-例如 `/quota_usage 30d` 或 `/quota_usage between 2026-09-01 2026-09-25`。在終端機中，無論 OpenCode 是否開啟，`npx @slkiser/opencode-quota@latest show` 都會顯示你的配額，`npx @slkiser/opencode-quota@latest status` 會檢查你的設定（[兩者的差異](../troubleshooting.md#terminal-commands)）。加上 `--help` 可查看所有選項。
+**用量範圍** — `today`、`24h`、`7d`、`30d`、`90d`、`all`、`session`（含子代理）或 `between`（兩個日期之間）。
 
-用量報告會優先將目前專案的本機 OpenCode 價格（`opencode.json` 或 `opencode.jsonc` 中的 `providers.<provider>.models.<model>.cost`）套用至顯示的全部歷史紀錄，包括快取費率、零價格和依上下文長度分級的價格。Cursor 估算和本機預算仍使用自動比對的價格。
+```text
+/quota_usage 30d
+/quota_usage between 2026-09-01 2026-09-25
+```
 
-如需納入其他供應商，請在 TUI 的 **Providers → Token prices** 下開啟 **Connected provider prices**。Quota 會在本機比對 models.dev 的公開目錄。
+歷史用量優先採用目前專案的 OpenCode 價格。詳見[自訂價格和已連線供應商的價格](../configuration.md)。
+
+### 終端機
+
+```bash
+npx @slkiser/opencode-quota@latest show
+npx @slkiser/opencode-quota@latest status
+```
+
+`show` 顯示配額，`status` 檢查設定。無論 OpenCode 是否開啟，兩者都可使用。加上 `--help` 查看[更多選項](../troubleshooting.md#terminal-commands)。
 
 ## 設定
 
-- 在 `/quota_settings`（TUI）或 Desktop 設定中的 Quota 頁面變更設定。兩者都會儲存到 OpenCode 設定資料夾中的 `opencode-quota/settings.jsonc`，並保留你的註解。
-- 自訂供應商、Claude CLI 路徑和匯出路徑只能在檔案中設定。
-- 進度條中的 `┃` 表示到重設前平均使用的位置。**Even-use mark**（`layout.evenUse`）可將其關閉。
-- [設定與預設值](../configuration.md)
+在 TUI 中執行 `/quota_settings`，或在 Desktop 中開啟 **Settings → Quota**。變更會套用至所有執行中的 OpenCode 執行個體。
+
+兩者都會將設定儲存到 OpenCode 設定資料夾中的 `opencode-quota/settings.jsonc`，並保留註解。若要設定自訂供應商、Claude CLI 路徑或匯出路徑，請直接編輯該檔案。
+
+如果在重設前平均分配用量，配額條上的 `┃` 就是目前應達到的位置。關閉 **Even-use mark**（`layout.evenUse`）即可隱藏。
+
+[設定、預設值及其在 TUI 和 Desktop 中的位置](../configuration.md)
 
 ## 供應商
 
 用 `/connect` 登入後，供應商就會出現。在 `/quota_settings` → **Providers** 中開啟或關閉各個供應商。
+
+<details>
+<summary>支援的 24 家供應商、方案和設定說明</summary>
 
 <table>
 <tr>
@@ -138,23 +146,31 @@ opencode plugin add @slkiser/opencode-quota
 | MiniMax Token Plan | 個人 · 企業 |
 | MiniMax Token Plan (CN) | 個人 · 企業 |
 | [Xiaomi MiMo](../providers.md#xiaomi-mimo)\* | 個人 |
-| Z.ai Coding Plan | 個人 |
+| Z.ai Coding Plan | 個人 · 企業 |
 | Zhipu Coding Plan | 個人 · 企業 |
 
 </td>
 </tr>
 </table>
 
-\* 有連結的名稱還需要多一個步驟；其餘的登入後即可使用。[每個供應商回報哪些內容](../providers.md#pre-configured-providers)。
+\* 標有星號的供應商或方案請依連結中的說明設定。其餘的登入後即可使用。
 
-- 若要查看 ChatGPT 配額，請在 OpenCode 中使用 Codex 登入。如果使用 **Sign in with ChatGPT**，請[啟用 Codex CLI 配額](../providers.md#openai-and-xai)。
-- Gemini CLI 需要 Gemini Code Assist Standard 或 Enterprise 帳號；個人 Google 帳號請改用 Google AGY。
-- 中國供應商的企業方案只會顯示你自己 API 金鑰的用量（Alibaba Token Plan：每個席位一列 Credits）。
-- API 金鑰來自 OpenCode 或[環境變數](../providers.md#api-keys)。
+- **ChatGPT** — 在 OpenCode 中使用 Codex 登入。若使用 **Sign in with ChatGPT**，請[啟用 Codex CLI 配額](../providers.md#openai-and-xai)。
+- **Gemini** — Gemini CLI 僅支援 Gemini Code Assist Standard 或 Enterprise 組織帳號。個人 Google 帳號請使用 Google AGY。
+- **中國供應商的企業方案** — 只顯示你自己 API 金鑰的用量。Alibaba Token Plan 會為每個席位顯示一列 Credits。
+- **API 金鑰** — Quota 從 OpenCode 或[環境變數](../providers.md#api-keys)讀取金鑰。
+
+[各供應商回報的內容](../providers.md#pre-configured-providers)
+
+</details>
 
 ### 自訂供應商
 
-追蹤任何其他供應商，資料來自它的配額 API 或本機估算。請你的代理新增一個自訂供應商：它儲存時處於關閉狀態，你再到 `/quota_settings` → **Providers** 中把它開啟。[可直接複製貼上的提示詞](../providers.md#custom-providers)。
+透過配額 API 或本機估算追蹤其他供應商。[請代理新增自訂供應商](../providers.md#custom-providers)，再到 `/quota_settings` → **Providers** 中啟用。自訂供應商預設為關閉。
+
+### 外部來源
+
+搭配使用的外掛、帳號輪替工具和指令碼可將 JSON 檔案寫入與 `snapshot-v6.json` 同一層的 `sources/` 資料夾。OpenCode Quota 會自動顯示配額。詳見[來源格式](../external-integration.md#source-format-version-1)。
 
 ## 更新
 
@@ -162,24 +178,29 @@ opencode plugin add @slkiser/opencode-quota
 opencode plugin update
 ```
 
-重新啟動 OpenCode。從 4.x 或 5.x 升級？你的設定會在第一次啟動時轉換，舊的 `/tokens_*` 指令也仍然可用。請參閱[更新](../updating.md)。
+重新啟動 OpenCode。從 4.x 或 5.x 升級時，設定會在首次啟動時自動轉換。舊的 `/tokens_*` 指令仍然可用。
+
+[更新指南](../updating.md)
 
 ## 疑難排解
 
-1. 在 OpenCode 工作階段中執行 `/quota_status`，或在終端機中執行 `npx @slkiser/opencode-quota@latest status`。
-2. 少了某個供應商？在 OpenCode 2 中重新登入它。
-3. 有使用搭配的外掛（Cursor、Google）？在 `opencode.json` 中把它列在 `@slkiser/opencode-quota` **之前**。
-4. 找不到 `claude` 或 `bl`？請參閱[服務環境](../troubleshooting.md#service-environment)。
-5. `/quota_usage` 是空的？先啟動一次 OpenCode，然後使用一個模型。
-6. Desktop 中沒有 Quota 介面？它需要 OpenCode `2.2.0+`，並在 **Settings → Extensions → Plugins** 中開啟它的開關。Web 不顯示外掛介面。
+執行 `/quota_status` 檢查登入狀態、供應商和價格。若已關閉 OpenCode，請執行 `npx @slkiser/opencode-quota@latest status`。
 
-更多解決方法：[疑難排解](../troubleshooting.md)。
+| 問題 | 檢查方式 |
+| --- | --- |
+| 找不到供應商 | 在 OpenCode 2 中使用 `/connect` 重新登入。 |
+| Cursor 或 Google 搭配使用的外掛 | 在 `opencode.json` 中將外掛列在 `@slkiser/opencode-quota` **之前**。 |
+| 找不到 `claude` 或 `bl` | 檢查[服務環境](../troubleshooting.md#service-environment)。 |
+| `/quota_usage` 為空 | 先啟動 OpenCode 並使用一個模型。 |
+| Desktop 中沒有 Quota 介面 | 使用 OpenCode `2.2.0+` 並在 **Settings → Extensions → Plugins** 中啟用 Quota。Web 沒有外掛介面。 |
+
+[更多疑難排解方法](../troubleshooting.md)
 
 ## 參考資料
 
-指南：[組態](../configuration.md) · [供應商](../providers.md) · [疑難排解](../troubleshooting.md) · [外部整合](../external-integration.md) · [更新](../updating.md)
+[組態](../configuration.md) · [供應商](../providers.md) · [疑難排解](../troubleshooting.md) · [外部整合](../external-integration.md) · [更新](../updating.md)
 
-外部連結：[OpenCode 文件](https://opencode.ai/docs/) · [OpenCode 組態](https://opencode.ai/docs/config/) · [OpenCode 外掛](https://opencode.ai/docs/plugins/) · [OpenCode TUI](https://opencode.ai/docs/tui/) · [models.dev 價格資料](https://models.dev/) · [Node.js 下載](https://nodejs.org/en/download)
+[OpenCode 文件](https://opencode.ai/docs/) · [OpenCode 組態](https://opencode.ai/docs/config/) · [OpenCode 外掛](https://opencode.ai/docs/plugins/) · [OpenCode TUI](https://opencode.ai/docs/tui/) · [models.dev 價格資料](https://models.dev/) · [Node.js 下載](https://nodejs.org/en/download)
 
 ## 貢獻者
 
