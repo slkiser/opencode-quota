@@ -1,16 +1,12 @@
-import type { QuotaProviderContext } from "./entries.js";
-
 export type RuntimeProviderIdResolver = () => Promise<ReadonlySet<string>>;
 
 export function createRuntimeProviderIdResolver(
-  client: QuotaProviderContext["client"],
+  listProviderIds: () => Promise<string[]>,
 ): RuntimeProviderIdResolver {
   let pending: Promise<ReadonlySet<string>> | undefined;
 
   return () => {
-    pending ??= client.config
-      .providers()
-      .then((response) => new Set((response.data?.providers ?? []).map((provider) => provider.id)));
+    pending ??= listProviderIds().then((ids) => new Set(ids));
     return pending;
   };
 }

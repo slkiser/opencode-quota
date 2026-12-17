@@ -682,6 +682,8 @@ describe("json-v1", () => {
     ["USD", "prefix", 0.001, "$0.00"],
     ["usd", "suffix", 95.5, "$95.50"],
     ["Usd", "suffix", 95.5, "$95.50"],
+    ["RUB", "suffix", 485.401875, "485.40 RUB"],
+    ["eur", "prefix", -1234.567, "-1,234.57 EUR"],
   ] as const)(
     "shows a value in %j (%s) as money, like built-in money",
     async (unit, unitPosition, balance, expected) => {

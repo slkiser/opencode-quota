@@ -15,17 +15,11 @@ export interface FixedWindowProjectionEvidence {
 
 export interface QuotaProviderMatchContext {
   enabledProviders: string[] | "auto";
-  automaticDiscovery?: boolean;
   quotaProviders?: QuotaProviderDefinition[];
   currentProviderID?: string;
 }
 
 export interface QuotaProviderContext {
-  client: {
-    config: {
-      providers: () => Promise<{ data?: { providers: Array<{ id: string }> } }>;
-    };
-  };
   resolveRuntimeProviderIds: RuntimeProviderIdResolver;
   /**
    * The project folder quota is computed for: the git root of the OpenCode location, or the
@@ -53,8 +47,6 @@ export interface QuotaProviderContext {
     currentProviderID?: string;
     /** The registered providers not turned off in the settings. */
     enabledProviders: string[];
-    /** The list filters automatic discovery, rather than explicitly enrolling providers. */
-    automaticDiscovery?: boolean;
     quotaProviders?: QuotaProviderDefinition[];
   };
 }

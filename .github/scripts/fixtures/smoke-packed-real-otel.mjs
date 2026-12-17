@@ -294,7 +294,7 @@ async function runFailingInfrastructure() {
  * real provider (only its quota request is faked), for the packed CLI's `show --json`.
  */
 async function runSeedProductionOpenRouter() {
-  const { createCliQuotaClient } = await packageImport("lib/cli-show.js");
+  const { createCliProviderIdLoader } = await packageImport("lib/cli-show.js");
   const { loadSettings } = await packageImport("settings/index.js");
   const { PROVIDER_IDS } = await packageImport("settings/schema.js");
   const { loadProviderSource } = await packageImport("core/provider-source.js");
@@ -316,7 +316,7 @@ async function runSeedProductionOpenRouter() {
     },
   };
   const host = {
-    client: createCliQuotaClient({
+    listProviderIds: createCliProviderIdLoader({
       directory: workspaceRoot,
       anthropicBinaryPath: settings.providers.anthropic.binaryPath,
     }),

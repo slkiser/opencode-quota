@@ -46,7 +46,7 @@ function hostFor(...providers: QuotaProvider[]) {
     notRead: [],
   };
   return {
-    client: {} as never,
+    listProviderIds: async () => [],
     workspaceRoot: runtime.root,
     locationDirectory: runtime.root,
     settings: () => loaded,
@@ -95,7 +95,7 @@ describe("provider source logins", () => {
       notRead: [],
     };
     const host = {
-      client: {} as never,
+      listProviderIds: async () => [],
       workspaceRoot: runtime.root,
       locationDirectory: runtime.root,
       settings: () => loaded,
@@ -107,7 +107,7 @@ describe("provider source logins", () => {
     expect((await loadProviderSource(host)).providers.map(({ id }) => id)).toEqual([
       "future-provider",
     ]);
-    expect(providerContext(host).config.automaticDiscovery).toBe(true);
+    expect(providerContext(host).config.enabledProviders).toEqual(["future-provider"]);
   });
 
   it("raises only a provider's own floor to a longer checking interval", async () => {
@@ -201,9 +201,7 @@ describe("provider source logins", () => {
         notRead: [],
       };
       const host = {
-        client: {
-          config: { providers: async () => ({ data: { providers: [{ id: runtimeId }] } }) },
-        },
+        listProviderIds: async () => [runtimeId],
         workspaceRoot: runtime.root,
         locationDirectory: runtime.root,
         settings: () => loaded,

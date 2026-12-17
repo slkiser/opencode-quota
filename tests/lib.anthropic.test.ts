@@ -1624,7 +1624,7 @@ describe("Anthropic runtime credentials", () => {
       notRead: [],
     };
     const host = {
-      client: context().client,
+      listProviderIds: context().listProviderIds,
       workspaceRoot: world.root,
       locationDirectory: world.root,
       settings: () => loaded,

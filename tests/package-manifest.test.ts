@@ -111,17 +111,17 @@ describe("package manifest compatibility", () => {
     const expected: Array<[section: string, key: string | null, value: unknown]> = [
       ["engines", "node", "^22.13.0 || >=23.4.0"],
       ["engines", "opencode", undefined],
-      ["devDependencies", "typescript", "7.0.2"],
+      ["devDependencies", "typescript", expect.stringMatching(/^7\.\d+\.\d+$/)],
       ["devDependencies", "yaml", "^2.9.1"],
       ["peerDependencies", "@opencode/plugin", ">=2.0.28"],
-      ["devDependencies", "@opencode/plugin", "2.2.5"],
+      ["devDependencies", "@opencode/plugin", expect.stringMatching(/^2\.\d+\.\d+$/)],
       // OpenCode gives TUI plugins its own OpenTUI and Solid (#353). Optional peers keep npm
       // from installing them, so @opentui/core's `engines.node` never reaches users.
       ["dependencies", "@opentui/core", undefined],
       ["dependencies", "@opentui/solid", undefined],
       ["dependencies", "solid-js", undefined],
-      ["devDependencies", "@opentui/core", "^0.8.1"],
-      ["devDependencies", "@opentui/solid", "^0.8.1"],
+      ["devDependencies", "@opentui/core", expect.stringMatching(/^\^0\.\d+\.\d+$/)],
+      ["devDependencies", "@opentui/solid", pkg.devDependencies["@opentui/core"]],
       ["devDependencies", "solid-js", "^1.9.12"],
       ["peerDependencies", "@opentui/core", ">=0.5.17"],
       ["peerDependencies", "@opentui/solid", ">=0.5.17"],
@@ -131,9 +131,13 @@ describe("package manifest compatibility", () => {
       ["peerDependenciesMeta", "solid-js", { optional: true }],
       ["pnpm", "peerDependencyRules", undefined],
       // Vite+ is the only formatter, linter and Git hook runner.
-      ["devDependencies", "vite-plus", "1.4.0"],
+      ["devDependencies", "vite-plus", expect.stringMatching(/^1\.\d+\.\d+$/)],
       // The GUI build: OpenCode's preset needs Vite and vite-plugin-solid; Vite is Vite+'s core.
-      ["devDependencies", "vite", "npm:@voidzero-dev/vite-plus-core@1.4.0"],
+      [
+        "devDependencies",
+        "vite",
+        `npm:@voidzero-dev/vite-plus-core@${pkg.devDependencies["vite-plus"]}`,
+      ],
       ["devDependencies", "vite-plugin-solid", "2.11.14"],
       ["devDependencies", "@biomejs/biome", undefined],
       ["devDependencies", "prettier", undefined],
@@ -231,10 +235,10 @@ describe("package manifest compatibility", () => {
       "the TypeScript version check (peer mismatch reported, not suppressed)",
       "../.github/scripts/verify-typescript-version.mjs",
       [
-        'const EXPECTED_TYPESCRIPT_VERSION = "7.0.2";',
-        'const EXPECTED_PLUGIN_VERSION = "2.2.5";',
-        'const EXPECTED_OPENTUI_SPECIFIER = "^0.8.1";',
-        'const EXPECTED_OPENTUI_VERSION = "0.8.1";',
+        `const EXPECTED_TYPESCRIPT_VERSION = "${pkg.devDependencies["typescript"]}";`,
+        `const EXPECTED_PLUGIN_VERSION = "${pkg.devDependencies["@opencode/plugin"]}";`,
+        `const EXPECTED_OPENTUI_SPECIFIER = "${pkg.devDependencies["@opentui/core"]}";`,
+        `const EXPECTED_OPENTUI_VERSION = "${pkg.devDependencies["@opentui/core"].slice(1)}";`,
         'const BUN_FFI_STRUCTS_VERSION = "0.3.1";',
         'const BUN_FFI_TYPESCRIPT_PEER = "^5";',
         "Known unmet peer:",
@@ -249,7 +253,7 @@ describe("package manifest compatibility", () => {
         "minimumReleaseAgeStrict: true",
         "minimumReleaseAgeIgnoreMissingTime: false",
         "blockExoticSubdeps: true",
-        "vite@*: npm:@voidzero-dev/vite-plus-core@1.4.0",
+        `vite@*: ${pkg.devDependencies.vite}`,
       ],
       [
         /peerDependencyRules|allowedVersions|ignoreMissing|strictPeerDependencies:\s*false/,

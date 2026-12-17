@@ -39,7 +39,7 @@ import { snapshotFilePath } from "../src/core/persist.js";
 import { loadProviderSource } from "../src/core/provider-source.js";
 import { createQuotaStore } from "../src/core/store.js";
 import {
-  createCliQuotaClient,
+  createCliProviderIdLoader,
   runCliShowCommand,
   runCliStatusCommand,
 } from "../src/lib/cli-show.js";
@@ -128,27 +128,20 @@ afterEach(() => {
   rmSync(tempDir, { recursive: true, force: true });
 });
 
-describe("createCliQuotaClient", () => {
+describe("createCliProviderIdLoader", () => {
   it("synthesizes offline Kimi runtime ids independently by region", async () => {
     writeFileSync(join(workspaceDir, "opencode.json"), "{}", "utf8");
 
-    const client = () =>
-      createCliQuotaClient({ directory: workspaceDir, anthropicBinaryPath: "claude" });
-    const unauthenticated = await client().config.providers();
-    expect(unauthenticated.data?.providers).toEqual([]);
+    const ids = () =>
+      createCliProviderIdLoader({ directory: workspaceDir, anthropicBinaryPath: "claude" })();
+    expect(await ids()).toEqual([]);
 
     authMocks.anthropicConfigured = true;
     authMocks.kimiCnState = "configured";
-    const cnOnly = await client().config.providers();
-    expect(cnOnly.data?.providers).toEqual([{ id: "anthropic" }, { id: "kimi-code-plan-cn" }]);
+    expect(await ids()).toEqual(["anthropic", "kimi-code-plan-cn"]);
 
     authMocks.kimiGlobalState = "configured";
-    const bothRegions = await client().config.providers();
-    expect(bothRegions.data?.providers).toEqual([
-      { id: "anthropic" },
-      { id: "kimi-code-plan-global" },
-      { id: "kimi-code-plan-cn" },
-    ]);
+    expect(await ids()).toEqual(["anthropic", "kimi-code-plan-global", "kimi-code-plan-cn"]);
   });
 
   it("lists OpenCode Go for a Console sign-in, leaving the plan to Go's Console check", async () => {
@@ -157,13 +150,11 @@ describe("createCliQuotaClient", () => {
     ]);
     const unbind = bindCredentialSource(createSqliteCredentialSource());
     try {
-      const client = createCliQuotaClient({
+      const listProviderIds = createCliProviderIdLoader({
         directory: workspaceDir,
         anthropicBinaryPath: "claude",
       });
-      await expect(client.config.providers()).resolves.toEqual({
-        data: { providers: [{ id: "opencode-go" }] },
-      });
+      await expect(listProviderIds()).resolves.toEqual(["opencode-go"]);
     } finally {
       unbind();
     }
@@ -182,11 +173,12 @@ describe("createCliQuotaClient", () => {
       '{\n  // dot folder\n  "provider": { "zai": {} },\n}\n',
     );
 
-    const client = createCliQuotaClient({ directory: workspaceDir, anthropicBinaryPath: "claude" });
-
-    await expect(client.config.providers()).resolves.toEqual({
-      data: { providers: [{ id: "deepseek" }, { id: "openai" }, { id: "zai" }] },
+    const listProviderIds = createCliProviderIdLoader({
+      directory: workspaceDir,
+      anthropicBinaryPath: "claude",
     });
+
+    await expect(listProviderIds()).resolves.toEqual(["deepseek", "openai", "zai"]);
   });
 
   it("keeps configured claude-agent unshadowed by synthetic anthropic in offline CLI discovery", async () => {
@@ -198,11 +190,12 @@ describe("createCliQuotaClient", () => {
       }),
     );
 
-    const client = createCliQuotaClient({ directory: workspaceDir, anthropicBinaryPath: "claude" });
-
-    await expect(client.config.providers()).resolves.toEqual({
-      data: { providers: [{ id: "claude-agent" }] },
+    const listProviderIds = createCliProviderIdLoader({
+      directory: workspaceDir,
+      anthropicBinaryPath: "claude",
     });
+
+    await expect(listProviderIds()).resolves.toEqual(["claude-agent"]);
   });
 });
 
@@ -367,8 +360,7 @@ describe("runCliShowCommand", () => {
       id: "copilot",
       cachePolicy: { kind: "account-neutral" as const },
       isAvailable: vi.fn(async (ctx: any) => {
-        const response = await ctx.client.config.providers();
-        return response.data.providers.some((item: { id: string }) => item.id === "github-copilot");
+        return (await ctx.resolveRuntimeProviderIds()).has("github-copilot");
       }),
       fetch: vi
         .fn()
@@ -413,7 +405,7 @@ describe("runCliShowCommand", () => {
     const store = createQuotaStore({
       source: () =>
         loadProviderSource({
-          client: { config: { providers: async () => ({ data: { providers: [] } }) } },
+          listProviderIds: async () => [],
           workspaceRoot: workspaceDir,
           locationDirectory: workspaceDir,
           settings: () => loaded,
