@@ -1017,7 +1017,8 @@ export function createSettingsEditor(
         return;
       }
       setConfirming(false);
-      props.close();
+      // Closing discards the draft, including any edits made after Save started.
+      if (!dirty()) props.close();
       api.ui.toast.show({
         variant: "success",
         title: "Quota settings saved",

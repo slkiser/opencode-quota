@@ -44,7 +44,7 @@ function configReadAttempts(): number {
 
 function hostFor(providers: QuotaProvider[]): ProviderSourceHost {
   return {
-    client: {} as never,
+    listProviderIds: async () => [],
     workspaceRoot: directory,
     locationDirectory: directory,
     settings: () => ({

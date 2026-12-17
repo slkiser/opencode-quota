@@ -37,7 +37,7 @@ import type { SessionModel } from "./types.js";
 
 export type ProviderSourceHost = {
   /** OpenCode's provider list, for availability and model checks. */
-  client: QuotaProviderContext["client"];
+  listProviderIds: () => Promise<string[]>;
   /** The project folder quota is computed for. */
   workspaceRoot: string;
   /** The folder OpenCode runs the session in; see `QuotaProviderContext.locationDirectory`. */
@@ -81,8 +81,7 @@ export function providerContext(
   const { settings, fromFile } = loaded;
   const { anthropic, cursor, opencode, openai } = settings.providers;
   return {
-    client: host.client,
-    resolveRuntimeProviderIds: createRuntimeProviderIdResolver(host.client),
+    resolveRuntimeProviderIds: createRuntimeProviderIdResolver(host.listProviderIds),
     workspaceRoot: host.workspaceRoot,
     locationDirectory: host.locationDirectory,
     config: {
@@ -95,7 +94,6 @@ export function providerContext(
       requestTimeoutMs: settings.providers.checking.requestTimeoutMs,
       requestTimeoutMsConfigured: fromFile.includes("providers.checking.requestTimeoutMs"),
       enabledProviders: registryProviderIds(registeredProviders(host), settings.providers.off),
-      automaticDiscovery: true,
       quotaProviders: cloneQuotaProviders(settings.providers.custom),
       currentModel: model?.id,
       currentProviderID: model?.providerID,
@@ -115,7 +113,6 @@ function providerIdsForModel(
         currentModel: model.id,
         currentProviderID: model.providerID,
         enabledProviders: ctx.config.enabledProviders,
-        automaticDiscovery: ctx.config.automaticDiscovery,
         quotaProviders: ctx.config.quotaProviders,
       }),
     )
@@ -298,16 +295,15 @@ function storeProvider(
         provider.cachePolicy.kind !== "resolved-auth" || isResolvedAuthIdentityKeyDurable();
       return { key: `${account}\u001f${settingsKey}`, persist };
     },
-    async fetch() {
-      const result = await provider.fetch(ctx, await cacheContext());
+    async fetch(reason) {
+      const request = reason === "manual" ? { ...ctx, manualRefresh: true } : ctx;
+      const result = await provider.fetch(request, await cacheContext());
       const fetched = rowsFromProviderResult(provider.id, result);
       const exportPart = (check: CheckForExport) => buildExportPart(check, result.accounts);
-      if (!fetched.rowLogins) return { ...fetched, buildExportPart: exportPart };
-      return {
-        ...fetched,
-        rowLogins: await keyedLogins(provider.id, fetched.rowLogins),
-        buildExportPart: exportPart,
-      };
+      if (fetched.rowLogins) fetched.rowLogins = await keyedLogins(provider.id, fetched.rowLogins);
+      if (fetched.emptyLogins)
+        fetched.emptyLogins = await keyedLogins(provider.id, fetched.emptyLogins);
+      return { ...fetched, buildExportPart: exportPart };
     },
   };
 }

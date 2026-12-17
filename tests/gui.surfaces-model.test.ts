@@ -13,7 +13,6 @@ import {
   pickedText,
   providerCounts,
   roleCss,
-  segmentCss,
   statusStripShows,
   stripLayout,
   toastView,
@@ -383,7 +382,7 @@ describe("GUI surface colors", () => {
     expect(levelCss(settings, 10)).toBe("var(--oq-n-blue)");
     expect(levelCss(settings, 30)).toBe("var(--oq-n-yellow)");
     expect(roleCss(settings, "label", 90)).toBe("var(--oq-n-green)");
-    expect(segmentCss(settings, { text: "█", role: "bar", percent: 5 })).toBe("var(--oq-n-blue)");
+    expect(roleCss(settings, "label", 5)).toBe("var(--oq-n-blue)");
     const odd = surfaceSettings(withValues({ "colors.provider": "#zzz;x" }));
     expect(roleCss(odd, "provider")).toBe("var(--oq-n-text)");
   });

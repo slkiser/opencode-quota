@@ -1,6 +1,5 @@
 import { vi } from "vite-plus/test";
 
-import type { QuotaProviderContext } from "../../src/lib/entries.js";
 import { createRuntimeProviderIdResolver } from "../../src/lib/runtime-provider-ids.js";
 import { NO_PROJECT_DIRECTORY } from "./opencode-folders.js";
 
@@ -17,20 +16,10 @@ export function createProviderAvailabilityContext(
 
   const providers = providersError
     ? vi.fn().mockRejectedValue(providersError)
-    : vi.fn().mockResolvedValue({ data: { providers: providerIds.map((id) => ({ id })) } });
-
-  const client: QuotaProviderContext["client"] = {
-    config: {
-      providers,
-      get: vi.fn(async () => {
-        throw new Error("Unexpected config.get() in provider availability test");
-      }),
-    },
-  };
-
+    : vi.fn().mockResolvedValue(providerIds);
   return {
-    client,
-    resolveRuntimeProviderIds: createRuntimeProviderIdResolver(client),
+    listProviderIds: providers,
+    resolveRuntimeProviderIds: createRuntimeProviderIdResolver(providers),
     locationDirectory: NO_PROJECT_DIRECTORY,
     config: {
       ...configOverrides,

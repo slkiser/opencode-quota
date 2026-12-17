@@ -119,17 +119,6 @@ export function createQuotaServerPlugin(
     async setup(ctx) {
       const locationDirectory = ctx.location.directory;
       const projectDir = findGitWorktreeRoot(locationDirectory) ?? locationDirectory;
-      // The providers ask OpenCode which providers it has through this small client.
-      const client = {
-        config: {
-          providers: async () => ({
-            data: {
-              providers: (await ctx.provider.list()).data.map((provider) => ({ id: provider.id })),
-            },
-          }),
-        },
-      };
-
       // The server holds the settings it read last; every reader takes them from here.
       const liveSettings = await createLiveSettings({ projectDir });
       // /quota_status reports the providers it detected. The slash commands and
@@ -177,7 +166,8 @@ export function createQuotaServerPlugin(
       // The v6 quota store: last known rows, saved in the state dir, refreshed in the background.
       // Building it reads nothing; the first snapshot or refresh call loads the file.
       const sourceHost: ProviderSourceHost = {
-        client,
+        listProviderIds: async () =>
+          (await ctx.provider.list()).data.map((provider) => provider.id),
         workspaceRoot: projectDir,
         locationDirectory,
         settings: liveSettings.current,

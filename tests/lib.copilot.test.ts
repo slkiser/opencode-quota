@@ -364,6 +364,38 @@ describe("Copilot OAuth internal user quota", () => {
   );
 
   it.each<[string, Record<string, unknown>, unknown]>([
+    ...[true, false].map((nested): [string, Record<string, unknown>, unknown] => [
+      `uses reported AI credits below entitlement with the ${nested ? "nested" : "top-level"} billing flag`,
+      {
+        token_based_billing: nested ? undefined : true,
+        ...snapshot({
+          ...(nested ? { token_based_billing: true } : {}),
+          entitlement: 1500,
+          remaining: 1413,
+          credits_used: 86,
+          percent_remaining: 94.2,
+        }),
+      },
+      expect.objectContaining({
+        unit: "ai_credits",
+        used: 86,
+        total: 1500,
+        authority: "provider_reported",
+        percentRemaining: 94.2,
+      }),
+    ]),
+    [
+      "keeps interaction counts without token billing",
+      {
+        token_based_billing: false,
+        ...snapshot({ entitlement: 1500, remaining: 1413, credits_used: 86 }),
+      },
+      expect.objectContaining({
+        unit: "premium_interactions",
+        used: 87,
+        authority: "locally_derived",
+      }),
+    ],
     [
       "derives an absent percentage",
       snapshot({ entitlement: 1000, remaining: 250, unlimited: false }),

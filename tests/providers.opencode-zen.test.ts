@@ -5,7 +5,12 @@ import {
   createIntegrationCredentialSource,
 } from "../src/lib/opencode-auth.js";
 import { opencodeZenProvider } from "../src/providers/opencode-zen.js";
+import { defaultSettings } from "../src/settings/schema.js";
+import { rowFacts } from "../src/view/row-facts.js";
+import { visibleRow } from "../src/view/select.js";
+import { lineText, sidebarPanel } from "../src/view/text.js";
 import type { CredentialDatabaseRow } from "./helpers/credential-database.js";
+import { providerSnapshot } from "./helpers/fake-answers.js";
 import { createFakeIntegration } from "./helpers/fake-integration.js";
 import {
   fakeHttp,
@@ -20,7 +25,7 @@ const NOW = Date.parse("2026-09-25T12:00:00.000Z");
 const LOGIN_HINT = "Run `opencode auth login opencode`.";
 const SESSION_ERROR =
   "OpenCode Console session expired or invalid. Run `opencode auth login opencode` to sign in again.";
-const EXPLICIT = { enabledProviders: ["opencode"] };
+const DISCOVERY = { enabledProviders: ["opencode"] };
 
 /** A stored Console sign-in (`opencode auth login opencode`); `value` fields replace the defaults. */
 function consoleLogin(value: Record<string, unknown> = {}): CredentialDatabaseRow {
@@ -132,13 +137,6 @@ describe("OpenCode Zen provider", () => {
 
   it.each([
     [
-      "no sign-in while opencode is listed in enabledProviders",
-      [],
-      "none",
-      "internal",
-      `No OpenCode Console sign-in found. ${LOGIN_HINT}`,
-    ],
-    [
       "a sign-in without an access token",
       [consoleLogin({ access: " " })],
       "invalid",
@@ -156,7 +154,7 @@ describe("OpenCode Zen provider", () => {
     world.storeLogins(logins);
     const http = consoleHttp();
 
-    const fetched = await fetchRows(opencodeZenProvider, EXPLICIT);
+    const fetched = await fetchRows(opencodeZenProvider, DISCOVERY);
 
     expect(fetched.rows).toEqual([]);
     expect(fetched.error?.code).toBe(code);
@@ -338,6 +336,37 @@ describe("OpenCode Zen provider", () => {
 
     expect(rowSummary(fetched.rows)).toEqual(rows);
     expect(fetched.error).toBeUndefined();
+  });
+
+  it("shows the actual Zen spend and cap even when the remaining percentage rounds to 100", async () => {
+    world.storeLogins([consoleLogin()]);
+    consoleHttp({ [MEMBER_ROUTE]: member([{ limit: 30, spent: 0.11 }]) });
+    const { rows } = await fetchRows(opencodeZenProvider);
+    const budget = rows.find((row) => row.id === "opencode.monthly");
+    if (!budget) throw new Error("missing monthly budget");
+    const item = visibleRow(budget, {});
+    const facts = rowFacts(
+      item,
+      { rows: [item] },
+      {
+        words: defaultSettings().words,
+        nowMs: NOW,
+        names: "words",
+        percent: "words",
+      },
+    );
+    expect(facts).toMatchObject({ name: "Budget", value: "$0.11 / $30" });
+    const { lines } = sidebarPanel(
+      {
+        version: 6,
+        providers: [providerSnapshot("opencode", "OpenCode Zen", rows)],
+        generatedAtMs: NOW,
+        resetNotices: [],
+      },
+      defaultSettings(),
+      { open: true, width: 24, nowMs: NOW },
+    );
+    expect(lines.map(lineText).join("\n")).toContain("$0.11 / $30");
   });
 
   it("names the member budget as the budget source in its status", async () => {
@@ -590,7 +619,7 @@ describe("OpenCode Zen provider", () => {
     ["a sign-in", [consoleLogin()], "auto", true],
     ["an expired sign-in", [consoleLogin({ expires: NOW - 1 })], "auto", true],
     ["no sign-in", [], "auto", false],
-    ["no sign-in while opencode is listed in enabledProviders", [], ["opencode"], true],
+    ["no sign-in while opencode is listed in enabledProviders", [], ["opencode"], false],
   ])("is available with %s", async (_name, logins, enabledProviders, expected) => {
     world.storeLogins(logins);
 
@@ -601,10 +630,14 @@ describe("OpenCode Zen provider", () => {
 
   it("does not treat the v6 discovery list as an explicit request without a Console sign-in", async () => {
     world.storeLogins([]);
-    const config = { ...EXPLICIT, automaticDiscovery: true };
+    const config = DISCOVERY;
     await expect(opencodeZenProvider.isAvailable({ config } as never)).resolves.toBe(false);
     const http = consoleHttp();
-    expect((await fetchRows(opencodeZenProvider, config)).rows).toEqual([]);
+    await expect(fetchRows(opencodeZenProvider, config)).resolves.toEqual({
+      rows: [],
+      error: { code: "not_configured" },
+      debug: [{ key: "console_auth_state", value: "none" }],
+    });
     expect(http).not.toHaveBeenCalled();
   });
 

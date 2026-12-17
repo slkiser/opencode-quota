@@ -21,16 +21,13 @@ export async function isKeyVendorAvailable(params: {
   providerId: CanonicalQuotaProviderId;
   availability: KeyVendorAvailability;
   readKeys: () => Promise<VendorKeys>;
-  /** Whether OpenCode lists the vendor; by default, its own provider id. */
-  isListed?: () => Promise<boolean>;
 }): Promise<boolean> {
   if (params.availability === "key") return hasVendorKey(await params.readKeys());
-  const listed = await (params.isListed?.() ??
-    isCanonicalProviderAvailable({
-      ctx: params.ctx,
-      providerId: params.providerId,
-      fallbackOnError: false,
-    }));
+  const listed = await isCanonicalProviderAvailable({
+    ctx: params.ctx,
+    providerId: params.providerId,
+    fallbackOnError: false,
+  });
   if (params.availability === "listed-or-key" && listed) return true;
   if (params.availability === "listed-and-key" && !listed) return false;
   return hasVendorKey(await params.readKeys());

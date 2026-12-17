@@ -16,13 +16,6 @@ import { statusDetailsFromRecord } from "./result-helpers.js";
 
 const OPENCODE_ZEN_GROUP = "OpenCode Zen";
 const USD_UNIT = { kind: "currency", code: "USD" } as const;
-const LOGIN_HINT = "Run `opencode auth login opencode`.";
-
-/** True when the user listed `opencode` in `enabledProviders` instead of using auto mode. */
-function isExplicitlyEnabled(ctx: QuotaProviderContext): boolean {
-  return !ctx.config.automaticDiscovery && ctx.config.enabledProviders.includes("opencode");
-}
-
 function signInFailed(
   auth: Extract<OpenCodeConsoleAuthState, { state: "expired" | "invalid" }>,
 ): ProviderFetchResult {
@@ -59,12 +52,10 @@ export const opencodeZenProvider: QuotaProvider = {
     },
   },
 
-  async isAvailable(ctx: QuotaProviderContext): Promise<boolean> {
+  async isAvailable(): Promise<boolean> {
     // An expired or failed sign-in stays available so fetch() can show its hint.
-    // Without a Console sign-in, auto mode stays quiet; an explicit
-    // enabledProviders entry keeps Zen so fetch() can show the sign-in hint.
     const consoleAuth = await resolveOpenCodeConsoleAuth();
-    return consoleAuth.state !== "none" || isExplicitlyEnabled(ctx);
+    return consoleAuth.state !== "none";
   },
 
   matchesCurrentModel(model: string): boolean {
@@ -77,15 +68,7 @@ export const opencodeZenProvider: QuotaProvider = {
 
     if (consoleAuth.state === "none") {
       const debug = [{ key: "console_auth_state", value: "none" }];
-      return isExplicitlyEnabled(ctx)
-        ? {
-            attempted: true,
-            accounts: [
-              failedAccount(OPENCODE_ZEN_GROUP, `No OpenCode Console sign-in found. ${LOGIN_HINT}`),
-            ],
-            debug,
-          }
-        : { attempted: false, accounts: [], debug };
+      return { attempted: false, accounts: [], debug };
     }
 
     // OpenCode refreshes the Console token when it is read, so an expired one is rare.

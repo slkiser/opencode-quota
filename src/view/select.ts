@@ -90,7 +90,7 @@ export function ordered<T>(
  * the status line and the big bar show first. A failed check can't be told apart by account
  * (a custom source that failed has none), so the other accounts keep their rows without it.
  */
-function groupsOf(provider: ProviderSnapshot, rows: VisibleRow[], hadRows: boolean): Group[] {
+function groupsOf(provider: ProviderSnapshot, rows: VisibleRow[]): Group[] {
   const accounts = [...new Set(provider.rows.map((row) => row.account))];
   if (accounts.length === 0) accounts.push(undefined);
   const several = accounts.length > 1;
@@ -115,7 +115,7 @@ function groupsOf(provider: ProviderSnapshot, rows: VisibleRow[], hadRows: boole
       ),
     )
     // An account whose rows are all hidden is left out.
-    .filter((item) => !hadRows || item.rows.length > 0);
+    .filter((item) => provider.rows.length === 0 || item.rows.length > 0);
   if (!provider.error) return groups;
   // Every row hidden: the error still shows, on a line of the provider's own.
   const [first = group(several ? undefined : accounts[0], []), ...rest] = groups;
@@ -146,7 +146,7 @@ export function visibleGroups(
       !hidden.has(provider.providerId) &&
       (currentModel === undefined || currentModel.includes(provider.providerId)),
   );
-  return providers.flatMap((provider) => {
+  const groups = providers.flatMap((provider) => {
     // A provider whose rows serve different models shows only those of the current one.
     const prefixes = rowPrefixes?.[provider.providerId];
     const rows = ordered(provider.rows, (row) => row.id, shown.rowOrder[provider.providerId] ?? [])
@@ -156,8 +156,26 @@ export function visibleGroups(
       )
       .filter((row) => words.detail === "detailed" || row.prominence === "primary")
       .map((row) => visibleRow(row, names));
-    return groupsOf(provider, rows, provider.rows.length > 0);
+    return groupsOf(provider, rows);
   });
+
+  // Only a single account has the bare provider id. A partial failure may belong to
+  // a different custom source with no rows, so keep the collective heading there.
+  const custom = groups.find((group) => group.id === "quota-providers");
+  if (custom?.account && !custom.error) {
+    const name = custom.account.toLowerCase();
+    const collision = groups.some(
+      (other) =>
+        other !== custom &&
+        (other.name.toLowerCase() === name || other.title.toLowerCase() === name),
+    );
+    if (!collision) {
+      custom.name = custom.account;
+      custom.title = custom.account;
+      delete custom.account;
+    }
+  }
+  return groups;
 }
 
 /**

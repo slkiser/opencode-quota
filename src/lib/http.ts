@@ -115,10 +115,15 @@ type RequestJsonOptions = {
 
 class TooLargeError extends Error {}
 
+/** Some APIs also report an HTTP status in the JSON envelope of a successful request. */
+export function httpFailureCode(status: number | undefined): QuotaErrorCode {
+  return status === 401 ? "login_expired" : status === 429 ? "rate_limited" : "provider_error";
+}
+
 function failureCode(kind: RequestFailure["kind"], status: number | undefined): QuotaErrorCode {
   switch (kind) {
     case "http":
-      return status === 401 ? "login_expired" : status === 429 ? "rate_limited" : "provider_error";
+      return httpFailureCode(status);
     case "timeout":
       return "timeout";
     case "network":

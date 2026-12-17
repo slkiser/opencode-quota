@@ -48,8 +48,7 @@ const QUOTA_V1_ROW_KEYS = [
   "observedAtIso",
 ];
 const JSON_V1_DECIMAL_TEXT_RE = /^-?\d+(?:\.\d+)?$/;
-/** Units that mark a json-v1 value as US dollars, in lower case: the match ignores case. */
-const JSON_V1_USD_UNITS = new Set(["$", "usd"]);
+const CURRENCY_CODES = new Set(Intl.supportedValuesOf("currency"));
 /**
  * Every decimal of up to 15 significant digits survives a trip through a float, so a value
  * shown to 15 digits loses float noise such as 0.7 / 100 = 0.006999999999999999.
@@ -314,19 +313,14 @@ function jsonV1CandidateError(
   return `adapter.mappings[${mappingIndex}].${field} ${issue} at row ${rowIndex}`;
 }
 
-/**
- * A value row's text. A value in US dollars (unit `$` or `USD` in any case, either position) is
- * written like built-in money ("$1,234.57", "-$3.50"); any other value as its number without float
- * noise ("0.007", not "0.006999999999999999"), with its unit where the mapping puts it.
- */
+/** Currency codes use the built-in money format. Other units keep their mapped position. */
 function formatJsonV1Value(value: number, mapping: JsonV1Mapping): string {
   const decimal = accountingDecimalFromNumber(
     Number(value.toPrecision(JSON_V1_SHOWN_SIGNIFICANT_DIGITS)),
   );
-  if (mapping.unit !== undefined && JSON_V1_USD_UNITS.has(mapping.unit.toLowerCase())) {
-    return amountText({ decimal, unit: { kind: "currency", code: "USD" } });
-  }
   if (!mapping.unit) return decimal;
+  const code = mapping.unit === "$" ? "USD" : mapping.unit.toUpperCase();
+  if (CURRENCY_CODES.has(code)) return amountText({ decimal, unit: { kind: "currency", code } });
   return mapping.unitPosition === "prefix"
     ? `${mapping.unit}${decimal}`
     : `${decimal} ${mapping.unit}`;

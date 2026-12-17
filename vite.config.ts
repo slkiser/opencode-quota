@@ -39,7 +39,19 @@ export default defineConfig({
       "react/jsx-key": "off",
       "react/purity": "off",
     },
-    overrides: [{ files: ["src/lib/display-sanitize.ts"], rules: { "no-control-regex": "off" } }],
+    overrides: [
+      {
+        files: ["tests/**/*.test.ts"],
+        rules: {
+          "no-restricted-properties": [
+            "error",
+            { property: "only", message: "Run the full test suite." },
+            { property: "skip", message: "Use skipIf or runIf for platform-specific tests." },
+          ],
+        },
+      },
+      { files: ["src/lib/display-sanitize.ts"], rules: { "no-control-regex": "off" } },
+    ],
   },
   // `.github/hooks/pre-commit` runs this on staged files and stages the fixes.
   staged: {

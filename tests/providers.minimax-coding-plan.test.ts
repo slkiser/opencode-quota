@@ -273,7 +273,7 @@ describe("MiniMax availability and models", () => {
       runtimeIds: ["minimax"],
       envVar: "MINIMAX_CHINA_CODING_PLAN_API_KEY",
       enabledProviders: ["minimax-china-coding-plan"],
-      available: true,
+      available: false,
     },
   ])("is available for $name: $available", async (testCase) => {
     if (testCase.envVar) process.env[testCase.envVar] = "env-key";
@@ -289,7 +289,7 @@ describe("MiniMax availability and models", () => {
   it.each([
     ["minimax/MiniMax-M2.7", undefined, true, false],
     ["minimax-cn/MiniMax-M2.7", undefined, false, true],
-    ["minimax/MiniMax-M2.7", { enabledProviders: ["minimax-china-coding-plan"] }, true, true],
+    ["minimax/MiniMax-M2.7", { enabledProviders: ["minimax-china-coding-plan"] }, true, false],
     ["minimax/Hailuo-02", undefined, false, false],
   ])("matches the model %s (%j): international %s, China %s", (model, context, intl, china) => {
     expect(minimaxCodingPlanProvider.matchesCurrentModel?.(model, context as never)).toBe(intl);

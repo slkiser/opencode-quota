@@ -104,16 +104,8 @@ function context(
   availableProviderIds: string[],
   overrides: Partial<QuotaProviderContext["config"]> = {},
 ): QuotaProviderContext {
-  const client = {
-    config: {
-      providers: async () => ({
-        data: { providers: availableProviderIds.map((id) => ({ id })) },
-      }),
-    },
-  };
   return {
-    client,
-    resolveRuntimeProviderIds: createRuntimeProviderIdResolver(client),
+    resolveRuntimeProviderIds: createRuntimeProviderIdResolver(async () => availableProviderIds),
     locationDirectory: NO_PROJECT_DIRECTORY,
     config: {
       anthropicBinaryPath: "claude",
@@ -144,10 +136,6 @@ describe("quota-providers aggregate provider", () => {
     definitions: QuotaProviderDefinition[] = [{ ...remote("tight"), minIntervalMs: 600_000 }],
   ) {
     runtimeMocks.fetchRemoteQuotaProvider.mockResolvedValue(success);
-    const ctx = context(
-      definitions,
-      definitions.map((definition) => definition.providerId),
-    );
     const settings = defaultSettings();
     settings.providers.custom = definitions;
     const loaded = {
@@ -161,7 +149,7 @@ describe("quota-providers aggregate provider", () => {
     const store = createQuotaStore({
       source: () =>
         loadProviderSource({
-          client: ctx.client,
+          listProviderIds: async () => definitions.map((definition) => definition.providerId),
           workspaceRoot: folders.root,
           locationDirectory: folders.root,
           settings: () => loaded,
@@ -432,7 +420,7 @@ describe("quota-providers aggregate provider", () => {
 
   it("fails closed when the runtime provider catalog cannot be read", async () => {
     const brokenCatalog = context([remote("stable", "provider-one")], ["provider-one"]);
-    brokenCatalog.client.config.providers = async () => {
+    brokenCatalog.resolveRuntimeProviderIds = async () => {
       throw new Error("catalog unavailable");
     };
     await expect(quotaProvidersProvider.fetch(brokenCatalog)).resolves.toEqual({

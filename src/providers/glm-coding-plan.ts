@@ -3,11 +3,12 @@
  * is queried as its own account; without stored keys, the key the resolver finds is.
  */
 
+import { httpStatus } from "../core/errors.js";
 import { API_KEY_VENDORS, type ApiKeyLoginSpec, readVendorKeys } from "../lib/api-key-resolver.js";
 import { sanitizeDisplaySnippet, sanitizeDisplayText } from "../lib/display-sanitize.js";
 import type { QuotaProvider, QuotaProviderContext } from "../lib/entries.js";
 import { clampPercent } from "../lib/format-utils.js";
-import { errorWords, failureFacts, requestJson } from "../lib/http.js";
+import { errorWords, failureFacts, httpFailureCode, requestJson } from "../lib/http.js";
 import { asRecord, isRecord } from "../lib/json-guards.js";
 import type { QuotaError } from "../lib/types.js";
 import { vendorKeysPolicy } from "./cache-policies.js";
@@ -249,7 +250,12 @@ async function queryGlmRows(
     ) {
       const message = typeof body.msg === "string" ? sanitizeDisplayText(body.msg) : "";
       const fallback = typeof body.code === "number" ? `${apiError} ${body.code}` : apiError;
-      return { success: false, error: message || fallback };
+      const status = httpStatus(body.code);
+      return {
+        success: false,
+        error: message || fallback,
+        ...(status && status >= 400 ? { facts: { code: httpFailureCode(status), status } } : {}),
+      };
     }
 
     const limits = glmLimits(endpoint, body);

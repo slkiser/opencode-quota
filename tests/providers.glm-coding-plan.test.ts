@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from "vite-plus/test";
 
+import { describeError } from "../src/core/errors.js";
 import { zaiProvider, zhipuProvider } from "../src/providers/glm-coding-plan.js";
 import {
   fakeHttp,
@@ -297,6 +298,20 @@ describe.each(VENDORS)("$label coding plan", (vendor) => {
 });
 
 describe("GLM reply envelopes", () => {
+  it.each([
+    [401, "凭证无效", "login_expired", "Sign in again"],
+    [429, "请求过于频繁", "rate_limited", "Rate limited"],
+  ] as const)(
+    "renders Z.ai envelope code %i independently of its message",
+    async (status, msg, code, words) => {
+      process.env.ZAI_API_KEY = "secret-key";
+      fakeHttp(() => ({ success: false, code: status, msg }));
+      const { error } = await fetchRows(zaiProvider);
+      expect(error).toMatchObject({ code, status, detail: msg });
+      expect(error && describeError(error, "Z.ai", Date.now())).toBe(words);
+    },
+  );
+
   it.each([
     [
       { code: 500, msg: "\u001b[31mcurrent user has no coding plan", success: false },

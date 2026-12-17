@@ -239,7 +239,7 @@ export async function statusReport(
   await refreshPricesIfDue();
 
   const ctx = providerContext(held, loaded, options.sessionModel);
-  const { enabledProviders, automaticDiscovery, quotaProviders } = ctx.config;
+  const { enabledProviders, quotaProviders } = ctx.config;
   const [{ checks, snapshots }, usage] = await withOpenCodeConfigReadScope(() =>
     Promise.all([
       checkKnownProviders(held, ctx, options.onlyProviderId, options.sessionModel),
@@ -259,7 +259,6 @@ export async function statusReport(
             currentModel,
             currentProviderID,
             enabledProviders,
-            automaticDiscovery,
             quotaProviders,
           })
         : undefined,
