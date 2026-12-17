@@ -234,6 +234,8 @@ export function createQuotaClient(
    * last successful call. Subsequent polls probe once until a call succeeds and re-arms the burst.
    */
   const unavailableExhausted = new Set<string>();
+  // A watch must not subscribe its caller to the reactive folder map while starting a call.
+  const restarts = new Map<string, number>();
   /** Cancels every pending retry timer immediately on `stop()`. */
   const retryCancels = new Set<() => void>();
   /** The `changed` subscription while running, made with the first snapshot call. */
@@ -274,6 +276,8 @@ export function createQuotaClient(
       return { status: "error", error };
     }
     const directory = initialOptions.location?.directory ?? "";
+    // A changed event can announce the next server before a reconnect signal arrives.
+    const generation = restarts.get(directory);
     const allowBurst = !unavailableExhausted.has(directory);
     const maxRetries = allowBurst ? RPC_UNAVAILABLE_RETRY_DELAYS_MS.length : 0;
     for (let attempt = 0; ; attempt += 1) {
@@ -301,6 +305,7 @@ export function createQuotaClient(
         return { status: "ok", value, directory };
       } catch (error) {
         if (at !== mount) return { status: "cancelled" };
+        if (generation !== restarts.get(directory)) return { status: "cancelled" };
         if (!isRpcUnavailable(error)) return { status: "error", error };
         if (attempt >= maxRetries) {
           if (allowBurst) unavailableExhausted.add(directory);
@@ -367,6 +372,7 @@ export function createQuotaClient(
     // Revisions compare only within one folder's current server.
     const current = folder.latest;
     if (current && current.serverId !== shared.serverId) {
+      restarts.set(directory, (restarts.get(directory) ?? 0) + 1);
       folder.retiredServers.add(current.serverId);
       folder.sources = {};
     }

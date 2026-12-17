@@ -101,6 +101,7 @@ describe("package manifest compatibility", () => {
     expect(Number(pnpmMajor)).toBeGreaterThanOrEqual(11);
     expect(pkg.scripts?.build).toContain("node .github/scripts/clean-dist.mjs && tsc");
     expect(pkg.scripts?.build).toContain("tsc -p src/gui");
+    expect(pkg.scripts?.build).toContain("tsc -p src/rune");
     expect(pkg.scripts?.build).toMatch(/&& node \.github\/scripts\/build-gui\.mjs$/);
     expect(pkg.pnpm?.strictPeerDependencies).not.toBe(false);
 
@@ -132,7 +133,7 @@ describe("package manifest compatibility", () => {
       ["pnpm", "peerDependencyRules", undefined],
       // Vite+ is the only formatter, linter and Git hook runner.
       ["devDependencies", "vite-plus", expect.stringMatching(/^1\.\d+\.\d+$/)],
-      // The GUI build: OpenCode's preset needs Vite and vite-plugin-solid; Vite is Vite+'s core.
+      // Keep the legacy Solid GUI toolchain available alongside the Rune build.
       [
         "devDependencies",
         "vite",
@@ -180,7 +181,7 @@ describe("package manifest compatibility", () => {
       ["exports", ".", entry("index")],
       ["exports", "./server", entry("index")],
       ["exports", "./tui", entry("tui")],
-      ["exports", "./gui-experimental", "./dist/gui-experimental.cjs"],
+      ["exports", "./gui-experimental", "./dist/gui-experimental/plugin.toml"],
       ["files", null, ["dist", "README.md", "LICENSE"]],
       ["scripts", "verify:package-contents", "node .github/scripts/verify-package-contents.mjs"],
       ["scripts", "pack:release-package", "node .github/scripts/pack-release-package.mjs"],

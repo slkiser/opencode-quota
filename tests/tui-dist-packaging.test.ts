@@ -56,7 +56,11 @@ describe("tui dist packaging", () => {
     expect(source).toContain('bind: "return"');
     expect(source).not.toContain("jsx-dev-runtime");
     // Every surface reads the server's snapshot over the quota RPC.
-    const client = await read("client.js");
+    const wrapper = await read("client.js");
+    expect(wrapper).toContain("../client/quota-client.js");
+    expect(wrapper).toContain("solid-js");
+    const client = await read("../client/quota-client.js");
+    expect(client).not.toContain("solid-js");
     expect(client).toContain("../rpc.js");
     expect(client).toContain("client.rpc(");
     expect(client).toContain('"changed"');
