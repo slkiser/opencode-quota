@@ -26,11 +26,11 @@ npx @slkiser/opencode-quota@4 init
 ```
 
 > [!IMPORTANT]
-> Node.js `>= 22` is required.
+> This is the **OpenCode 1 (v4.x)** README. Node.js `>= 22` is required. Using **OpenCode 2**? Install v6 (`@latest`) and see the [v6 README](https://github.com/slkiser/opencode-quota/blob/main/README.md).
 
 Upgrading from v3? Read the [v4 migration guide](docs/readme/v4-migration.md).
 
-`init` changes an existing `@slkiser/opencode-quota` or `@slkiser/opencode-quota@latest` entry to `@4`, because OpenCode Quota 5 needs OpenCode 2.
+`init` changes an existing `@slkiser/opencode-quota` or `@slkiser/opencode-quota@latest` entry to `@4`, because OpenCode Quota 6 (`@latest`) needs OpenCode 2.
 
 After installation:
 
@@ -41,7 +41,7 @@ After installation:
 
 ## Updating
 
-OpenCode 1 users stay on 4.x: OpenCode Quota 5 needs OpenCode 2. The updater pins your plugin to `@4`.
+OpenCode 1 users stay on 4.x: OpenCode Quota 6 (`@latest`) needs OpenCode 2. The updater pins your plugin to `@4`.
 
 1. Close OpenCode.
 2. Preview the update:
