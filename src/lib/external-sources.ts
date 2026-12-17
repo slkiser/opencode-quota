@@ -72,9 +72,18 @@ function label(value: unknown): string {
   return text;
 }
 
+function isSourceObject(value: unknown): value is Record<string, unknown> {
+  return (
+    isRecord(value) &&
+    !Object.hasOwn(value, "__proto__") &&
+    !Object.hasOwn(value, "constructor") &&
+    !Object.hasOwn(value, "prototype")
+  );
+}
+
 function parseFile(providerId: string, data: unknown): ExternalProvider {
   if (
-    !isRecord(data) ||
+    !isSourceObject(data) ||
     data.version !== 1 ||
     !Array.isArray(data.accounts) ||
     data.accounts.length > 32
@@ -87,7 +96,7 @@ function parseFile(providerId: string, data: unknown): ExternalProvider {
   const rows: ExternalRow[] = [];
   for (const account of data.accounts) {
     if (
-      !isRecord(account) ||
+      !isSourceObject(account) ||
       typeof account.id !== "string" ||
       !EXTERNAL_SLUG.test(account.id) ||
       accounts.has(account.id) ||
@@ -102,7 +111,7 @@ function parseFile(providerId: string, data: unknown): ExternalProvider {
       throw new Error("invalid provider");
     for (const item of account.rows) {
       if (
-        !isRecord(item) ||
+        !isSourceObject(item) ||
         typeof item.id !== "string" ||
         !ROW_ID.test(item.id) ||
         (item.value === undefined) === (item.percentRemaining === undefined)
@@ -186,6 +195,25 @@ async function readFileBounded(path: string): Promise<unknown> {
   }
 }
 
+/** Checks can span a deadline. Count newly expired rows alongside those dropped on read. */
+export function externalProviderAt(provider: ExternalProvider, nowMs: number): ExternalProvider {
+  if (!provider.rows.length) return provider;
+  const rows = provider.rows.filter((row) => row.expiresAtMs > nowMs);
+  const expired = provider.rows.length - rows.length;
+  const observed = rows.length
+    ? Math.min(...rows.map((row) => row.observedAtMs))
+    : provider.checkedAtMs;
+  if (!expired && observed === provider.okAtMs) return provider;
+  const previous = Number(provider.debug?.find((item) => item.key === "expired_rows")?.value ?? 0);
+  return {
+    ...provider,
+    rows,
+    checkedAtMs: observed,
+    okAtMs: observed,
+    ...(expired ? { debug: [{ key: "expired_rows", value: String(previous + expired) }] } : {}),
+  };
+}
+
 // A slower read in another session must never roll back a deletion.
 let sequence = 0;
 export async function readExternalSources(
@@ -198,17 +226,7 @@ export async function readExternalSources(
     if (off.includes(providerId) || (only && only !== providerId)) continue;
     try {
       const provider = parseFile(providerId, await readFileBounded(path));
-      const now = Date.now();
-      const received = provider.rows.length;
-      provider.rows = provider.rows.filter((row) => row.expiresAtMs > now);
-      if (provider.rows.length < received) {
-        provider.debug = [{ key: "expired_rows", value: String(received - provider.rows.length) }];
-      }
-      if (provider.rows.length)
-        provider.okAtMs = provider.checkedAtMs = Math.min(
-          ...provider.rows.map((row) => row.observedAtMs),
-        );
-      read.providers.push(provider);
+      read.providers.push(externalProviderAt(provider, Date.now()));
     } catch {
       // Status only. Never expose a JSON parser message, path, label or offending value.
       read.providers.push({

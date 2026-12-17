@@ -37,7 +37,11 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { sanitizeSingleLineDisplaySnippet } from "../lib/display-sanitize.js";
-import type { ExternalRead, ExternalProvider } from "../lib/external-sources.js";
+import {
+  externalProviderAt,
+  type ExternalRead,
+  type ExternalProvider,
+} from "../lib/external-sources.js";
 import { LockBusyError, LockUnavailableError, withFileLock } from "../lib/file-lock.js";
 import { withOpenCodeConfigReadScope } from "../lib/opencode-config-files.js";
 import type {
@@ -524,6 +528,15 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     external = { sequence: read.sequence, providers };
     if (!changed) return;
     forgetInactiveSessions();
+    if (views.size === 0 && listeners.size > 0) {
+      // The export and gauges outlive session views. Prepare a default view with the
+      // correct cached built-ins, without fetching them or reviving an idle session.
+      heardProviders.clear();
+      start(() => withOpenCodeConfigReadScope(() => prepare(), { fresh: true })).catch((error) =>
+        log(`preparing the external quota update failed: ${errorMessage(error)}`),
+      );
+      return;
+    }
     for (const view of views.values()) emit(view);
   }
 
@@ -767,10 +780,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     // A slow network check may finish after a file's deadline or after a newer disk read.
     const files = current
       ? external.providers
-          .map((provider) => ({
-            ...provider,
-            rows: provider.rows.filter((row) => row.expiresAtMs > nowMs),
-          }))
+          .map((provider) => externalProviderAt(provider, nowMs))
           .filter((provider) => provider.rows.length)
       : [];
     providers.push(...files);

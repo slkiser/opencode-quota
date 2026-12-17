@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { loadProviderSource } from "../src/core/provider-source.js";
 import { createQuotaStore } from "../src/core/store.js";
+import type { QuotaSnapshot } from "../src/core/types.js";
 import { displayOf, limitCards } from "../src/gui/limits-model.js";
 import { surfaceSettings } from "../src/gui/surface-settings.js";
 import { currentModelPick } from "../src/gui/surfaces-model.js";
@@ -131,6 +132,47 @@ it("isolates invalid files, duplicate ids, invalid dates, excessive counts and o
   expect(JSON.stringify(result)).not.toContain("private");
   expect(result.providers.flatMap((p) => p.rows)).toHaveLength(1);
 });
+
+it.each(["__proto__", "constructor", "prototype"])(
+  "rejects an own %s property on the source, account or row",
+  async (key) => {
+    const reserved = { [key]: "private" };
+    await publish({ ...file, ...reserved }, "source.json");
+    await publish({ ...file, accounts: [{ ...account, ...reserved }] }, "account.json");
+    await publish(
+      { ...file, accounts: [{ ...account, rows: [{ ...row, ...reserved }] }] },
+      "row.json",
+    );
+    const { providers } = await readExternalSources([]);
+    expect(providers).toHaveLength(3);
+    for (const provider of providers) {
+      expect(provider).toMatchObject({ rows: [], error: { code: "bad_response" } });
+    }
+  },
+);
+
+it.each(["deletion", "expiry"])(
+  "publishes %s after the last session has gone idle",
+  async (change) => {
+    await publish(change === "expiry" ? { ...file, expiresAt: iso(5 * 60_000) } : file);
+    const store = storeForFiles();
+    const seen: QuotaSnapshot[] = [];
+    store.subscribe((snapshot) => seen.push(snapshot));
+    try {
+      const first = await store.snapshot({ sessionID: "idle", refresh: false });
+      expect(first.providers[0]?.providerId).toBe("ext-claude-code");
+      seen.length = 0;
+      vi.setSystemTime(now + 6 * 60_000);
+      if (change === "deletion") await rm(join(dir, "claude-code.json"));
+      store.externalSourcesChanged(await readExternalSources([]));
+      await vi.waitFor(() => expect(seen).toHaveLength(1));
+      expect(seen[0].sessionID).toBeUndefined();
+      expect(seen[0].providers).toEqual([]);
+    } finally {
+      await store.dispose();
+    }
+  },
+);
 
 it("reads only regular direct children with slug filenames", async () => {
   await publish(file);

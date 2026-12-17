@@ -947,6 +947,37 @@ describe("server quota RPC", () => {
     });
   });
 
+  it("exports a watched source before the first quota request without fetching built-ins", async () => {
+    const exportPath = join(TEST_RUNTIME_ROOT, "quota-export.json");
+    useSettings({ system: { exportFile: true, exportPath } });
+    const fetch = vi.fn().mockResolvedValue(copilotAnswer(81));
+    mocks.getProviders.mockReturnValue([provider("copilot", fetch, ACCOUNT_NEUTRAL)]);
+    const dir = join(folders.stateDir, "opencode-quota", "sources");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, "junie.json"),
+      JSON.stringify({
+        version: 1,
+        label: "Junie",
+        updatedAt: new Date().toISOString(),
+        accounts: [
+          { id: "main", rows: [{ id: "balance", label: "Balance", value: "$12.50 left" }] },
+        ],
+      }),
+    );
+    await setupServer();
+    await vi.waitFor(
+      async () => {
+        expect(JSON.parse(await readFile(exportPath, "utf8")).providers).toMatchObject({
+          copilot: { status: "unavailable" },
+          "ext-junie": { entries: [{ value: "$12.50 left" }] },
+        });
+      },
+      { timeout: 5000 },
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("writes the export file from each new snapshot only when the export is enabled", async () => {
     const exportPath = `${TEST_RUNTIME_ROOT}/quota-export.json`;
     useSettings({ system: { exportFile: false, exportPath: exportPath } });
