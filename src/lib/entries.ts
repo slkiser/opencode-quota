@@ -21,6 +21,8 @@ export interface QuotaProviderMatchContext {
 }
 
 export interface QuotaProviderContext {
+  /** An explicit refresh bypasses cached negative subscription checks. */
+  manualRefresh?: boolean;
   client: {
     config: {
       providers: () => Promise<{ data?: { providers: Array<{ id: string }> } }>;

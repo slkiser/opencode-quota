@@ -131,7 +131,18 @@ export function rowsFromProviderResult(
     debug.push(detail("error_kind", errorKind(error.error)));
   }
   const [firstError] = errors;
-  if (firstError) return { rows, ...logins, error: firstError.error, debug };
+  if (firstError) {
+    const emptyLogins = result.accounts.flatMap((account) =>
+      account.empty && account.login ? [account.login] : [],
+    );
+    return {
+      rows,
+      ...logins,
+      ...(emptyLogins.length ? { emptyLogins } : {}),
+      error: firstError.error,
+      debug,
+    };
+  }
   if (!result.attempted && rows.length === 0) {
     return { rows: [], error: { code: "not_configured" }, debug };
   }

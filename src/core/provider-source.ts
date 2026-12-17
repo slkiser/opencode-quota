@@ -298,16 +298,15 @@ function storeProvider(
         provider.cachePolicy.kind !== "resolved-auth" || isResolvedAuthIdentityKeyDurable();
       return { key: `${account}\u001f${settingsKey}`, persist };
     },
-    async fetch() {
-      const result = await provider.fetch(ctx, await cacheContext());
+    async fetch(reason) {
+      const request = reason === "manual" ? { ...ctx, manualRefresh: true } : ctx;
+      const result = await provider.fetch(request, await cacheContext());
       const fetched = rowsFromProviderResult(provider.id, result);
       const exportPart = (check: CheckForExport) => buildExportPart(check, result.accounts);
-      if (!fetched.rowLogins) return { ...fetched, buildExportPart: exportPart };
-      return {
-        ...fetched,
-        rowLogins: await keyedLogins(provider.id, fetched.rowLogins),
-        buildExportPart: exportPart,
-      };
+      if (fetched.rowLogins) fetched.rowLogins = await keyedLogins(provider.id, fetched.rowLogins);
+      if (fetched.emptyLogins)
+        fetched.emptyLogins = await keyedLogins(provider.id, fetched.emptyLogins);
+      return { ...fetched, buildExportPart: exportPart };
     },
   };
 }
