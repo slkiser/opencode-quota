@@ -1,3 +1,4 @@
+import { PROVIDERS_KEY } from "../client/settings-draft.js";
 /**
  * The Settings page apart from how it is drawn: which settings each section lists (the UI map),
  * the control each setting gets from its rule in the server's schema (`settingsSchema` over the
@@ -8,7 +9,6 @@ import type { QuotaRpcSettingsOutput } from "../rpc.js";
 import type { SettingRule, SurfaceSettings } from "../settings/display.js";
 import { searchSettings, type SearchableSetting } from "../settings/search.js";
 import { THEME_COLOR_NAMES } from "../settings/shared.js";
-import { PROVIDERS_KEY } from "../tui/settings-draft.js";
 import { PRESET_CHOICES, type PresetName } from "../view/presets.js";
 import type { Surface } from "../view/select.js";
 import { en } from "./i18n.js";

@@ -300,6 +300,11 @@ export function checkValue(rule: SettingRule, value: unknown): { value?: unknown
   }
 }
 
+/** Defaults are JSON values or undefined. Desktop has no structured clone API. */
+export function copyDefault(value: unknown): unknown {
+  return value && typeof value === "object" ? JSON.parse(JSON.stringify(value)) : value;
+}
+
 /** Reads saved dotted values over the rules' defaults, optionally for only the display groups. */
 function readValues(values: Readonly<Record<string, unknown>>, surfacesOnly = false): object {
   const settings = {};
@@ -308,7 +313,7 @@ function readValues(values: Readonly<Record<string, unknown>>, surfacesOnly = fa
     if (surfacesOnly && !groups.includes(key.split(".")[0])) continue;
     const saved = Object.hasOwn(values, key) ? values[key] : undefined;
     const value = saved === undefined ? undefined : checkValue(rule, saved).value;
-    setPath(settings, key, value === undefined ? structuredClone(rule.default) : value);
+    setPath(settings, key, value === undefined ? copyDefault(rule.default) : value);
   }
   return settings;
 }
