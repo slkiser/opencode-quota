@@ -23,7 +23,6 @@ import { vendorKeysIdentity } from "./cache-policies.js";
 import {
   type FetchError,
   FIVE_HOUR,
-  failedAccount,
   fetchError,
   MONTHLY,
   type ProviderFetchResult,
@@ -40,11 +39,22 @@ const OPENCODE_GO_WINDOW_ORDER: OpenCodeGoWindowKey[] = ["rolling", "weekly", "m
 const OPENCODE_GO_SLOTS = { rolling: FIVE_HOUR, weekly: WEEKLY, monthly: MONTHLY } as const;
 const NOT_SUBSCRIBED_DETAIL = { key: "opencode_go_state", value: "not_subscribed" };
 
-/** Keys the API answered "not subscribed" for; not asked again until the stored keys change. */
-const notSubscribedCredentialFingerprints = new Set<string>();
+type LoginOutcome =
+  | { state: "success"; rows: ProviderRow[] }
+  | { state: "empty" }
+  | { state: "failure"; error: FetchError };
+
+type Subscription =
+  | { state: "unknown" }
+  | { state: "checking"; result: Promise<LoginOutcome> }
+  | { state: "subscribed" }
+  | { state: "not-subscribed"; retryAt: number };
+
+const subscriptions = new Map<string, Subscription>();
+const SUBSCRIPTION_RETRY_MS = 5 * 60_000;
 
 export function __resetOpenCodeGoNotSubscribedForTests(): void {
-  notSubscribedCredentialFingerprints.clear();
+  subscriptions.clear();
 }
 
 function fingerprintCredential(apiKey: string): string {
@@ -52,8 +62,8 @@ function fingerprintCredential(apiKey: string): string {
 }
 
 function retainCurrentCredentialFingerprints(current: ReadonlySet<string>): void {
-  for (const fingerprint of notSubscribedCredentialFingerprints) {
-    if (!current.has(fingerprint)) notSubscribedCredentialFingerprints.delete(fingerprint);
+  for (const fingerprint of subscriptions.keys()) {
+    if (!current.has(fingerprint)) subscriptions.delete(fingerprint);
   }
 }
 
@@ -87,6 +97,36 @@ function goRows(
         ...(result[window].startTimeIso ? { windowStartedAt: result[window].startTimeIso } : {}),
       }),
   );
+}
+
+/** Only a confirmed absence can suppress a background request. A failed probe is retryable. */
+async function checkSubscription(apiKey: string, ctx: QuotaProviderContext): Promise<LoginOutcome> {
+  const key = fingerprintCredential(apiKey);
+  const current = subscriptions.get(key);
+  if (current?.state === "checking") return current.result;
+  if (current?.state === "not-subscribed" && !ctx.manualRefresh && Date.now() < current.retryAt) {
+    return { state: "empty" };
+  }
+  const result = queryOpenCodeGoQuota(apiKey, {
+    requestTimeoutMs: ctx.config.requestTimeoutMs,
+  }).then((reply): LoginOutcome => {
+    if (reply.success) return { state: "success", rows: goRows(reply, OPENCODE_GO_WINDOW_ORDER) };
+    if (reply.notSubscribed) return { state: "empty" };
+    return { state: "failure", error: fetchError(reply.error, reply.facts) };
+  });
+  const checking = { state: "checking", result } as const;
+  subscriptions.set(key, checking);
+  let next: Subscription = { state: "unknown" };
+  try {
+    const outcome = await result;
+    if (outcome.state === "success") next = { state: "subscribed" };
+    if (outcome.state === "empty")
+      next = { state: "not-subscribed", retryAt: Date.now() + SUBSCRIPTION_RETRY_MS };
+    return outcome;
+  } finally {
+    // A removed or replaced credential must not be reinserted by a late answer.
+    if (subscriptions.get(key) === checking) subscriptions.set(key, next);
+  }
 }
 
 export const opencodeGoProvider: QuotaProvider = {
@@ -125,7 +165,7 @@ export const opencodeGoProvider: QuotaProvider = {
     });
     if (listed) return true;
     if (vendorKeyState(await readGoKeys(ctx.locationDirectory)).state === "configured") return true;
-    notSubscribedCredentialFingerprints.clear();
+    subscriptions.clear();
     return false;
   },
 
@@ -216,7 +256,6 @@ async function fetchWithApiKey(
   debug: DebugDetail[],
   consoleFailure?: FetchError,
 ): Promise<ProviderFetchResult> {
-  const windows = OPENCODE_GO_WINDOW_ORDER;
   // Keys without a Go plan mean nothing to show, unless the Console failed: then its failure is
   // Go's one error row, so the Console's last rows stay.
   const notSubscribed: ProviderFetchResult = consoleFailure
@@ -242,55 +281,46 @@ async function fetchWithApiKey(
         : { attempted: false, accounts: [], debug };
     }
 
-    // A not-subscribed key gives no account at all.
+    // Keep an empty login through normalization when a different key failed.
     const { accounts } = await fetchStoredKeys({
       providerName: LABEL,
       keys,
       brokenFirst: true,
       async fetchKey(apiKey) {
-        const fingerprint = fingerprintCredential(apiKey);
-        if (notSubscribedCredentialFingerprints.has(fingerprint)) return null;
-        const result = await queryOpenCodeGoQuota(apiKey, {
-          requestTimeoutMs: ctx.config.requestTimeoutMs,
-        });
-        if (result.success) return { rows: goRows(result, windows), errors: [] };
-        if (result.notSubscribed === true) {
-          notSubscribedCredentialFingerprints.add(fingerprint);
-          return null;
+        const outcome = await checkSubscription(apiKey, ctx);
+        switch (outcome.state) {
+          case "success":
+            return { rows: outcome.rows, errors: [] };
+          case "empty":
+            return { empty: true, rows: [], errors: [] };
+          case "failure":
+            return { rows: [], errors: [outcome.error] };
         }
-        return { rows: [], errors: [fetchError(result.error, result.facts)] };
       },
     });
-    const nothingShown = accounts.every(
-      (account) => account.rows.length === 0 && account.errors.length === 0,
-    );
-    if (nothingShown && storedKeys.length > 0) return notSubscribed;
+    if (accounts.every((account) => account.empty) && storedKeys.length > 0) {
+      return consoleFailure
+        ? { ...notSubscribed, accounts: [...notSubscribed.accounts, ...accounts] }
+        : notSubscribed;
+    }
     return { attempted: true, accounts, debug };
   }
 
   const apiKey = keys.envOrConfig.key;
-  const fingerprint = fingerprintCredential(apiKey);
-  retainCurrentCredentialFingerprints(new Set([fingerprint]));
-  if (notSubscribedCredentialFingerprints.has(fingerprint)) return notSubscribed;
-
-  const result = await queryOpenCodeGoQuota(apiKey, {
-    requestTimeoutMs: ctx.config.requestTimeoutMs,
-  });
-  if (!result.success && result.notSubscribed === true) {
-    notSubscribedCredentialFingerprints.add(fingerprint);
-    return notSubscribed;
-  }
-  if (!result.success) {
+  retainCurrentCredentialFingerprints(new Set([fingerprintCredential(apiKey)]));
+  const outcome = await checkSubscription(apiKey, ctx);
+  if (outcome.state === "empty") return notSubscribed;
+  if (outcome.state === "failure") {
     return {
       attempted: true,
-      accounts: [failedAccount(LABEL, result.error, result.facts)],
-      debug: [...debug, { key: "live_fetch_error", value: result.error }],
+      accounts: [{ name: LABEL, rows: [], errors: [outcome.error] }],
+      debug: [...debug, { key: "live_fetch_error", value: outcome.error.message }],
     };
   }
 
   return {
     attempted: true,
-    accounts: [{ name: LABEL, rows: goRows(result, windows), errors: [] }],
+    accounts: [{ name: LABEL, rows: outcome.rows, errors: [] }],
     debug,
   };
 }

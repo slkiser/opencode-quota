@@ -13,6 +13,9 @@ import {
   NO_WINDOW_DATA_HINT,
 } from "../src/lib/alibaba.js";
 import { alibabaTokenPlanProvider } from "../src/providers/alibaba.js";
+import { defaultSettings } from "../src/settings/schema.js";
+import { surfaceEditor } from "../src/tui/window/surface-editor.js";
+import { lineText, sidebarPanel } from "../src/view/text.js";
 import {
   AUTH_STATUS,
   exits,
@@ -26,6 +29,7 @@ import {
   useAlibabaCliFixture,
   WAITS,
 } from "./helpers/alibaba-cli-fixture.js";
+import { providerSnapshot } from "./helpers/fake-answers.js";
 import { isLedgerRowKey } from "./helpers/provider-assertions.js";
 import { rowSummary } from "./helpers/provider-fetch.js";
 import { createProviderAvailabilityContext } from "./helpers/provider-test-harness.js";
@@ -635,6 +639,25 @@ describe("alibaba-token-plan provider", () => {
 
       const fetched = await fetchTokenPlan();
 
+      const snapshot = {
+        version: 6 as const,
+        generatedAtMs: 0,
+        resetNotices: [],
+        providers: [providerSnapshot("alibaba-token-plan", "Alibaba Token Plan", fetched.rows)],
+      };
+      const settings = defaultSettings();
+      const editor = surfaceEditor("sidebar", snapshot);
+      expect(
+        editor
+          .lines(settings, 0)
+          .filter((line) => line.row)
+          .map((line) => line.label),
+      ).toEqual(["Credits (张三)", "Credits (John Doe)"]);
+      const collapsed = sidebarPanel(snapshot, settings, { open: false, nowMs: 0, width: 36 });
+      expect(collapsed.lines.map(lineText)).toEqual([
+        expect.stringContaining("张三"),
+        expect.stringContaining("John Doe"),
+      ]);
       expect(fetched.rows.map((row) => [row.id, row.account])).toEqual([
         ["alibaba-token-plan.team.seat_1d841bc0", "张三"],
         ["alibaba-token-plan.team.john_doe", "John Doe"],

@@ -20,6 +20,8 @@ export interface QuotaProviderMatchContext {
 }
 
 export interface QuotaProviderContext {
+  /** An explicit refresh bypasses cached negative subscription checks. */
+  manualRefresh?: boolean;
   resolveRuntimeProviderIds: RuntimeProviderIdResolver;
   /**
    * The project folder quota is computed for: the git root of the OpenCode location, or the

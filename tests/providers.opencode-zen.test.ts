@@ -5,7 +5,12 @@ import {
   createIntegrationCredentialSource,
 } from "../src/lib/opencode-auth.js";
 import { opencodeZenProvider } from "../src/providers/opencode-zen.js";
+import { defaultSettings } from "../src/settings/schema.js";
+import { rowFacts } from "../src/view/row-facts.js";
+import { visibleRow } from "../src/view/select.js";
+import { lineText, sidebarPanel } from "../src/view/text.js";
 import type { CredentialDatabaseRow } from "./helpers/credential-database.js";
+import { providerSnapshot } from "./helpers/fake-answers.js";
 import { createFakeIntegration } from "./helpers/fake-integration.js";
 import {
   fakeHttp,
@@ -331,6 +336,37 @@ describe("OpenCode Zen provider", () => {
 
     expect(rowSummary(fetched.rows)).toEqual(rows);
     expect(fetched.error).toBeUndefined();
+  });
+
+  it("shows the actual Zen spend and cap even when the remaining percentage rounds to 100", async () => {
+    world.storeLogins([consoleLogin()]);
+    consoleHttp({ [MEMBER_ROUTE]: member([{ limit: 30, spent: 0.11 }]) });
+    const { rows } = await fetchRows(opencodeZenProvider);
+    const budget = rows.find((row) => row.id === "opencode.monthly");
+    if (!budget) throw new Error("missing monthly budget");
+    const item = visibleRow(budget, {});
+    const facts = rowFacts(
+      item,
+      { rows: [item] },
+      {
+        words: defaultSettings().words,
+        nowMs: NOW,
+        names: "words",
+        percent: "words",
+      },
+    );
+    expect(facts).toMatchObject({ name: "Budget", value: "$0.11 / $30" });
+    const { lines } = sidebarPanel(
+      {
+        version: 6,
+        providers: [providerSnapshot("opencode", "OpenCode Zen", rows)],
+        generatedAtMs: NOW,
+        resetNotices: [],
+      },
+      defaultSettings(),
+      { open: true, width: 24, nowMs: NOW },
+    );
+    expect(lines.map(lineText).join("\n")).toContain("$0.11 / $30");
   });
 
   it("names the member budget as the budget source in its status", async () => {

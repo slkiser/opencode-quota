@@ -173,6 +173,45 @@ describe("the Settings tree's lines and edits", () => {
     expect(surfaceEditor(page, QUOTA).cycleWindow("claude", 1)(SETTINGS)).toBe(SETTINGS);
   });
 
+  it("names the same default in the tree, rename hint and renamed detail", () => {
+    const unit = { kind: "currency", code: "USD" } as const;
+    const editor = surfaceEditor(
+      "sidebar",
+      snapshot([
+        providerSnapshot("opencode", "OpenCode Zen", [
+          quotaRow("opencode.monthly", {
+            label: "Monthly",
+            type: "budget",
+            used: { decimal: "0.11", unit },
+            limit: { decimal: "30", unit },
+          }),
+        ]),
+        providerSnapshot(
+          "alibaba-token-plan",
+          "Alibaba Token Plan",
+          ["Forest", "Lake"].map((account) =>
+            quotaRow(`alibaba-token-plan.team.${account.toLowerCase()}`, {
+              label: "Credits",
+              account,
+            }),
+          ),
+        ),
+      ]),
+    );
+    for (const [id, name] of [
+      ["opencode.monthly", "Budget"],
+      ["alibaba-token-plan.team.forest", "Credits (Forest)"],
+    ]) {
+      const rename = editor.rename(id);
+      if (!rename) throw new Error(`missing rename for ${id}`);
+      expect(editor.lines(SETTINGS, NOW).find((line) => line.id === id)?.label).toBe(name);
+      expect(rename.hint).toContain(`its own name ("${name}")`);
+      expect(
+        editor.lines(rename.apply("Mine")(SETTINGS), NOW).find((line) => line.id === id)?.detail,
+      ).toBe(`was "${name}"`);
+    }
+  });
+
   it("ticks, switches and renames on its own page's settings", () => {
     const toast = surfaceEditor("toast", QUOTA);
     const hidden = toast.toggleHidden("copilot")(SETTINGS);

@@ -9,6 +9,7 @@ import { type Pace, paceOf } from "../core/pace.js";
 import type { Words } from "../core/types.js";
 import { WINDOWS } from "../core/windows.js";
 import {
+  amountText,
   type DurationStyle,
   formatDuration,
   largestUnit,
@@ -136,13 +137,19 @@ function showsPace(pace: Pace, shown: Place["pace"]): boolean {
 export function rowFacts(item: VisibleRow, group: Pick<Group, "rows">, place: Place): RowFacts {
   const { row } = item;
   const { words, nowMs } = place;
-  const name = nameOf(item, group, place);
-  const percent = row.percentRemaining;
+  // Zen's monthly budget measures dollars spent against a cap, not request availability.
+  const budget =
+    row.id === "opencode.monthly" && row.type === "budget" && row.used && row.limit
+      ? `${amountText(row.used)} / ${amountText(row.limit).replace(/\.00$/u, "")}`
+      : undefined;
+  const name = budget && !item.named ? "Budget" : nameOf(item, group, place);
+  // Compact surfaces reserve only a few cells for a percent and may append "left".
+  const percent = budget && place.names === "words" ? undefined : row.percentRemaining;
   if (percent === undefined) {
     return {
       id: row.id,
       name,
-      value: rowValueText(row, place.codexCredits),
+      value: budget ?? rowValueText(row, place.codexCredits),
       reset: "",
       shortReset: "",
     };
@@ -168,7 +175,7 @@ export function rowFacts(item: VisibleRow, group: Pick<Group, "rows">, place: Pl
     name,
     percent,
     ...(level ? { paceLevel: level } : {}),
-    value: percentText(words, percent, withWord),
+    value: budget ?? percentText(words, percent, withWord),
     reset,
     shortReset: resetIn("short"),
     ...(place.evenUse && pace ? { evenLeft: pace.evenLeft } : {}),

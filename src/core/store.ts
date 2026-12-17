@@ -88,6 +88,8 @@ export type ProviderFetch = {
    * keyed with the identity key (`keyedLogins`), never a source id such as an email.
    */
   rowLogins?: string[];
+  /** Logins confirmed empty alongside a failure, keyed just like rowLogins. */
+  emptyLogins?: string[];
   error?: QuotaError;
   /** The provider answered that it has nothing to show: the rows are cleared, with no error. */
   empty?: true;
@@ -103,7 +105,7 @@ export type CheckForExport = { rows: QuotaRow[]; error?: QuotaError; checkedAtMs
 type CheckOutcome = (
   | { state: "success"; rows: [LoginRow, ...LoginRow[]] }
   | { state: "empty" }
-  | { state: "partial"; rows: [LoginRow, ...LoginRow[]]; error: QuotaError }
+  | { state: "partial"; rows: LoginRow[]; emptyLogins: string[]; error: QuotaError }
   | { state: "failure"; error: QuotaError }
 ) &
   Pick<ProviderFetch, "debug" | "buildExportPart">;
@@ -127,7 +129,7 @@ export type StoreProvider = {
   /** Overrides the source's minimum, including turns (0 for providers reading local data). */
   minIntervalMs?: number;
   identity: () => Promise<ProviderIdentity>;
-  fetch: () => Promise<ProviderFetch>;
+  fetch: (reason?: RefreshReason) => Promise<ProviderFetch>;
   /** Rebuilds export metadata from a saved check without fetching or recording a new check. */
   restoreExportPart?: (snapshot: ProviderSnapshot) => QuotaExportProvider;
 };
@@ -328,17 +330,23 @@ function loginRows(result: ProviderFetch): LoginRow[] {
   });
 }
 
-/** Rows take precedence over `empty`; an error prevents an empty answer clearing rows. */
+/** A confirmed empty login answers even when another login fails and none returns rows. */
 function normalizeCheck(result: ProviderFetch): CheckOutcome {
   const metadata = { debug: result.debug, buildExportPart: result.buildExportPart };
   const [first, ...rest] = loginRows(result);
-  if (first) {
-    const rows: [LoginRow, ...LoginRow[]] = [first, ...rest];
-    return result.error
-      ? { ...metadata, state: "partial", rows, error: result.error }
-      : { ...metadata, state: "success", rows };
+  if (result.error) {
+    const emptyLogins = (result.emptyLogins ?? []).map((login) => hashText(login, 16));
+    if (!first && !emptyLogins.length)
+      return { ...metadata, state: "failure", error: result.error };
+    return {
+      ...metadata,
+      state: "partial",
+      rows: first ? [first, ...rest] : [],
+      emptyLogins,
+      error: result.error,
+    };
   }
-  if (result.error) return { ...metadata, state: "failure", error: result.error };
+  if (first) return { ...metadata, state: "success", rows: [first, ...rest] };
   if (result.empty) return { ...metadata, state: "empty" };
   return { ...metadata, state: "failure", error: { code: "no_data" } };
 }
@@ -794,6 +802,9 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     const error = check.state === "failure" || check.state === "partial" ? check.error : undefined;
     // With an error, the logins that did not answer keep their last rows.
     const answered = new Set(fresh.map((row) => row.login));
+    if (check.state === "partial") {
+      for (const login of check.emptyLogins) answered.add(login);
+    }
     const kept =
       check.state === "partial"
         ? (previous?.rows ?? []).filter((row) => !answered.has(row.login))
@@ -838,11 +849,15 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     persist();
   }
 
-  async function fetchProvider(provider: StoreProvider, key: string): Promise<ProviderFetch> {
+  async function fetchProvider(
+    provider: StoreProvider,
+    key: string,
+    reason: RefreshReason,
+  ): Promise<ProviderFetch> {
     fetching.set(key, (fetching.get(key) ?? 0) + 1);
     try {
       const message = `Request timeout after ${Math.round(timeouts.fetchMs / 1000)}s`;
-      return await withTimeout(provider.fetch(), timeouts.fetchMs, message);
+      return await withTimeout(provider.fetch(reason), timeouts.fetchMs, message);
     } catch (error) {
       return { rows: [], error: classifyError(errorMessage(error), now()), debug: [] };
     } finally {
@@ -900,7 +915,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     const { file } = deps;
     if (!file || !where.persist || reason === "manual" || provider.minIntervalMs === 0) {
       started();
-      return fetchAndRecord(operation, provider, where);
+      return fetchAndRecord(operation, provider, where, reason);
     }
 
     const lock = `${file}.check-${hashText(where.key, 32)}.lock`;
@@ -920,7 +935,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
           await fence();
           if (disposed || !isCurrent(operation)) return "skipped";
           started();
-          const checked = await fetchAndRecord(operation, provider, where);
+          const checked = await fetchAndRecord(operation, provider, where, reason);
           // The next holder must see this check, including its retry time, before it decides.
           await flush();
           // Allow one more two-second writer wait after contention. Other failures (for
@@ -946,7 +961,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
       log(`could not lock the ${provider.id} check: ${errorMessage(error)}`);
       if (disposed || !isCurrent(operation)) return "skipped";
       started();
-      return fetchAndRecord(operation, provider, where);
+      return fetchAndRecord(operation, provider, where, reason);
     }
   }
 
@@ -954,9 +969,10 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     operation: Operation,
     provider: StoreProvider,
     where: ResolvedKey,
+    reason: RefreshReason,
   ): ProviderCheck["result"] {
     const providerKey = provider.key ?? provider.id;
-    const result = await fetchProvider(provider, where.key);
+    const result = await fetchProvider(provider, where.key, reason);
     // A fetch is stored only under the account it read. A login change (new generation) or
     // another account now (same generation) drops its answer.
     if (!isCurrent(operation)) return "checked";
