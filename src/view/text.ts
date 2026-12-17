@@ -406,6 +406,14 @@ type CollapsedInput = {
  */
 function collapsedName(groups: Group[], group: Group, width: number): string {
   const accounts = groups.filter((other) => other.providerId === group.providerId).length;
+  // The provider name alone fills this column before the seat name even starts.
+  if (
+    accounts > 1 &&
+    group.account &&
+    group.rows.some(({ row }) => row.id.startsWith("alibaba-token-plan.team."))
+  ) {
+    return fit(group.account, width);
+  }
   const name = accounts === 1 && columnsOf(group.title) > width ? compactName(group) : group.title;
   return fit(name, width);
 }

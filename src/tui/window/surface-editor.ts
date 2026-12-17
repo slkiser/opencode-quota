@@ -143,10 +143,10 @@ export function surfaceEditor(surface: Surface, snapshot?: QuotaSnapshot) {
       const words = settings.words;
       const place: Place = { words, nowMs, names: "label", percent: "words" };
       /** A row's percent and reset as the Web text shows them. */
-      const summary = (row: QuotaRow): string => {
-        const item = visibleRow(row, names);
-        const { value, reset } = rowFacts(item, { rows: [item] }, place);
-        return `${value}${afterPercent(reset, " · ")}`;
+      const summary = (row: QuotaRow) => {
+        const item = visibleRow(row, {});
+        const { name, value, reset } = rowFacts(item, { rows: [item] }, place);
+        return { name, detail: `${value}${afterPercent(reset, " · ")}` };
       };
       const off = (id: string) => !shown.show || shown.hidden.includes(id);
       return tree(settings).flatMap(({ provider, rows }) => {
@@ -162,7 +162,7 @@ export function surfaceEditor(surface: Surface, snapshot?: QuotaSnapshot) {
           row: false,
           last: false,
           label: provider.label,
-          detail: error ?? (picked ? summary(picked.row) : ""),
+          detail: error ?? (picked ? summary(picked.row).detail : ""),
           ...(!withRows && windowChoices(group).length > 0
             ? { window: windowFor(windows, group) }
             : {}),
@@ -170,19 +170,26 @@ export function surfaceEditor(surface: Surface, snapshot?: QuotaSnapshot) {
           muted: off(providerId),
         };
         if (!withRows) return [providerLine];
+        // The Settings tree flattens account headings. Keep the seat beside its Credits row.
+        const seat = (row: QuotaRow) => row.id.startsWith("alibaba-token-plan.team.");
+        const multipleSeats = rows.filter(seat).length > 1;
         const rowLines = rows.map((row): TreeLine => {
-          const item = visibleRow(row, names);
+          const { name, detail } = summary(row);
+          const original =
+            multipleSeats && seat(row) && row.account ? `${name} (${row.account})` : name;
+          const renamed = names[row.id];
           return {
             id: row.id,
             providerId,
             row: true,
             last: row === rows.at(-1),
-            label: item.label,
-            detail: item.named
-              ? `was "${row.label}"`
-              : row.prominence === "supplementary" && words.detail !== "detailed"
-                ? "only with all rows"
-                : summary(row),
+            label: renamed ?? original,
+            detail:
+              renamed !== undefined
+                ? `was "${original}"`
+                : row.prominence === "supplementary" && words.detail !== "detailed"
+                  ? "only with all rows"
+                  : detail,
             hidden: shown.hidden.includes(row.id),
             muted: off(row.id) || shown.hidden.includes(providerId),
           };
