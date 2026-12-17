@@ -83,8 +83,7 @@ function addManifestPath(value) {
     requiredFiles.add(value.slice(2));
   }
   if (typeof value === "string" && value.startsWith("./gui-experimental/")) {
-    requiredFiles.add("gui-experimental/plugin.toml");
-    requiredFiles.add("gui-experimental/init.js");
+    requiredFiles.add(value.slice(2));
   }
 }
 
@@ -106,15 +105,20 @@ if (missing.length > 0) {
   process.exit(1);
 }
 
-// The Desktop GUI is a PsychoScript plugin folder (OpenCode 2.6+): `plugin.toml` names its
-// window half (`init.js`), and the app compiles that zero-build JSX itself. The old `.cjs`
-// bundle the app no longer renders is gone; this folder needs only these two files.
+// The Desktop GUI is a PsychoScript plugin folder (OpenCode 2.6+): `./gui-experimental` must
+// resolve to the folder's `plugin.toml` manifest, which names its window half (`init.js`).
+// The app compiles that source itself; the old `.cjs` bundle is no longer the export.
 const guiExport = packageJson.exports?.["./gui-experimental"];
-if (guiExport !== "./gui-experimental/") {
-  console.error(`package.json ./gui-experimental must be ./gui-experimental/.`);
+if (guiExport !== "./gui-experimental/plugin.toml") {
+  console.error(`package.json ./gui-experimental must be ./gui-experimental/plugin.toml.`);
   process.exit(1);
 }
-for (const required of ["gui-experimental/plugin.toml", "gui-experimental/init.js"]) {
+for (const required of [
+  "gui-experimental/plugin.toml",
+  "gui-experimental/init.js",
+  "gui-experimental/gui-model.js",
+  "gui-experimental/locales/en.json",
+]) {
   if (!files.includes(required)) {
     console.error(`npm package is missing the Desktop GUI file: ${required}`);
     process.exit(1);

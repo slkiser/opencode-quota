@@ -54,13 +54,13 @@ function requiredPackageFiles(): string[] {
   ]);
   const add = (value: string) => {
     const file = value.replace(/^\.\//, "");
-    // The Desktop GUI export is a folder; the pack ships its files individually.
-    if (file === "gui-experimental/") {
-      paths.add("gui-experimental/plugin.toml");
-      paths.add("gui-experimental/init.js");
-      return;
-    }
     paths.add(file);
+    // The Desktop GUI manifest names the window half shipped next to it.
+    if (file === "gui-experimental/plugin.toml") {
+      paths.add("gui-experimental/init.js");
+      paths.add("gui-experimental/gui-model.js");
+      paths.add("gui-experimental/locales/en.json");
+    }
   };
 
   add(pkg.main);

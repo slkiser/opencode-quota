@@ -1,3 +1,4 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 # OpenCode Quota — Desktop window half (PsychoScript).
 #
 # OpenCode 2.6+ reads a plugin's Desktop GUI from this manifest and the zero-build JSX next to it
@@ -5,7 +6,7 @@
 # was. The server half (slash commands, agent tools, the `slkiser.opencode-quota` RPC) is
 # unchanged: it is `src/plugin.ts`, shipped as the package's `./server` export.
 
-id = "slkiser.opencode-quota"
+id = "slkiser-opencode-quota"
 name = "OpenCode Quota"
 version = "6.4.1"
 contract = "1.15"
@@ -17,3 +18,7 @@ description = "Quota, usage and cost in OpenCode Desktop."
 capabilities = ["server-write", "windows"]
 
 entry = "init.js"
+
+[[stores]]
+name = "panel-open"
+scope = "global"

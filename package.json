@@ -22,7 +22,7 @@
       "types": "./dist/tui.d.ts",
       "default": "./dist/tui.js"
     },
-    "./gui-experimental": "./gui-experimental/"
+    "./gui-experimental": "./gui-experimental/plugin.toml"
   },
   "files": [
     "dist",

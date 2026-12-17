@@ -180,7 +180,7 @@ describe("package manifest compatibility", () => {
       ["exports", ".", entry("index")],
       ["exports", "./server", entry("index")],
       ["exports", "./tui", entry("tui")],
-      ["exports", "./gui-experimental", "./gui-experimental/"],
+      ["exports", "./gui-experimental", "./gui-experimental/plugin.toml"],
       ["files", null, ["dist", "gui-experimental", "README.md", "LICENSE"]],
       ["scripts", "verify:package-contents", "node .github/scripts/verify-package-contents.mjs"],
       ["scripts", "pack:release-package", "node .github/scripts/pack-release-package.mjs"],
@@ -272,7 +272,7 @@ describe("package manifest compatibility", () => {
       "../.github/scripts/verify-package-contents.mjs",
       [
         'packageJson.exports?.["./gui-experimental"]',
-        '"./gui-experimental/"',
+        '"./gui-experimental/plugin.toml"',
         "gui-experimental/plugin.toml",
         "gui-experimental/init.js",
       ],

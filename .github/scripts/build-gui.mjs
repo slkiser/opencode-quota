@@ -1,6 +1,7 @@
-// Bundles the GUI part (`src/gui/index.tsx`) into `dist/gui-experimental.cjs`, the package's
-// `./gui-experimental`, with OpenCode's GUI preset: Solid JSX for the browser, one CommonJS file,
-// and the modules the OpenCode app provides (Solid, Effect, `@opencode/plugin/gui`, …) left out.
+// Bundles the legacy Electron GUI part (`src/gui/index.tsx`) into `dist/gui-experimental.cjs` with
+// OpenCode's old GUI preset: Solid JSX for the browser, one CommonJS file, and the modules the
+// OpenCode app provides (Solid, Effect, `@opencode/plugin/gui`, …) left out. The package's
+// `./gui-experimental` export now points to the PsychoScript `gui-experimental/plugin.toml` folder.
 // Vite comes from Vite+ (`vite-plus` re-exports it). `configFile: false` keeps the repo's
 // `vite.config.ts`, which is for formatting, linting and tests, out of this build.
 //
