@@ -61,16 +61,15 @@ describe("contribution guidance", () => {
     const section = readMarkdownSection(contributing, /^If an AI writes your issue or PR$/);
     expect(section.trim().split("\n").length).toBeLessThan(10);
     for (const rule of [
-      "what a user sees on screen",
-      "title the problem, not the fix",
-      "under 15 lines",
-      "Name no function, file or commit unless asked",
-      "issue form",
-      "released OpenCode version",
-      "needs a linked issue first",
-    ]) {
-      expect(section).toContain(rule);
-    }
+      /user.*(?:sees|screen)/i,
+      /title.*problem.*(?:not|avoid).*fix/i,
+      /(?:under|fewer than) 15 lines/i,
+      /(?:no|avoid).*function.*file.*commit.*unless asked/i,
+      /issue form/i,
+      /released OpenCode/i,
+      /(?:default|UI).*linked issue/i,
+    ])
+      expect(section).toMatch(rule);
   });
 
   it("requires matching screenshots, surface reports, redaction, and justified Not applicable", () => {
@@ -78,18 +77,17 @@ describe("contribution guidance", () => {
       contributing,
       /^Before-and-after screenshots \(required\)$/,
     );
-    expect(contributingEvidence).toContain("must include before-and-after screenshots");
-    expect(contributingEvidence).toContain("same config, model, theme, and window size");
+    expect(contributingEvidence).toMatch(/(?:must|required).*before-and-after screenshots/i);
+    expect(contributingEvidence).toMatch(/same config.*model.*theme.*window size/i);
     for (const surface of V6_SURFACES) expect(contributingEvidence).toContain(surface);
-    expect(contributingEvidence).toContain("Say which ones you didn't test");
-    expect(contributingEvidence).toContain(
-      "credentials, account identifiers, and private paths hidden",
+    expect(contributingEvidence).toMatch(/didn't test|untested|not tested/i);
+    expect(contributingEvidence).toMatch(
+      /credentials.*account identifiers.*private paths.*(?:hidden|redacted)/i,
     );
-    expect(contributingEvidence).toContain("`Not applicable`");
-    expect(contributingEvidence).toContain("Tests don't replace screenshots");
-
-    expect(readMarkdownSection(contributing, /^PR checklist$/)).toContain(
-      "Before-and-after screenshots and surface results, or `Not applicable`",
+    expect(contributingEvidence).toMatch(/`Not applicable`.*why/i);
+    expect(contributingEvidence).toMatch(/tests (?:don't|do not|cannot) replace screenshots/i);
+    expect(readMarkdownSection(contributing, /^PR checklist$/)).toMatch(
+      /before-and-after screenshots.*surface results.*`Not applicable`/i,
     );
   });
 

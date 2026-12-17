@@ -172,11 +172,8 @@ function storeFor(providerId: string) {
     notRead: [],
   };
   // OpenCode lists the provider, as it does once one of its logins exists.
-  const client = {
-    config: { providers: async () => ({ data: { providers: [{ id: providerId }] } }) },
-  };
   const host = {
-    client,
+    listProviderIds: async () => [providerId],
     workspaceRoot: world.configDir,
     locationDirectory: NO_PROJECT_DIRECTORY,
     settings: () => loaded,

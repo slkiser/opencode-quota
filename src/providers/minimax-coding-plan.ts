@@ -4,17 +4,9 @@ import type { ErrorFacts } from "../core/errors.js";
 import type { Amount } from "../core/types.js";
 import { API_KEY_VENDORS, type ApiKeyLoginSpec, readVendorKeys } from "../lib/api-key-resolver.js";
 import { sanitizeDisplayText } from "../lib/display-sanitize.js";
-import type {
-  QuotaProvider,
-  QuotaProviderContext,
-  QuotaProviderMatchContext,
-} from "../lib/entries.js";
+import type { QuotaProvider, QuotaProviderContext } from "../lib/entries.js";
 import { failureFacts, requestJson } from "../lib/http.js";
 import { asRecord } from "../lib/json-guards.js";
-import {
-  isAnyProviderIdAvailable,
-  isCanonicalProviderAvailable,
-} from "../lib/provider-availability.js";
 import { normalizeQuotaProviderId } from "../lib/provider-metadata.js";
 import { accountingDecimalFromNumber } from "./accounting-decimal.js";
 import { vendorKeysPolicy } from "./cache-policies.js";
@@ -251,14 +243,6 @@ type MiniMaxSpec = {
   auth: ApiKeyLoginSpec;
 };
 
-/** The ambiguous `minimax` runtime id counts for China only when China is explicitly enabled. */
-function isMiniMaxChinaExplicitlyEnabled(context?: QuotaProviderMatchContext): boolean {
-  if (!context || context.automaticDiscovery || context.enabledProviders === "auto") return false;
-  return context.enabledProviders.some(
-    (providerId) => normalizeQuotaProviderId(providerId) === "minimax-china-coding-plan",
-  );
-}
-
 async function fetchMiniMaxQuota(
   spec: MiniMaxSpec,
   ctx: QuotaProviderContext,
@@ -314,35 +298,14 @@ function minimaxProvider(spec: MiniMaxSpec): QuotaProvider {
         providerId: spec.id,
         availability: "listed-and-key",
         readKeys: () => readVendorKeys(spec.auth, ctx.locationDirectory),
-        // The China plan also counts OpenCode's `minimax` when the user enabled the China plan.
-        isListed: async () =>
-          (await isCanonicalProviderAvailable({
-            ctx,
-            providerId: spec.id,
-            fallbackOnError: false,
-          })) ||
-          (spec.id === "minimax-china-coding-plan" &&
-            isMiniMaxChinaExplicitlyEnabled(ctx.config) &&
-            (await isAnyProviderIdAvailable({
-              ctx,
-              candidateIds: ["minimax"],
-              fallbackOnError: false,
-            }))),
       });
     },
 
-    matchesCurrentModel(model: string, context?: QuotaProviderMatchContext): boolean {
+    matchesCurrentModel(model: string): boolean {
       const [provider = "", modelId] = model.toLowerCase().split("/", 2);
       if (!modelId || !isMiniMaxCodingModelName(modelId)) return false;
 
-      const normalizedProvider = normalizeQuotaProviderId(provider);
-      if (spec.id === "minimax-coding-plan") {
-        return normalizedProvider === "minimax-coding-plan";
-      }
-      return (
-        normalizedProvider === "minimax-china-coding-plan" ||
-        (provider === "minimax" && isMiniMaxChinaExplicitlyEnabled(context))
-      );
+      return normalizeQuotaProviderId(provider) === spec.id;
     },
 
     fetch: (ctx: QuotaProviderContext) => fetchMiniMaxQuota(spec, ctx),

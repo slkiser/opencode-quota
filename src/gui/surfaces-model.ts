@@ -40,13 +40,7 @@ import {
   visibleGroups,
   windowFor,
 } from "../view/select.js";
-import {
-  type ColorRole,
-  lineText,
-  lowCacheLine,
-  type Segment,
-  type ToastInput,
-} from "../view/text.js";
+import { type ColorRole, lineText, lowCacheLine, type ToastInput } from "../view/text.js";
 
 export type SurfaceRow = RowFacts & {
   /** The bar's level; undefined for a row without a percent. */
@@ -384,11 +378,4 @@ export function roleCss(
 ): string {
   const choice = choiceFor(settings, role);
   return choice === "bar" ? levelCss(settings, percent, paceLevel) : fixedCss(choice, "text");
-}
-
-/** The color of one line segment of the bottom strip. */
-export function segmentCss(settings: SurfaceSettings, segment: Segment): string {
-  return segment.role === "bar"
-    ? levelCss(settings, segment.percent ?? 100, segment.paceLevel)
-    : roleCss(settings, segment.role, segment.percent, segment.paceLevel);
 }

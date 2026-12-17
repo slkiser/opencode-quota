@@ -95,11 +95,8 @@ async function startInstance(minIntervalMs = MINUTE) {
     fromFile: [],
     notRead: [],
   };
-  const client = {
-    config: { providers: async () => ({ data: { providers: [{ id: "anthropic" }] } }) },
-  };
   const host = {
-    client,
+    listProviderIds: async () => ["anthropic"],
     workspaceRoot: world.configDir,
     locationDirectory: world.configDir,
     settings: () => loaded,

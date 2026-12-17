@@ -16,7 +16,6 @@ import {
   type CliReport,
 } from "./cli-reports.js";
 import { findGitWorktreeRoot } from "./config-file-utils.js";
-import type { QuotaProviderContext } from "./entries.js";
 import { usePricingSettings } from "./modelsdev-pricing.js";
 import { createSqliteCredentialSource } from "./opencode-auth-sqlite.js";
 import { bindCredentialSource } from "./opencode-auth.js";
@@ -182,37 +181,28 @@ async function loadCliAuthenticatedProviderIds(
  * OpenCode's provider list without OpenCode: its config files that count for `directory`, plus
  * the CLI logins.
  */
-export function createCliQuotaClient(params: {
+export function createCliProviderIdLoader(params: {
   directory: string;
   anthropicBinaryPath: string;
-}): QuotaProviderContext["client"] {
+}): ProviderSourceHost["listProviderIds"] {
   let providerIdsPromise: Promise<string[]> | undefined;
 
-  return {
-    config: {
-      providers: async () => {
-        providerIdsPromise ??= (async () => {
-          const configuredIds = await loadConfiguredProviderIds(params.directory);
-          // A Claude CLI login belongs to the declared runtime. Stored OpenCode OAuth logins
-          // still contribute their own Anthropic provider.
-          const skipClaudeCliProbe =
-            configuredIds.some((id) => id === "claude-agent" || id === "claude-code") &&
-            !configuredIds.includes("anthropic");
-          const authenticatedIds = await loadCliAuthenticatedProviderIds(
-            params.anthropicBinaryPath,
-            params.directory,
-            { skipClaudeCliProbe },
-          );
-          return [...new Set([...configuredIds, ...authenticatedIds])];
-        })();
-        const ids = await providerIdsPromise;
-        return {
-          data: {
-            providers: ids.map((id) => ({ id })),
-          },
-        };
-      },
-    },
+  return () => {
+    providerIdsPromise ??= (async () => {
+      const configuredIds = await loadConfiguredProviderIds(params.directory);
+      // A Claude CLI login belongs to the declared runtime. Stored OpenCode OAuth logins
+      // still contribute their own Anthropic provider.
+      const skipClaudeCliProbe =
+        configuredIds.some((id) => id === "claude-agent" || id === "claude-code") &&
+        !configuredIds.includes("anthropic");
+      const authenticatedIds = await loadCliAuthenticatedProviderIds(
+        params.anthropicBinaryPath,
+        params.directory,
+        { skipClaudeCliProbe },
+      );
+      return [...new Set([...configuredIds, ...authenticatedIds])];
+    })();
+    return providerIdsPromise;
   };
 }
 
@@ -260,7 +250,7 @@ async function runCliReport(params: {
     const loaded = await loadSettings({ projectDir: workspaceRoot });
     unbindPricingSettings = usePricingSettings(() => loaded.settings.providers.pricing);
     const host: ProviderSourceHost = {
-      client: createCliQuotaClient({
+      listProviderIds: createCliProviderIdLoader({
         directory: locationDirectory,
         anthropicBinaryPath: loaded.settings.providers.anthropic.binaryPath,
       }),

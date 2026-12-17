@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { rowsFromProviderResult } from "../src/core/rows.js";
 import { clearAnthropicDiagnosticsCacheForTests } from "../src/lib/anthropic.js";
 import { claudeAgentConfigDirs, claudeAgentFolderLabels } from "../src/lib/claude-agent-config.js";
-import { createCliQuotaClient } from "../src/lib/cli-show.js";
+import { createCliProviderIdLoader } from "../src/lib/cli-show.js";
 import type { QuotaProviderContext } from "../src/lib/entries.js";
 import {
   bindCredentialSource,
@@ -129,21 +129,15 @@ function fakeClaudePerFolder(): { path: string; runs: () => string[] } {
 /** Builds a properly typed QuotaProviderContext without casts. */
 function claudeContext(options: {
   providerIds?: string[];
-  client?: QuotaProviderContext["client"];
+  listProviderIds?: () => Promise<string[]>;
   locationDirectory?: string;
   config?: Partial<QuotaProviderContext["config"]>;
 }): QuotaProviderContext {
-  const client: QuotaProviderContext["client"] = options.client ?? {
-    config: {
-      providers: async () => ({
-        data: { providers: (options.providerIds ?? ["claude-agent"]).map((id) => ({ id })) },
-      }),
-    },
-  };
+  const listProviderIds =
+    options.listProviderIds ?? (async () => options.providerIds ?? ["claude-agent"]);
   const locationDirectory = options.locationDirectory ?? world.root;
   return {
-    client,
-    resolveRuntimeProviderIds: createRuntimeProviderIdResolver(client),
+    resolveRuntimeProviderIds: createRuntimeProviderIdResolver(listProviderIds),
     workspaceRoot: locationDirectory,
     locationDirectory,
     config: {
@@ -313,17 +307,15 @@ describe("anthropic provider with Claude Agent config folders", () => {
     async (runtime) => {
       world.storeLogins([claudeLogin("work")]);
       world.writeConfigFile("opencode.json", JSON.stringify({ providers: { [runtime]: {} } }));
-      const client = createCliQuotaClient({
+      const listProviderIds = createCliProviderIdLoader({
         directory: world.root,
         anthropicBinaryPath: missingClaude(),
       });
-      await expect(client.config.providers()).resolves.toEqual({
-        data: { providers: [{ id: runtime }, { id: "anthropic" }] },
-      });
+      await expect(listProviderIds()).resolves.toEqual([runtime, "anthropic"]);
       await expect(
         anthropicProvider.isAvailable(
           claudeContext({
-            client,
+            listProviderIds,
             config: { anthropicBinaryPath: missingClaude() },
           }),
         ),
@@ -457,12 +449,12 @@ describe("anthropic provider with Claude Agent config folders", () => {
       });
       await expect(anthropicProvider.isAvailable(ctx)).resolves.toBe(true);
 
-      const cliClient = createCliQuotaClient({
+      const cliClient = createCliProviderIdLoader({
         directory: world.root,
         anthropicBinaryPath: claude.path,
       });
       const cliCtx = claudeContext({
-        client: cliClient,
+        listProviderIds: cliClient,
         config: { anthropicBinaryPath: claude.path },
       });
       await expect(anthropicProvider.isAvailable(cliCtx)).resolves.toBe(true);

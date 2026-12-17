@@ -20,7 +20,7 @@ const NOW = Date.parse("2026-09-25T12:00:00.000Z");
 const LOGIN_HINT = "Run `opencode auth login opencode`.";
 const SESSION_ERROR =
   "OpenCode Console session expired or invalid. Run `opencode auth login opencode` to sign in again.";
-const EXPLICIT = { enabledProviders: ["opencode"] };
+const DISCOVERY = { enabledProviders: ["opencode"] };
 
 /** A stored Console sign-in (`opencode auth login opencode`); `value` fields replace the defaults. */
 function consoleLogin(value: Record<string, unknown> = {}): CredentialDatabaseRow {
@@ -132,13 +132,6 @@ describe("OpenCode Zen provider", () => {
 
   it.each([
     [
-      "no sign-in while opencode is listed in enabledProviders",
-      [],
-      "none",
-      "internal",
-      `No OpenCode Console sign-in found. ${LOGIN_HINT}`,
-    ],
-    [
       "a sign-in without an access token",
       [consoleLogin({ access: " " })],
       "invalid",
@@ -156,7 +149,7 @@ describe("OpenCode Zen provider", () => {
     world.storeLogins(logins);
     const http = consoleHttp();
 
-    const fetched = await fetchRows(opencodeZenProvider, EXPLICIT);
+    const fetched = await fetchRows(opencodeZenProvider, DISCOVERY);
 
     expect(fetched.rows).toEqual([]);
     expect(fetched.error?.code).toBe(code);
@@ -590,7 +583,7 @@ describe("OpenCode Zen provider", () => {
     ["a sign-in", [consoleLogin()], "auto", true],
     ["an expired sign-in", [consoleLogin({ expires: NOW - 1 })], "auto", true],
     ["no sign-in", [], "auto", false],
-    ["no sign-in while opencode is listed in enabledProviders", [], ["opencode"], true],
+    ["no sign-in while opencode is listed in enabledProviders", [], ["opencode"], false],
   ])("is available with %s", async (_name, logins, enabledProviders, expected) => {
     world.storeLogins(logins);
 
@@ -601,10 +594,14 @@ describe("OpenCode Zen provider", () => {
 
   it("does not treat the v6 discovery list as an explicit request without a Console sign-in", async () => {
     world.storeLogins([]);
-    const config = { ...EXPLICIT, automaticDiscovery: true };
+    const config = DISCOVERY;
     await expect(opencodeZenProvider.isAvailable({ config } as never)).resolves.toBe(false);
     const http = consoleHttp();
-    expect((await fetchRows(opencodeZenProvider, config)).rows).toEqual([]);
+    await expect(fetchRows(opencodeZenProvider, config)).resolves.toEqual({
+      rows: [],
+      error: { code: "not_configured" },
+      debug: [{ key: "console_auth_state", value: "none" }],
+    });
     expect(http).not.toHaveBeenCalled();
   });
 
