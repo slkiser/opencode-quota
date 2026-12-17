@@ -127,6 +127,8 @@ Every place follows these, so in the TUI they are on **Layout → All places**. 
 | `providers.pricing.autoRefreshDays` | `7` | Whole number of days, at least 1. |
 | `providers.pricing.refreshConnectedProviders` | `false` | Include connected providers in Usage pricing. Quota downloads the public models.dev catalog and matches names locally. Explicit OpenCode prices win. Missing prices wait until the next refresh or manual download. The built-in list stays unchanged. |
 
+Usage applies the current project's local OpenCode prices (`providers.<provider>.models.<model>.cost` in `opencode.json` or `opencode.jsonc`) to all displayed history before automatic matching, including cache rates, zero prices and context tiers. Cursor estimates and local budgets keep their automatic prices.
+
 ### System
 
 | Setting | Default | Values |

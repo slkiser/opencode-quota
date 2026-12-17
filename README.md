@@ -7,7 +7,7 @@
     </picture>
   </a>
 </p>
-<p align="center">Quota, usage and cost in OpenCode TUI and Desktop.</p>
+<p align="center">Quota, usage, and cost across OpenCode TUI, CLI, Web, and Desktop.</p>
 <p align="center">
   <a href="https://www.npmjs.com/package/@slkiser/opencode-quota"><img alt="npm" src="https://img.shields.io/npm/v/%40slkiser%2Fopencode-quota?style=flat-square" /></a>
   <a href="https://www.npmjs.com/package/@slkiser/opencode-quota"><img alt="npm downloads" src="https://img.shields.io/npm/dm/%40slkiser%2Fopencode-quota?style=flat-square" /></a>
@@ -36,18 +36,17 @@
 opencode plugin add @slkiser/opencode-quota
 ```
 
-Restart OpenCode and type `/quota`. A window opens with your limits. Click a tab (Usage, Limits, Plugin, or a Settings tab) or press `tab` to move between them; click or press `esc` to close it.
+Restart OpenCode and type `/quota` to see your limits. In the TUI, click a tab or press `Tab` to switch views. Press `Esc` to close.
 
 > [!IMPORTANT]
-> Use v6 (`@latest`) for OpenCode 2.x (`2.0.28+`). v4.x (`@4`) is for OpenCode 1.x only. Terminal commands also need Node.js `22.13+` or `23.4+`.
-
-> [!NOTE]
-> Still on OpenCode 1? Run `npx @slkiser/opencode-quota@4 init` instead, and see the [OpenCode 1 README](https://github.com/slkiser/opencode-quota/blob/release/4.x/README.md).
+> **OpenCode 2.x (`2.0.28+`)** uses v6 (`@latest`). Terminal commands also need Node.js `22.13+` or `23.4+`.
+>
+> **OpenCode 1.x** requires v4. Run `npx @slkiser/opencode-quota@4 init` instead. See the [OpenCode 1 README](https://github.com/slkiser/opencode-quota/blob/release/4.x/README.md).
 
 <details>
-<summary>Edit <code>opencode.json</code> yourself</summary>
+<summary>Install manually with <code>opencode.json</code></summary>
 
-Add the plugin to `opencode.jsonc` or `opencode.json`, and keep your other plugins. In `~/.config/opencode` it works in every project; in a project's folder, only there. This one entry loads both the server and the TUI:
+Add the plugin to `opencode.json` or `opencode.jsonc`, keeping any existing plugins. Use `~/.config/opencode` for all projects or your project's folder for just that project.
 
 ```jsonc
 {
@@ -56,53 +55,64 @@ Add the plugin to `opencode.jsonc` or `opencode.json`, and keep your other plugi
 }
 ```
 
+One entry loads both the server and the TUI.
+
 </details>
 
 ## What you get
 
-- **TUI:** a `/quota` window, a sidebar panel, a status line and toasts.
-- **Desktop (experimental, OpenCode `2.2.0+`):** a side tab, pills, a bottom strip, toasts, a usage window (**Quota** command) and a settings page. Turn it off in **Settings → Extensions → Plugins**.
-  <details>
-  <summary>Where each setting shows in the TUI and in Desktop</summary>
-  <table>
-  <tr><th>Setting group</th><th>TUI</th><th>Desktop</th></tr>
-  <tr><td><code>sidebar</code></td><td>Quota panel in the sidebar</td><td>Quota side tab</td></tr>
-  <tr><td><code>collapsed</code></td><td>Sidebar panel folded to one line per provider</td><td>Titlebar pill, and the Quota side tab when folded</td></tr>
-  <tr><td><code>statusLine</code></td><td>Line under the message box</td><td>Strip at the bottom of the window, and the pill above the message box</td></tr>
-  <tr><td><code>toast</code></td><td>Toasts with bars</td><td>Toasts with the Quota side tab's rows and bars; a reset notice is a sentence</td></tr>
-  </table>
-  <p><b>Note:</b> in the TUI the status line hides while the sidebar shows quota, unless <b>Next to the sidebar</b> (<code>statusLine.withSidebar</code>) is on. In Desktop the strip also shows next to the Quota side tab by default; <b>Next to the side panel</b> (<code>statusLine.withSidePanel</code>) turns that off. <code>statusLine.composerPill: false</code> (<b>Pill above the message box</b>) hides only the pill in Desktop.</p>
-  </details>
-- **Web:** `/quota`, `/quota_usage` and `/quota_status` post a report in the chat. The AI never sees it.
-- **Terminal:** `npx @slkiser/opencode-quota@latest show`, even with OpenCode closed.
-- **Scripts and status bars:** JSON, an export file and metrics ([how](docs/readme/external-integration.md)).
-- **Live settings** in every open OpenCode.
+- **TUI** — A sidebar panel, a status line under the message box, notifications and the `/quota` window.
+- **Desktop** (experimental, OpenCode `2.2.0+`) — A Quota side tab, pills, a bottom strip, notifications and a settings page. Open the **Quota** command for usage and limits.
+- **Web** — `/quota`, `/quota_usage` and `/quota_status` post reports in the chat. The AI never sees them.
+- **Terminal** — Check your quota even when OpenCode is closed.
+
+For scripts and status bars, Quota also provides [JSON output, an export file and metrics](docs/readme/external-integration.md).
 
 ## Commands
 
-| Command                | What it shows                                                                                                                 |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `/quota`               | Limits. Web and Desktop: limits next to the last 7 days of usage                                                              |
-| `/quota_usage [range]` | Tokens and API cost: `today` (default), `24h`, `7d`, `30d`, `90d`, `all`, `session` (with its subagents), `between` two dates |
-| `/quota_status`        | Setup check: logins, providers, pricing, and notices                                                                          |
-| `/quota_settings`      | Settings tabs (TUI only)                                                                                                      |
+| Command | TUI window tab | Desktop & Web chat report |
+| --- | --- | --- |
+| `/quota` | Limits | Limits and the last 7 days of usage |
+| `/quota_usage [range]` | Usage | Tokens and API cost |
+| `/quota_status` | Plugin | Logins, providers, pricing and setup notices |
+| `/quota_settings` | Settings | TUI only |
 
-For example `/quota_usage 30d` or `/quota_usage between 2026-09-01 2026-09-25`. In a terminal, with OpenCode open or closed, `npx @slkiser/opencode-quota@latest show` shows your quota and `npx @slkiser/opencode-quota@latest status` checks your setup ([how they differ](docs/readme/troubleshooting.md#terminal-commands)). Add `--help` to see all options.
+**Desktop** — Open **Quota** from the command palette or **Settings → Quota** to configure it.  
+**Web** — Chat reports only. On both Desktop and Web, slash commands post reports without triggering an AI reply.
 
-Usage applies the current project's local OpenCode prices (`providers.<provider>.models.<model>.cost` in `opencode.json` or `opencode.jsonc`) to all displayed history before automatic matching. This includes cache rates, zero prices and context tiers. Cursor estimates and local budgets keep their automatic prices.
+**Usage ranges** — `today` (default), `24h`, `7d`, `30d`, `90d`, `all`, `session` (including subagents) or `between YYYY-MM-DD YYYY-MM-DD`.
 
-For additional providers, turn on **Connected provider prices** under **Providers → Token prices** in the TUI. Quota matches the public models.dev catalog locally.
+Your project's OpenCode prices take priority for usage history. See [pricing overrides and connected provider prices](docs/readme/configuration.md).
+
+### Terminal
+
+With OpenCode open or closed:
+
+```bash
+npx @slkiser/opencode-quota@latest show
+npx @slkiser/opencode-quota@latest status
+```
+
+`show` displays quota. `status` checks your setup. Both accept `--provider <id>` and `--json`. `show --json` also accepts `--threshold <pct>` for low-quota alerts.
+
+See [how terminal commands differ](docs/readme/troubleshooting.md#terminal-commands).
 
 ## Settings
 
-- Change settings in `/quota_settings` (TUI) or the Quota page in Desktop's settings. Both save to `opencode-quota/settings.jsonc` in OpenCode's config folder and keep your comments.
-- Custom providers, the Claude CLI path and the export path are set only in the file.
-- The `┃` in a bar marks even use until the reset. **Even-use mark** (`layout.evenUse`) turns it off.
-- [Settings and defaults](docs/readme/configuration.md)
+Open `/quota_settings` in the TUI or **Settings → Quota** in Desktop. Changes apply to every open OpenCode instance.
+
+Both save to `opencode-quota/settings.jsonc` in OpenCode's config folder and preserve your comments. Edit the file directly for custom providers, the Claude CLI path or the export path.
+
+The `┃` on a quota bar shows where you'd be if you used your allowance evenly until reset. Turn off **Even-use mark** (`layout.evenUse`) to hide it.
+
+[Settings, defaults and where they appear in TUI and Desktop](docs/readme/configuration.md)
 
 ## Providers
 
-Log in with `/connect` and the provider shows up. Switch providers on or off in `/quota_settings` → **Providers**.
+Sign in with `/connect` to see your provider. Turn individual providers on or off in `/quota_settings` → **Providers**.
+
+<details>
+<summary>24 supported providers, plans and setup notes</summary>
 
 <table>
 <tr>
@@ -138,23 +148,31 @@ Log in with `/connect` and the provider shows up. Switch providers on or off in 
 | MiniMax Token Plan | Personal · Business |
 | MiniMax Token Plan (CN) | Personal · Business |
 | [Xiaomi MiMo](docs/readme/providers.md#xiaomi-mimo)\* | Personal |
-| Z.ai Coding Plan | Personal |
+| Z.ai Coding Plan | Personal · Business |
 | Zhipu Coding Plan | Personal · Business |
 
 </td>
 </tr>
 </table>
 
-\* Linked names need one more step; the rest work once you log in. [What each one reports](docs/readme/providers.md#pre-configured-providers).
+\* Follow the linked setup instructions for these providers or plans. The rest work once you sign in.
 
-- To see ChatGPT quota, sign in with Codex in OpenCode. If you use **Sign in with ChatGPT**, [enable Codex CLI quota](docs/readme/providers.md#openai-and-xai).
-- Gemini CLI works only with Gemini Code Assist Standard or Enterprise (organization) accounts. Personal Google accounts use Google AGY.
-- Business plans of the Chinese providers show only your own API key's usage (Alibaba Token Plan: one Credits row per seat).
-- API keys come from OpenCode or an [environment variable](docs/readme/providers.md#api-keys).
+- **ChatGPT** — Sign in with Codex in OpenCode. If you use **Sign in with ChatGPT**, [enable Codex CLI quota](docs/readme/providers.md#openai-and-xai).
+- **Gemini** — Gemini CLI works only with Gemini Code Assist Standard or Enterprise (organization) accounts. For personal Google accounts, use Google AGY.
+- **Chinese business plans** — You see only your own API key's usage. Alibaba Token Plan shows one Credits row per seat.
+- **API keys** — Quota uses keys from OpenCode or an [environment variable](docs/readme/providers.md#api-keys).
+
+[What each provider reports](docs/readme/providers.md#pre-configured-providers)
+
+</details>
 
 ### Custom providers
 
-Track any other provider, from its quota API or from a local estimate. Ask your agent to add a custom provider: it is saved switched off, and you switch it on in `/quota_settings` → **Providers**. [Copy-paste prompt](docs/readme/providers.md#custom-providers).
+Track another provider through its quota API or a local estimate. [Ask your agent to add a custom provider](docs/readme/providers.md#custom-providers), then enable it in `/quota_settings` → **Providers**. Custom providers start switched off.
+
+### External sources
+
+Companion plugins, account rotators and scripts can drop a JSON file in `sources/` beside `snapshot-v6.json`. OpenCode Quota displays the quota automatically. See the [source format](docs/readme/external-integration.md#source-format-version-1).
 
 ## Updating
 
@@ -162,24 +180,29 @@ Track any other provider, from its quota API or from a local estimate. Ask your 
 opencode plugin update
 ```
 
-Restart OpenCode. Coming from 4.x or 5.x? Your settings convert on the first start, and the old `/tokens_*` commands still work. See [Updating](docs/readme/updating.md).
+Restart OpenCode. If you're coming from 4.x or 5.x, your settings convert automatically on first start. The old `/tokens_*` commands still work.
+
+[Updating guide](docs/readme/updating.md)
 
 ## Troubleshooting
 
-1. Run `/quota_status` in an OpenCode session, or `npx @slkiser/opencode-quota@latest status` in a terminal.
-2. Provider missing? Log in to it again in OpenCode 2.
-3. Using a companion plugin (Cursor, Google)? List it **before** `@slkiser/opencode-quota` in `opencode.json`.
-4. `claude` or `bl` not found? See [Service environment](docs/readme/troubleshooting.md#service-environment).
-5. `/quota_usage` empty? Start OpenCode once, then use a model.
-6. No Quota GUI in Desktop? It needs OpenCode `2.2.0+` and its switch on in **Settings → Extensions → Plugins**. Web shows no plugin GUI.
+Run `/quota_status` to check your logins, providers and pricing. With OpenCode closed, run `npx @slkiser/opencode-quota@latest status`.
 
-More fixes: [Troubleshooting](docs/readme/troubleshooting.md).
+| Problem | What to check |
+| --- | --- |
+| Missing provider | Sign in again with `/connect` in OpenCode 2. |
+| Cursor or Google companion plugin | List it **before** `@slkiser/opencode-quota` in `opencode.json`. |
+| `claude` or `bl` not found | Check the [service environment](docs/readme/troubleshooting.md#service-environment). |
+| Empty `/quota_usage` | Start OpenCode and use a model first. |
+| Missing Desktop interface | Use OpenCode `2.2.0+` and enable Quota in **Settings → Extensions → Plugins**. Web has no plugin interface. |
+
+[More troubleshooting](docs/readme/troubleshooting.md)
 
 ## Reference
 
-Guides: [Configuration](docs/readme/configuration.md) · [Providers](docs/readme/providers.md) · [Troubleshooting](docs/readme/troubleshooting.md) · [External integration](docs/readme/external-integration.md) · [Updating](docs/readme/updating.md)
+[Configuration](docs/readme/configuration.md) · [Providers](docs/readme/providers.md) · [Troubleshooting](docs/readme/troubleshooting.md) · [External integration](docs/readme/external-integration.md) · [Updating](docs/readme/updating.md)
 
-Outside links: [OpenCode docs](https://opencode.ai/docs/) · [OpenCode config](https://opencode.ai/docs/config/) · [OpenCode plugins](https://opencode.ai/docs/plugins/) · [OpenCode TUI](https://opencode.ai/docs/tui/) · [models.dev pricing data](https://models.dev/) · [Node.js downloads](https://nodejs.org/en/download)
+[OpenCode docs](https://opencode.ai/docs/) · [OpenCode config](https://opencode.ai/docs/config/) · [OpenCode plugins](https://opencode.ai/docs/plugins/) · [OpenCode TUI](https://opencode.ai/docs/tui/) · [models.dev pricing](https://models.dev/) · [Node.js downloads](https://nodejs.org/en/download)
 
 ## Contributors
 
