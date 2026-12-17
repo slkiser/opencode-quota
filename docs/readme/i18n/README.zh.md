@@ -70,30 +70,32 @@ Quota 还为脚本和状态栏提供 [JSON 输出、导出文件和指标](../ex
 
 ## 命令
 
-| 命令 | 显示内容 |
-| --- | --- |
-| `/quota` | 限额。Web 和 Desktop 还会显示最近 7 天的用量。 |
-| `/quota_usage [range]` | Token 用量和 API 费用，默认显示今天的数据。 |
-| `/quota_status` | 登录状态、提供商、价格和配置提示。 |
-| `/quota_settings` | TUI 中的设置。 |
+| 命令 | TUI 窗口标签页 | Desktop 和 Web 聊天报告 |
+| --- | --- | --- |
+| `/quota` | Limits | 限额和最近 7 天的用量 |
+| `/quota_usage [range]` | Usage | Token 用量和 API 费用 |
+| `/quota_status` | Plugin | 登录状态、提供商、价格和配置提示 |
+| `/quota_settings` | Settings | 仅限 TUI |
 
-**用量范围** — `today`、`24h`、`7d`、`30d`、`90d`、`all`、`session`（含子代理）或 `between`（两个日期之间）。
+**Desktop** — 从命令面板打开 **Quota**，或前往 **Settings → Quota** 进行配置。  
+**Web** — 仅在聊天中显示报告。在 Desktop 和 Web 中，斜杠命令会发布报告，不会触发 AI 回复。
 
-```text
-/quota_usage 30d
-/quota_usage between 2026-09-01 2026-09-25
-```
+**用量范围** — `today`（默认）、`24h`、`7d`、`30d`、`90d`、`all`、`session`（含子代理）或 `between YYYY-MM-DD YYYY-MM-DD`。
 
 历史用量优先采用当前项目的 OpenCode 价格。详见[自定义价格和已连接提供商的价格](../configuration.md)。
 
 ### 终端
+
+无论 OpenCode 是否运行，都可以使用以下命令：
 
 ```bash
 npx @slkiser/opencode-quota@latest show
 npx @slkiser/opencode-quota@latest status
 ```
 
-`show` 显示配额，`status` 检查配置。无论 OpenCode 是否运行，两者都可用。加上 `--help` 查看[更多选项](../troubleshooting.md#terminal-commands)。
+`show` 显示配额，`status` 检查配置。两者都支持 `--provider <id>` 和 `--json`。`show --json` 还支持 `--threshold <pct>`，用于在剩余配额不足时发出警报。
+
+详见[终端命令的区别](../troubleshooting.md#terminal-commands)。
 
 ## 设置
 

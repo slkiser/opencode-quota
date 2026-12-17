@@ -70,30 +70,32 @@ Para scripts y barras de estado, Quota también ofrece [salida JSON, un archivo 
 
 ## Comandos
 
-| Comando | Qué muestra |
-| --- | --- |
-| `/quota` | Tus límites. Web y Desktop también muestran el uso de los últimos 7 días. |
-| `/quota_usage [range]` | Tokens y costo de la API. Por defecto, muestra los datos de hoy. |
-| `/quota_status` | Inicios de sesión, proveedores, precios y avisos de configuración. |
-| `/quota_settings` | Ajustes en la TUI. |
+| Comando | Pestaña de la ventana de la TUI | Informe en el chat de Desktop y Web |
+| --- | --- | --- |
+| `/quota` | Limits | Límites y uso de los últimos 7 días |
+| `/quota_usage [range]` | Usage | Tokens y costo de la API |
+| `/quota_status` | Plugin | Inicios de sesión, proveedores, precios y avisos de configuración |
+| `/quota_settings` | Settings | Solo en la TUI |
 
-**Períodos de uso** — `today`, `24h`, `7d`, `30d`, `90d`, `all`, `session` (incluidos los subagentes) o `between` para el intervalo entre dos fechas.
+**Desktop** — Abre **Quota** desde la paleta de comandos o ve a **Settings → Quota** para configurarlo.  
+**Web** — Solo informes en el chat. Tanto en Desktop como en Web, los comandos con barra publican informes sin generar una respuesta de la IA.
 
-```text
-/quota_usage 30d
-/quota_usage between 2026-09-01 2026-09-25
-```
+**Períodos de uso** — `today` (por defecto), `24h`, `7d`, `30d`, `90d`, `all`, `session` (incluidos los subagentes) o `between YYYY-MM-DD YYYY-MM-DD`.
 
 Los precios de OpenCode de tu proyecto tienen prioridad en el historial de uso. Consulta [los precios personalizados y los de proveedores conectados](../configuration.md).
 
 ### Terminal
+
+Con OpenCode abierto o cerrado:
 
 ```bash
 npx @slkiser/opencode-quota@latest show
 npx @slkiser/opencode-quota@latest status
 ```
 
-`show` muestra la cuota. `status` comprueba la configuración. Ambos funcionan con OpenCode abierto o cerrado. Agrega `--help` para ver [más opciones](../troubleshooting.md#terminal-commands).
+`show` muestra la cuota. `status` comprueba la configuración. Ambos aceptan `--provider <id>` y `--json`. `show --json` también acepta `--threshold <pct>` para avisarte cuando quede poca cuota.
+
+Consulta [las diferencias entre los comandos de terminal](../troubleshooting.md#terminal-commands).
 
 ## Ajustes
 

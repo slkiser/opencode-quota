@@ -70,30 +70,32 @@ Für Skripte und Statusleisten bietet Quota auch [JSON-Ausgabe, eine Exportdatei
 
 ## Befehle
 
-| Befehl | Was er zeigt |
-| --- | --- |
-| `/quota` | Deine Limits. Web und Desktop zeigen zusätzlich die Nutzung der letzten 7 Tage. |
-| `/quota_usage [range]` | Token und API-Kosten. Standardmäßig siehst du den heutigen Verbrauch. |
-| `/quota_status` | Anmeldungen, Anbieter, Preise und Hinweise zur Einrichtung. |
-| `/quota_settings` | Einstellungen in der TUI. |
+| Befehl | Tab im TUI-Fenster | Chatbericht in Desktop und Web |
+| --- | --- | --- |
+| `/quota` | Limits | Limits und Nutzung der letzten 7 Tage |
+| `/quota_usage [range]` | Usage | Token und API-Kosten |
+| `/quota_status` | Plugin | Anmeldungen, Anbieter, Preise und Hinweise zur Einrichtung |
+| `/quota_settings` | Settings | Nur in der TUI |
 
-**Zeiträume** — `today`, `24h`, `7d`, `30d`, `90d`, `all`, `session` (einschließlich Subagenten) oder `between` für den Zeitraum zwischen zwei Daten.
+**Desktop** — Öffne **Quota** über die Befehlspalette. Unter **Settings → Quota** kannst du Quota konfigurieren.  
+**Web** — Nur Berichte im Chat. In Desktop und Web zeigen Slash-Befehle Berichte im Chat an, ohne eine KI-Antwort auszulösen.
 
-```text
-/quota_usage 30d
-/quota_usage between 2026-09-01 2026-09-25
-```
+**Zeiträume** — `today` (Standard), `24h`, `7d`, `30d`, `90d`, `all`, `session` (einschließlich Subagenten) oder `between YYYY-MM-DD YYYY-MM-DD`.
 
 Für den Nutzungsverlauf haben die OpenCode-Preise deines Projekts Vorrang. Siehe [eigene Preise und Preise verbundener Anbieter](../configuration.md).
 
 ### Terminal
+
+Bei geöffnetem oder geschlossenem OpenCode:
 
 ```bash
 npx @slkiser/opencode-quota@latest show
 npx @slkiser/opencode-quota@latest status
 ```
 
-`show` zeigt dein Kontingent. `status` prüft deine Einrichtung. Beide Befehle funktionieren auch bei geschlossenem OpenCode. Mit `--help` siehst du [weitere Optionen](../troubleshooting.md#terminal-commands).
+`show` zeigt dein Kontingent. `status` prüft deine Einrichtung. Beide akzeptieren `--provider <id>` und `--json`. Für Warnungen bei niedrigem Restkontingent unterstützt `show --json` zusätzlich `--threshold <pct>`.
+
+Siehe [Unterschiede zwischen den Terminalbefehlen](../troubleshooting.md#terminal-commands).
 
 ## Einstellungen
 

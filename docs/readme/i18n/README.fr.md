@@ -70,30 +70,32 @@ Pour les scripts et les barres d’état, Quota propose aussi [une sortie JSON, 
 
 ## Commandes
 
-| Commande | Ce qu'elle affiche |
-| --- | --- |
-| `/quota` | Vos limites. Web et Desktop affichent aussi la consommation des 7 derniers jours. |
-| `/quota_usage [range]` | Tokens et coût de l’API. Par défaut, les données du jour. |
-| `/quota_status` | Connexions, fournisseurs, tarifs et avis de configuration. |
-| `/quota_settings` | Paramètres dans la TUI. |
+| Commande | Onglet de la fenêtre TUI | Rapport dans la conversation sur Desktop et Web |
+| --- | --- | --- |
+| `/quota` | Limits | Limites et consommation des 7 derniers jours |
+| `/quota_usage [range]` | Usage | Tokens et coût de l’API |
+| `/quota_status` | Plugin | Connexions, fournisseurs, tarifs et avis de configuration |
+| `/quota_settings` | Settings | TUI uniquement |
 
-**Périodes** — `today`, `24h`, `7d`, `30d`, `90d`, `all`, `session` (sous-agents compris) ou `between` pour deux dates.
+**Desktop** — Ouvrez **Quota** depuis la palette de commandes ou accédez à **Settings → Quota** pour le configurer.  
+**Web** — Uniquement des rapports dans la conversation. Sur Desktop et Web, les commandes commençant par une barre oblique publient des rapports sans déclencher de réponse de l’IA.
 
-```text
-/quota_usage 30d
-/quota_usage between 2026-09-01 2026-09-25
-```
+**Périodes** — `today` (par défaut), `24h`, `7d`, `30d`, `90d`, `all`, `session` (sous-agents compris) ou `between YYYY-MM-DD YYYY-MM-DD`.
 
 Les tarifs OpenCode de votre projet sont prioritaires pour l’historique de consommation. Voir [les tarifs personnalisés et ceux des fournisseurs connectés](../configuration.md).
 
 ### Terminal
+
+Qu’OpenCode soit ouvert ou fermé :
 
 ```bash
 npx @slkiser/opencode-quota@latest show
 npx @slkiser/opencode-quota@latest status
 ```
 
-`show` affiche le quota. `status` vérifie la configuration. Les deux fonctionnent même quand OpenCode est fermé. Ajoutez `--help` pour voir [les autres options](../troubleshooting.md#terminal-commands).
+`show` affiche le quota. `status` vérifie la configuration. Les deux acceptent `--provider <id>` et `--json`. `show --json` accepte aussi `--threshold <pct>` pour vous alerter lorsque le quota restant est faible.
+
+Voir [les différences entre les commandes du terminal](../troubleshooting.md#terminal-commands).
 
 ## Paramètres
 

@@ -70,30 +70,32 @@ OpenCode を再起動し、`/quota` と入力して上限を確認します。TU
 
 ## コマンド
 
-| コマンド | 表示内容 |
-| --- | --- |
-| `/quota` | 上限。Web と Desktop では直近 7 日間の使用量も表示します。 |
-| `/quota_usage [range]` | トークン数と API コスト。既定では今日の分を表示します。 |
-| `/quota_status` | ログイン状況、プロバイダー、料金、設定に関するお知らせ。 |
-| `/quota_settings` | TUI の設定。 |
+| コマンド | TUI ウィンドウのタブ | Desktop と Web のチャットレポート |
+| --- | --- | --- |
+| `/quota` | Limits | 上限と直近 7 日間の使用量 |
+| `/quota_usage [range]` | Usage | トークン数と API コスト |
+| `/quota_status` | Plugin | ログイン状況、プロバイダー、料金、設定に関するお知らせ |
+| `/quota_settings` | Settings | TUI のみ |
 
-**集計範囲** — `today`、`24h`、`7d`、`30d`、`90d`、`all`、`session`（サブエージェントを含む）、`between`（2 つの日付の間）。
+**Desktop** — コマンドパレットから **Quota** を開きます。設定を変更するには **Settings → Quota** を開きます。  
+**Web** — チャットへのレポート投稿のみです。Desktop と Web のどちらでも、スラッシュコマンドでレポートを投稿しても AI は応答しません。
 
-```text
-/quota_usage 30d
-/quota_usage between 2026-09-01 2026-09-25
-```
+**集計範囲** — `today`（既定）、`24h`、`7d`、`30d`、`90d`、`all`、`session`（サブエージェントを含む）または `between YYYY-MM-DD YYYY-MM-DD`。
 
 使用履歴には現在のプロジェクトの OpenCode 料金が優先されます。[料金の上書きと接続済みプロバイダーの料金](../configuration.md)を参照してください。
 
 ### ターミナル
+
+OpenCode を開いていても閉じていても使えます。
 
 ```bash
 npx @slkiser/opencode-quota@latest show
 npx @slkiser/opencode-quota@latest status
 ```
 
-`show` でクォータを表示し、`status` で設定を確認します。どちらも OpenCode の起動状態に関係なく使えます。`--help` で[その他のオプション](../troubleshooting.md#terminal-commands)を確認できます。
+`show` はクォータを表示し、`status` は設定を確認します。どちらも `--provider <id>` と `--json` を指定できます。`show --json` では `--threshold <pct>` を指定して、クォータの残りが少ないときに警告を出すこともできます。
+
+[ターミナルコマンドの違い](../troubleshooting.md#terminal-commands)を参照してください。
 
 ## 設定
 

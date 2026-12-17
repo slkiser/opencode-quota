@@ -70,30 +70,32 @@ For scripts and status bars, Quota also provides [JSON output, an export file an
 
 ## Commands
 
-| Command | What it shows |
-| --- | --- |
-| `/quota` | Your limits. Web and Desktop also show the last 7 days of usage. |
-| `/quota_usage [range]` | Tokens and API cost. Defaults to today. |
-| `/quota_status` | Logins, providers, pricing and setup notices. |
-| `/quota_settings` | Settings in the TUI. |
+| Command | TUI window tab | Desktop & Web chat report |
+| --- | --- | --- |
+| `/quota` | Limits | Limits and the last 7 days of usage |
+| `/quota_usage [range]` | Usage | Tokens and API cost |
+| `/quota_status` | Plugin | Logins, providers, pricing and setup notices |
+| `/quota_settings` | Settings | TUI only |
 
-**Usage ranges** — `today`, `24h`, `7d`, `30d`, `90d`, `all`, `session` (including subagents) or `between` two dates.
+**Desktop** — Open **Quota** from the command palette or **Settings → Quota** to configure it.  
+**Web** — Chat reports only. On both Desktop and Web, slash commands post reports without triggering an AI reply.
 
-```text
-/quota_usage 30d
-/quota_usage between 2026-09-01 2026-09-25
-```
+**Usage ranges** — `today` (default), `24h`, `7d`, `30d`, `90d`, `all`, `session` (including subagents) or `between YYYY-MM-DD YYYY-MM-DD`.
 
 Your project's OpenCode prices take priority for usage history. See [pricing overrides and connected provider prices](docs/readme/configuration.md).
 
 ### Terminal
+
+With OpenCode open or closed:
 
 ```bash
 npx @slkiser/opencode-quota@latest show
 npx @slkiser/opencode-quota@latest status
 ```
 
-`show` displays quota. `status` checks your setup. Both work with OpenCode open or closed. Add `--help` for [more options](docs/readme/troubleshooting.md#terminal-commands).
+`show` displays quota. `status` checks your setup. Both accept `--provider <id>` and `--json`. `show --json` also accepts `--threshold <pct>` for low-quota alerts.
+
+See [how terminal commands differ](docs/readme/troubleshooting.md#terminal-commands).
 
 ## Settings
 
