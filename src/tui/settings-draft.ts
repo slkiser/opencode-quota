@@ -100,15 +100,22 @@ export function createSettingsDraft(rpc: ServerSettingsRpc, initialShape: Settin
   const defaults = (): Readonly<Record<string, unknown>> => shape().defaults;
   /** The definition shown when each custom switch was changed, kept across live updates. */
   const reviewedFingerprints = new Map<string, string>();
-  let received = 0;
-  let reads = 0;
-  let saving: Promise<void> | undefined;
-  let savingEdits: Map<string, unknown> | undefined;
-  let savingSwitches: Map<string, boolean> | undefined;
+  type SaveEdits = {
+    values: Map<string, unknown>;
+    switches: Map<string, boolean>;
+    resets: Set<string>;
+  };
+  type Activity =
+    | { state: "idle" }
+    | { state: "loading"; read: symbol }
+    | { state: "saving"; edits: SaveEdits; done: Promise<void>; read?: symbol };
+  const [activity, setActivity] = createSignal<Activity>({ state: "idle" });
+  function pendingEdits() {
+    const current = activity();
+    return current.state === "saving" ? current.edits : undefined;
+  }
   /** Keys reset since the last Save: a change back to the default keeps their removal. */
   const resets = new Set<string>();
-  /** The keys reset since Save started. */
-  let savingResets: Set<string> | undefined;
   const savedValue = (key: string) => saved()?.values[key] ?? defaults()[key];
   /** Without `fromFile` (an older server), a value other than the default counts as set. */
   const savedInFile = (key: string): boolean => {
@@ -121,9 +128,7 @@ export function createSettingsDraft(rpc: ServerSettingsRpc, initialShape: Settin
   const savedBase = (key: string): unknown =>
     UNSET_IS_NOT_DEFAULT.has(key) && !savedInFile(key) ? null : savedValue(key);
   const savedCustom = (id: string) => saved()?.custom.find((entry) => entry.id === id);
-  const value = (key: string): unknown => {
-    const patch = changes()[key];
-    if (!Object.hasOwn(changes(), key)) return savedValue(key);
+  const patchedValue = (key: string, patch: unknown): unknown => {
     if (isRecordSetting(key) && isRecord(patch)) {
       const next = { ...(savedValue(key) as Record<string, unknown>) };
       for (const [id, item] of Object.entries(patch)) {
@@ -134,6 +139,8 @@ export function createSettingsDraft(rpc: ServerSettingsRpc, initialShape: Settin
     }
     return patch === null ? defaults()[key] : patch;
   };
+  const value = (key: string): unknown =>
+    Object.hasOwn(changes(), key) ? patchedValue(key, changes()[key]) : savedValue(key);
   const draftValue = (key: string, next: unknown): unknown => {
     if (!isRecordSetting(key) || !isRecord(next)) return next === undefined ? null : next;
     const before = savedValue(key) as Record<string, unknown>;
@@ -145,14 +152,51 @@ export function createSettingsDraft(rpc: ServerSettingsRpc, initialShape: Settin
   };
   const customOn = (id: string): boolean => switches()[id] ?? savedCustom(id)?.enabled ?? false;
   const count = () => Object.keys(changes()).length + Object.keys(switches()).length;
-  const dirty = () => count() > 0;
-  async function readSaved(): Promise<void> {
-    const read = ++reads;
-    const at = received;
-    const next = await rpc.settings();
-    if (read === reads && at === received) setSaved(next);
+  const dirty = () => count() > 0 || activity().state === "saving";
+
+  // A tab load can replace the Save read and outlive Save. Only the current read may publish.
+  function trackRead(read?: symbol): void {
+    const current = activity();
+    if (current.state === "saving") setActivity({ ...current, read });
+    else setActivity(read ? { state: "loading", read } : { state: "idle" });
   }
-  async function saveDraft(): Promise<void> {
+  async function readSaved(): Promise<void> {
+    const read = Symbol();
+    trackRead(read);
+    try {
+      const next = await rpc.settings();
+      const current = activity();
+      if (current.state !== "idle" && current.read === read) setSaved(next);
+    } finally {
+      const current = activity();
+      if (current.state !== "idle" && current.read === read) trackRead();
+    }
+  }
+
+  /** A successful write is authoritative even if no follow-up read reaches the draft. */
+  async function refreshCommitted(
+    sent: Readonly<Record<string, unknown>>,
+    enabled: Readonly<Record<string, boolean>> = {},
+  ): Promise<void> {
+    const before = saved();
+    await readSaved().catch(() => undefined);
+    // A read or a newer live update supplied the full settings, including other clients' edits.
+    if (saved() !== before) return;
+    const baseline = before ?? { values: defaults(), fromFile: [], providers: [], custom: [] };
+    const values = { ...baseline.values };
+    const fromFile = new Set(baseline.fromFile ?? Object.keys(values).filter(savedInFile));
+    for (const [key, patch] of Object.entries(sent)) {
+      values[key] = patchedValue(key, patch);
+      if (patch === null) fromFile.delete(key);
+      else fromFile.add(key);
+    }
+    const custom = baseline.custom.map((entry) =>
+      Object.hasOwn(enabled, entry.id) ? { ...entry, enabled: enabled[entry.id] } : entry,
+    );
+    setSaved({ ...baseline, values, fromFile: [...fromFile], custom });
+  }
+
+  async function saveDraft(edits: SaveEdits): Promise<void> {
     const sentChanges = changes();
     const sentSwitches = switches();
     const customEnabled = Object.fromEntries(
@@ -164,60 +208,50 @@ export function createSettingsDraft(rpc: ServerSettingsRpc, initialShape: Settin
         },
       ]),
     );
-    savingEdits = new Map();
-    savingSwitches = new Map();
-    const resetDuringSave = new Set<string>();
-    savingResets = resetDuringSave;
-    try {
-      const result = await rpc.saveSettings({
-        patch: settingsPatch(sentChanges),
-        ...(Object.keys(customEnabled).length > 0 ? { customEnabled } : {}),
-      });
-      const changedSince = result.issues
-        .filter((issue) => issue.message === CHANGED_SINCE_REVIEW)
-        .map((issue) => issue.key.slice("providers.custom.".length));
-      if (changedSince.length > 0) {
-        await readSaved();
-        setChangedIds(changedSince);
-        for (const id of changedSince) reviewedFingerprints.delete(id);
-        setSwitches((current) =>
-          Object.fromEntries(Object.entries(current).filter(([id]) => !changedSince.includes(id))),
-        );
-      }
-      if (!result.ok) {
-        throw new Error(result.issues.map((issue) => `${issue.key}: ${issue.message}`).join("; "));
-      }
+    const result = await rpc.saveSettings({
+      patch: settingsPatch(sentChanges),
+      ...(Object.keys(customEnabled).length > 0 ? { customEnabled } : {}),
+    });
+    const changedSince = result.issues
+      .filter((issue) => issue.message === CHANGED_SINCE_REVIEW)
+      .map((issue) => issue.key.slice("providers.custom.".length));
+    if (changedSince.length > 0) {
       await readSaved();
-      // Only edits made after Save started remain drafts, over the latest saved settings.
-      const remaining: Record<string, unknown> = {};
-      for (const [key, patch] of savingEdits) {
-        if (isRecordSetting(key) && isRecord(patch) && resetDuringSave.has(key)) {
-          // Reset, then edited: the whole record replaces the saved one.
-          const draft = draftValue(key, patch) as Record<string, unknown>;
-          if (Object.keys(draft).length > 0) remaining[key] = draft;
-        } else if (isRecordSetting(key) && isRecord(patch)) {
-          const before = savedValue(key) as Record<string, unknown>;
-          const entries = Object.entries(patch).filter(
-            ([id, item]) => !same(item === null ? undefined : item, before[id]),
-          );
-          if (entries.length > 0) remaining[key] = Object.fromEntries(entries);
-        } else if (patch === null ? savedInFile(key) : !same(patch, savedBase(key))) {
-          remaining[key] = patch;
-        }
-      }
-      setChanges(remaining);
-      resets.clear();
-      for (const key of resetDuringSave) resets.add(key);
-      setSwitches(
-        Object.fromEntries(
-          [...savingSwitches].filter(([id, on]) => on !== (savedCustom(id)?.enabled ?? false)),
-        ),
+      setChangedIds(changedSince);
+      for (const id of changedSince) reviewedFingerprints.delete(id);
+      setSwitches((current) =>
+        Object.fromEntries(Object.entries(current).filter(([id]) => !changedSince.includes(id))),
       );
-    } finally {
-      savingEdits = undefined;
-      savingSwitches = undefined;
-      savingResets = undefined;
     }
+    if (!result.ok) {
+      throw new Error(result.issues.map((issue) => `${issue.key}: ${issue.message}`).join("; "));
+    }
+    await refreshCommitted(sentChanges, sentSwitches);
+    // Only edits made after Save started remain drafts, over the latest saved settings.
+    const remaining: Record<string, unknown> = {};
+    for (const [key, patch] of edits.values) {
+      if (isRecordSetting(key) && isRecord(patch) && edits.resets.has(key)) {
+        // Reset, then edited: the whole record replaces the saved one.
+        const draft = draftValue(key, patch) as Record<string, unknown>;
+        if (Object.keys(draft).length > 0) remaining[key] = draft;
+      } else if (isRecordSetting(key) && isRecord(patch)) {
+        const before = savedValue(key) as Record<string, unknown>;
+        const entries = Object.entries(patch).filter(
+          ([id, item]) => !same(item === null ? undefined : item, before[id]),
+        );
+        if (entries.length > 0) remaining[key] = Object.fromEntries(entries);
+      } else if (patch === null ? savedInFile(key) : !same(patch, savedBase(key))) {
+        remaining[key] = patch;
+      }
+    }
+    setChanges(remaining);
+    resets.clear();
+    for (const key of edits.resets) resets.add(key);
+    setSwitches(
+      Object.fromEntries(
+        [...edits.switches].filter(([id, on]) => on !== (savedCustom(id)?.enabled ?? false)),
+      ),
+    );
   }
   /**
    * Puts one setting back to its default: Save removes it from settings.jsonc, so it follows the
@@ -225,8 +259,9 @@ export function createSettingsDraft(rpc: ServerSettingsRpc, initialShape: Settin
    */
   function reset(key: string): void {
     resets.add(key);
-    savingResets?.add(key);
-    savingEdits?.set(key, null);
+    const edits = pendingEdits();
+    edits?.resets.add(key);
+    edits?.values.set(key, null);
     setChanges((current) => {
       const result = { ...current };
       if (savedInFile(key)) result[key] = null;
@@ -243,7 +278,7 @@ export function createSettingsDraft(rpc: ServerSettingsRpc, initialShape: Settin
      */
     receive(next: QuotaRpcSettingsOutput): void {
       if (same(next, saved())) return;
-      received += 1;
+      trackRead();
       setSaved(next);
     },
     /** The rules' new shape (defaults, record keys); the draft's changes stay. */
@@ -264,9 +299,10 @@ export function createSettingsDraft(rpc: ServerSettingsRpc, initialShape: Settin
         reset(key);
         return;
       }
-      if (savingEdits) {
-        if (isRecordSetting(key) && isRecord(next) && savingResets?.has(key)) {
-          savingEdits.set(key, next);
+      const pending = pendingEdits();
+      if (pending) {
+        if (isRecordSetting(key) && isRecord(next) && pending.resets.has(key)) {
+          pending.values.set(key, next);
         } else if (isRecordSetting(key) && isRecord(next)) {
           const before = value(key) as Record<string, unknown>;
           const edits = Object.fromEntries(
@@ -274,9 +310,12 @@ export function createSettingsDraft(rpc: ServerSettingsRpc, initialShape: Settin
               .filter((id) => !same(before[id], next[id]))
               .map((id) => [id, next[id] ?? null]),
           );
-          savingEdits.set(key, { ...(savingEdits.get(key) as Record<string, unknown>), ...edits });
+          pending.values.set(key, {
+            ...(pending.values.get(key) as Record<string, unknown>),
+            ...edits,
+          });
         } else {
-          savingEdits.set(key, next === undefined ? null : next);
+          pending.values.set(key, next === undefined ? null : next);
         }
       }
       const patch = draftValue(key, next);
@@ -294,7 +333,7 @@ export function createSettingsDraft(rpc: ServerSettingsRpc, initialShape: Settin
     customOn,
     switchCustom(id: string, on: boolean): void {
       reviewedFingerprints.set(id, savedCustom(id)?.fingerprint ?? "");
-      savingSwitches?.set(id, on);
+      pendingEdits()?.switches.set(id, on);
       setChangedIds((current) => current.filter((other) => other !== id));
       setSwitches((current) => changed(current, id, on, savedCustom(id)?.enabled));
     },
@@ -305,7 +344,7 @@ export function createSettingsDraft(rpc: ServerSettingsRpc, initialShape: Settin
      */
     discardSwitches(): void {
       for (const id of Object.keys(switches())) reviewedFingerprints.delete(id);
-      savingSwitches?.clear();
+      pendingEdits()?.switches.clear();
       setSwitches({});
     },
     dirty,
@@ -324,7 +363,7 @@ export function createSettingsDraft(rpc: ServerSettingsRpc, initialShape: Settin
       if (!result.ok) {
         throw new Error(result.issues.map((issue) => `${issue.key}: ${issue.message}`).join("; "));
       }
-      await readSaved();
+      await refreshCommitted({ [key]: next });
     },
     /**
      * Sends the changes and switches in one save; nothing is saved when the server refuses any
@@ -333,19 +372,25 @@ export function createSettingsDraft(rpc: ServerSettingsRpc, initialShape: Settin
      * it saves (one back to the old value too) stays unsaved.
      */
     save(): Promise<void> {
-      if (saving) return saving;
+      const current = activity();
+      if (current.state === "saving") return current.done;
       if (!dirty()) return Promise.resolve();
-      saving = saveDraft().finally(() => {
-        saving = undefined;
+      const edits: SaveEdits = { values: new Map(), switches: new Map(), resets: new Set() };
+      const done = saveDraft(edits).finally(() => {
+        const latest = activity();
+        if (latest.state !== "saving") return;
+        setActivity(latest.read ? { state: "loading", read: latest.read } : { state: "idle" });
       });
-      return saving;
+      setActivity({ state: "saving", edits, done });
+      return done;
     },
     discard(): void {
       reviewedFingerprints.clear();
       resets.clear();
-      savingResets?.clear();
-      savingEdits?.clear();
-      savingSwitches?.clear();
+      const edits = pendingEdits();
+      edits?.resets.clear();
+      edits?.values.clear();
+      edits?.switches.clear();
       setChanges({});
       setSwitches({});
       setChangedIds([]);

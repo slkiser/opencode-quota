@@ -230,6 +230,45 @@ describe("the server settings this window edits", () => {
     expect([server.value("words.percent"), server.dirty()]).toEqual(["left", true]);
   });
 
+  it("keeps the edit back to left when a tab load supersedes the Save read", async () => {
+    const rpc = fakeRpc();
+    const server = createServerSettings(rpc);
+    await server.load();
+    const committed = { ...SAVED, values: { ...SAVED.values, "words.percent": "used" } };
+    const read = Promise.withResolvers<QuotaRpcSettingsOutput>();
+    const tab = Promise.withResolvers<QuotaRpcSettingsOutput>();
+    rpc.settings.mockReturnValueOnce(read.promise).mockReturnValueOnce(tab.promise);
+    server.set("words.percent", "used");
+    const saving = server.save();
+    server.set("words.percent", "left");
+    await vi.waitFor(() => expect(rpc.settings).toHaveBeenCalledTimes(2));
+    const loading = server.load();
+    read.resolve(committed);
+    await saving;
+    tab.resolve(committed);
+    await loading;
+    expect([server.value("words.percent"), server.dirty()]).toEqual(["left", true]);
+    await server.save();
+    expect(rpc.saveSettings).toHaveBeenLastCalledWith({ patch: { words: { percent: "left" } } });
+  });
+
+  it("keeps a committed patch and switch clean when the Save read fails", async () => {
+    const rpc = fakeRpc();
+    const server = createServerSettings(rpc);
+    await server.load();
+    server.set("words.percent", "used");
+    server.switchCustom("gw", true);
+    rpc.settings.mockRejectedValueOnce(new Error("disconnected"));
+    await server.save();
+    expect([server.value("words.percent"), server.customOn("gw"), server.dirty()]).toEqual([
+      "used",
+      true,
+      false,
+    ]);
+    await server.save();
+    expect(rpc.saveSettings).toHaveBeenCalledTimes(1);
+  });
+
   it("reloads and marks a custom provider whose definition changed since the window showed it", async () => {
     const issue = { key: "providers.custom.gw", message: CHANGED_SINCE_REVIEW };
     const rpc = fakeRpc({ ok: false, issues: [issue] });
