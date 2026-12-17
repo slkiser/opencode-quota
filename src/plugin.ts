@@ -30,6 +30,7 @@ import {
 } from "./core/usage.js";
 import { findGitWorktreeRoot } from "./lib/config-file-utils.js";
 import { sanitizeDisplayText } from "./lib/display-sanitize.js";
+import { watchExternalSources } from "./lib/external-sources.js";
 import { homeNoticeLine, listNotices } from "./lib/maintainer-home-notice.js";
 import {
   downloadPrices,
@@ -331,6 +332,10 @@ export function createQuotaServerPlugin(
         })();
       };
       const unsubscribeStore = store.subscribe(announce);
+      const stopSources = watchExternalSources(
+        () => liveSettings.current().settings.providers.off,
+        store.externalSourcesChanged,
+      );
 
       // New settings (saved here, or settings.jsonc edited by hand, by an agent or by another
       // OpenCode process) can change the providers, who each one is signed in as, the words and
@@ -548,6 +553,7 @@ export function createQuotaServerPlugin(
       return async () => {
         credentialEvents.abort();
         settingsWatch.close();
+        stopSources();
         unsubscribeStore();
         publisher.dispose();
         await store.dispose();

@@ -37,6 +37,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { sanitizeSingleLineDisplaySnippet } from "../lib/display-sanitize.js";
+import type { ExternalRead, ExternalProvider } from "../lib/external-sources.js";
 import { LockBusyError, LockUnavailableError, withFileLock } from "../lib/file-lock.js";
 import { withOpenCodeConfigReadScope } from "../lib/opencode-config-files.js";
 import type {
@@ -139,11 +140,16 @@ export type StoreSource = {
   /** Credential sources selected by the runtime, including providers with no available login. */
   scope?: string;
   providers: StoreProvider[];
+  /** Direct disk reads, never entered in the provider cache or failure retention. */
+  external?: ExternalRead;
   minIntervalMs: number;
   /** The providers serving a session's model, from the same settings read as `providers`. */
-  providerIdsForModel?: (model: SessionModel) => string[];
+  providerIdsForModel?: (model: SessionModel, external?: ExternalProvider[]) => string[];
   /** By provider id, the row id prefixes serving a session's model (`currentModelRowPrefixes`). */
-  rowPrefixesForModel?: (model: SessionModel) => Record<string, string[]>;
+  rowPrefixesForModel?: (
+    model: SessionModel,
+    external?: ExternalProvider[],
+  ) => Record<string, string[]>;
 };
 
 type ProviderCheck = {
@@ -186,6 +192,7 @@ export type QuotaStore = {
   subscribe(listener: (snapshot: QuotaSnapshot) => void): () => void;
   /** A login changed: identities are resolved again and memory-only rows are dropped. */
   invalidateIdentity(): void;
+  externalSourcesChanged(read: ExternalRead): void;
   /**
    * The settings changed: running work is superseded and the providers are read again. With
    * `recheck` (another time limit, interval or price list), every provider's backoff is cleared
@@ -509,6 +516,17 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
   /** The provider ids subscribers last heard of, per credential source. */
   const heardProviders = new Map<string, string>();
 
+  let external: ExternalRead = { sequence: 0, providers: [] };
+  function externalSourcesChanged(read: ExternalRead): void {
+    if (disposed || read.sequence <= external.sequence) return;
+    const providers = read.providers.filter((provider) => provider.rows.length);
+    const changed = JSON.stringify(external.providers) !== JSON.stringify(providers);
+    external = { sequence: read.sequence, providers };
+    if (!changed) return;
+    forgetInactiveSessions();
+    for (const view of views.values()) emit(view);
+  }
+
   function forgetInactiveSessions(): void {
     const cutoff = now() - SESSION_VIEW_KEEP_MS;
     for (const [sessionID, readAtMs] of sessions) {
@@ -681,6 +699,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     if (isCurrent(operation) && (!sessionID || sessions.has(sessionID))) {
       views.set(sessionID ? `session:${sessionID}` : scope, operation);
     }
+    if (isCurrent(operation) && source.external) externalSourcesChanged(source.external);
     // The rows read from the file, or a provider turned on or off, are news to subscribers.
     if (providerIdsOf(operation) !== heardProviders.get(scope)) emit(operation);
     return operation;
@@ -745,6 +764,16 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
       if (parts.length) snapshot.exportPart = groupedExport(parts, snapshot);
       return snapshot;
     });
+    // A slow network check may finish after a file's deadline or after a newer disk read.
+    const files = current
+      ? external.providers
+          .map((provider) => ({
+            ...provider,
+            rows: provider.rows.filter((row) => row.expiresAtMs > nowMs),
+          }))
+          .filter((provider) => provider.rows.length)
+      : [];
+    providers.push(...files);
     revision += 1;
     const snapshot: QuotaSnapshot = {
       version: 6,
@@ -756,21 +785,26 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
       serverId,
       revision,
     };
-    const modelProviderIds = model ? providerIdsServing(operation, model) : undefined;
+    const modelProviderIds = model ? providerIdsServing(operation, model, files) : undefined;
     if (model && modelProviderIds) {
       snapshot.currentModelProviderIds = modelProviderIds;
       const { rowPrefixesForModel } = operation.source;
-      if (rowPrefixesForModel) snapshot.currentModelRowPrefixes = rowPrefixesForModel(model);
+      if (rowPrefixesForModel) snapshot.currentModelRowPrefixes = rowPrefixesForModel(model, files);
     }
     return snapshot;
   }
 
   /** The operation's providers that serve `model`; undefined when that can't be told. */
-  function providerIdsServing(operation: Operation, model: SessionModel): string[] | undefined {
+  function providerIdsServing(
+    operation: Operation,
+    model: SessionModel,
+    files: ExternalProvider[] = external.providers,
+  ): string[] | undefined {
     const { providers, providerIdsForModel } = operation.source;
     if (!(model.id || model.providerID) || !providerIdsForModel) return undefined;
     const shown = new Set(providers.map((provider) => provider.id));
-    return providerIdsForModel(model).filter((id) => shown.has(id));
+    for (const file of files) shown.add(file.providerId);
+    return providerIdsForModel(model, files).filter((id) => shown.has(id));
   }
 
   function providerIdsOf(operation: Operation): string {
@@ -1165,6 +1199,8 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
         listeners.delete(listener);
       };
     },
+
+    externalSourcesChanged,
 
     invalidateIdentity() {
       if (disposed) return;

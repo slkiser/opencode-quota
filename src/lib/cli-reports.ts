@@ -32,7 +32,7 @@ export async function buildCliShowText(host: ProviderSourceHost): Promise<CliRep
 }
 
 /**
- * `show --json`: the last known quota (the snapshot file OpenCode keeps) as export JSON; no
+ * `show --json`: the last known quota (the snapshot plus live external files) as export JSON; no
  * provider is asked. With a threshold, exit 1 when a percentage is below it and 2 when the
  * data is incomplete or has no percentage to compare.
  */
@@ -103,11 +103,14 @@ export async function buildCliStatus(params: {
   providerId?: string;
   json: boolean;
 }): Promise<CliReport> {
-  const report = await statusReport(params.host, {
-    origin: "cli",
-    onlyProviderId: params.providerId,
-    nowMs: Date.now(),
-  });
+  const report = await statusReport(
+    { ...params.host, onlyProviderId: params.providerId },
+    {
+      origin: "cli",
+      onlyProviderId: params.providerId,
+      nowMs: Date.now(),
+    },
+  );
 
   if (params.json) {
     return {

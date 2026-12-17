@@ -11,8 +11,8 @@ import type { RowAuthority, RowMethod, RowType } from "../core/types.js";
 interface QuotaExportEntryBase {
   /**
    * The row id, `${providerId}.${key}`, e.g. "copilot.allowance" or
-   * "quota-providers.custom.<definition id>.<key>". It never changes for a row; the rows of
-   * two accounts of one provider share it, and `account` tells them apart.
+   * "quota-providers.custom.<definition id>.<key>". It never changes for a row; external rows
+   * include an account id, while built-in accounts can share a key and use `account` to distinguish them.
    */
   id: string;
   /** Provider label, account and row label, e.g. "Copilot (pro) Premium requests". */

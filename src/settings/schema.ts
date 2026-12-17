@@ -24,6 +24,7 @@ import {
 } from "./display.js";
 import {
   CHANGED_SINCE_REVIEW,
+  isExternalProviderId,
   RECORD_KINDS,
   setPath,
   THEME_COLOR_NAMES,
@@ -88,7 +89,7 @@ export function offProviderId(providerId: string): string {
   return providerId === QUOTA_PROVIDERS_AGGREGATE_ID ? "custom" : providerId;
 }
 
-/** Provider ids `providers.off` accepts; `custom` switches all custom providers off. */
+/** Fixed provider ids for settings. Dynamic external ids are checked separately. */
 export const PROVIDER_IDS: readonly string[] =
   Object.keys(QUOTA_PROVIDER_CATALOG).map(offProviderId);
 
@@ -106,6 +107,7 @@ const FORMER_PROVIDER_IDS: ReadonlySet<string> = new Set([
 
 /** A provider id or one of its aliases ("claude", "quota-providers") as `providers.off` stores it. */
 function canonicalProviderId(id: string): string | undefined {
+  if (id === "external" || isExternalProviderId(id)) return id;
   const canonical = offProviderId(normalizeQuotaProviderId(id));
   return PROVIDER_IDS.includes(canonical) ? canonical : undefined;
 }
@@ -137,7 +139,7 @@ export function describeRule(rule: SettingRule): string {
       return `${or}an absolute or ~/ path without ".."`;
     }
     case "providers":
-      return `a list of: ${PROVIDER_IDS.join(", ")}`;
+      return `a list of: ${PROVIDER_IDS.join(", ")}, external, ext-<source-id>`;
     case "customProviders":
       return "a list of custom provider definitions";
     case "strings":
@@ -180,7 +182,7 @@ function checkProviders(key: string, value: unknown): CheckedSetting {
     else if (!former) unknown.push(typeof item === "string" ? item : `item ${index + 1}`);
   });
   if (unknown.length === 0) return { value: [...new Set(known)], issues: [] };
-  const message = `unknown provider id(s): ${unknown.join(", ")}; valid: ${PROVIDER_IDS.join(", ")}`;
+  const message = `unknown provider id(s): ${unknown.join(", ")}; valid: ${PROVIDER_IDS.join(", ")}, external, ext-<source-id>`;
   const issues = [{ key, message }];
   // Keep valid ids; a list of only unknown ids uses the empty default.
   return known.length > 0 ? { value: [...new Set(known)], issues } : { issues };

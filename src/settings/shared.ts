@@ -4,6 +4,13 @@
  * re-exports each of them.
  */
 
+/** External sources use the same slug for a filename stem and an account id. */
+export const EXTERNAL_SLUG = /^[a-z0-9][a-z0-9_-]{0,47}$/u;
+
+export function isExternalProviderId(id: string): boolean {
+  return id.startsWith("ext-") && EXTERNAL_SLUG.test(id.slice(4));
+}
+
 /** The names a color setting takes besides "#rrggbb": theme colors, and the row's bar color. */
 export const THEME_COLOR_NAMES = [
   "text",

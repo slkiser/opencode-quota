@@ -9,6 +9,7 @@ import type {
   QuotaProviderCacheContext,
   QuotaProviderContext,
 } from "../lib/entries.js";
+import { externalPrefixes, readExternalSources } from "../lib/external-sources.js";
 import { withOpenCodeConfigReadScope } from "../lib/opencode-config-files.js";
 import {
   getQuotaProviderDisplayLabel,
@@ -43,6 +44,8 @@ export type ProviderSourceHost = {
   /** The folder OpenCode runs the session in; see `QuotaProviderContext.locationDirectory`. */
   locationDirectory: string;
   settings: () => LoadedSettings;
+  /** CLI filter, including providers discovered outside the registry. */
+  onlyProviderId?: string;
   /** The registered providers in display order; `getProviders()` when absent. */
   providers?: () => readonly QuotaProvider[];
 };
@@ -356,6 +359,7 @@ async function readProviderSource(
     (definition) => definition.minIntervalMs !== undefined,
   );
   const { minIntervalMs } = loaded.settings.providers.checking;
+  const external = await readExternalSources(loaded.settings.providers.off, host.onlyProviderId);
   return {
     ...(scoped.length ? { scope: JSON.stringify(scoped) } : {}),
     providers: enabled
@@ -368,9 +372,14 @@ async function readProviderSource(
           : [storeProvider(provider, ctx, minIntervalMs)],
       ),
     minIntervalMs,
-    providerIdsForModel: (model) => providerIdsForModel(providers, ctx, model),
+    external,
+    providerIdsForModel: (model, files = external.providers) => [
+      ...providerIdsForModel(providers, ctx, model),
+      ...Object.keys(externalPrefixes(files, model)),
+    ],
     // A custom definition's rows serve only the models the definition serves.
-    rowPrefixesForModel: (model) => ({
+    rowPrefixesForModel: (model, files = external.providers) => ({
+      ...externalPrefixes(files, model),
       [QUOTA_PROVIDERS_AGGREGATE_ID]: customDefinitionIdsForModel(
         ctx,
         availableProviderIds,

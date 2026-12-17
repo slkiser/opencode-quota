@@ -60,6 +60,10 @@ export type QuotaRow = {
   flag?: boolean;
   /** Text value, for example "Unlimited" or a custom provider's own summary. */
   text?: string;
+  /** External publishers can report a different observation and deadline per row. */
+  observedAtMs?: number;
+  expiresAtMs?: number;
+  opencodeProviderId?: string;
   /** ISO time the window resets. */
   resetsAt?: string;
   /** ISO time the window started (pace marker and runs-out estimate). */
@@ -163,8 +167,7 @@ export type QuotaSnapshot = {
   /** With a session: the providers serving its current model (the "current model only" filter). */
   currentModelProviderIds?: string[];
   /**
-   * With a session: for a provider whose rows serve different models (the custom providers,
-   * one definition each), the row id prefixes that serve its current model, by provider id.
+   * With a session: for a provider whose rows serve different models (custom definitions and external accounts), the row id prefixes that serve its current model, by provider id.
    * Every row is still checked; under "current model only" just these show.
    */
   currentModelRowPrefixes?: Record<string, string[]>;

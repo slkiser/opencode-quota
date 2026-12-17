@@ -230,3 +230,12 @@ describe("the Settings tree's lines and edits", () => {
     expect([toast.rename("claude"), collapsed.rename("claude.7d")]).toEqual([undefined, undefined]);
   });
 });
+
+it("preserves absent providers and rows in their saved slots when moving visible ones", () => {
+  const editor = surfaceEditor("sidebar", TREE);
+  const original = setIn(SETTINGS, ["sidebar", "providerOrder"], ["a", "ext-away", "b"]);
+  const ordered = setIn(original, ["sidebar", "rowOrder", "a"], ["a.x", "a.away", "a.y"]);
+  const moved = editor.move("a", 1)(editor.drag("a.x", 2)(ordered));
+  expect(moved.sidebar.providerOrder).toEqual(["b", "ext-away", "a", "c"]);
+  expect(moved.sidebar.rowOrder.a).toEqual(["a.y", "a.away", "a.x"]);
+});

@@ -21,6 +21,7 @@ import {
   vendorKeyDetails,
 } from "../providers/result-helpers.js";
 import type { V5Conversion } from "../settings/index.js";
+import { isExternalProviderId } from "../settings/shared.js";
 import { DEFAULT_WORDS } from "../view/format.js";
 import { type RowSettings, type SurfaceRows, visibleGroups } from "../view/select.js";
 import { plainLines } from "../view/text.js";
@@ -198,7 +199,11 @@ async function checkKnownProviders(
     const knownIds = new Set(known.map((provider) => provider.id));
     const snapshot = await store.refresh({ reason: "manual", providerIds: [...knownIds] });
     const checked = snapshot.providers.filter((provider) => knownIds.has(provider.providerId));
-    return { checks, snapshots: [...checked, ...(await Promise.all(setupSnapshots))] };
+    // Empty, expired and invalid files are diagnostic-only. Keep them off quota surfaces.
+    const external =
+      source.external?.providers.filter((file) => !providerId || providerId === file.providerId) ??
+      [];
+    return { checks, snapshots: [...checked, ...(await Promise.all(setupSnapshots)), ...external] };
   } finally {
     await store.dispose();
   }
@@ -263,6 +268,27 @@ export async function statusReport(
           })
         : undefined,
   }));
+  for (const file of snapshots) {
+    if (!file.providerId.startsWith("ext-")) continue;
+    availability.push({
+      id: file.providerId,
+      enabled: true,
+      available: true,
+      matchesCurrentModel: currentProviderID
+        ? file.rows.some((row) => row.opencodeProviderId === currentProviderID)
+        : undefined,
+    });
+  }
+  const { off } = loaded.settings.providers;
+  const only = options.onlyProviderId;
+  if (only && isExternalProviderId(only) && (off.includes("external") || off.includes(only))) {
+    availability.push({
+      id: only,
+      enabled: false,
+      available: true,
+      matchesCurrentModel: undefined,
+    });
+  }
   const checkedIds = availability
     .filter((item) => item.enabled && item.available)
     .map((item) => item.id);

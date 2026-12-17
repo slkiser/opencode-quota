@@ -42,6 +42,7 @@ import {
   type SettingRule,
   THEME_COLOR_NAMES,
 } from "../settings/schema.js";
+import { isExternalProviderId } from "../settings/shared.js";
 import { formatShare, formatTokens } from "../view/format.js";
 import { COUNT_LABELS } from "./accounting-format.js";
 import {
@@ -365,7 +366,9 @@ function currentModelText(
 
 /** Known provider ids joined, and how many others there were. */
 function providerIdsText(ids: readonly string[]): string {
-  const known = ids.filter((id) => SETTINGS_PROVIDER_IDS.includes(id));
+  const known = ids.filter(
+    (id) => SETTINGS_PROVIDER_IDS.includes(id) || id === "external" || isExternalProviderId(id),
+  );
   const others = ids.length - known.length;
   const text = joinOrNone(known);
   return others > 0 ? `${text} (+${countText(others, "unknown id", "unknown ids")})` : text;
@@ -629,7 +632,7 @@ function settingsSection(
 }
 
 function providerIdText(id: string): string {
-  return PROVIDER_IDS.has(id) ? id : "(other provider)";
+  return PROVIDER_IDS.has(id) || isExternalProviderId(id) ? id : "(other provider)";
 }
 
 function providerListSection(availability: readonly ProviderAvailability[]): ReportSection {
@@ -765,6 +768,7 @@ function rowIdText(
   customs: ReadonlyMap<string, number>,
 ): string {
   const [providerId = "", ...keyParts] = row.id.split(".");
+  if (isExternalProviderId(providerId)) return `external row ${parts(row.id)}`;
   if (!PROVIDER_IDS.has(providerId)) return "(other row)";
   const patterns = PROVIDER_ROW_KEYS[providerId as CanonicalQuotaProviderId].map((key) =>
     key.split("."),
@@ -1262,7 +1266,11 @@ function keyEnvNames(providerId: string): readonly string[] {
 export function debugDetailRules(providerId: string): { shared: DebugRules; own: DebugRules } {
   return {
     shared: { ...SETUP_DETAILS, ...(keyEnvNames(providerId).length > 0 ? API_KEY_DETAILS : {}) },
-    own: PROVIDER_IDS.has(providerId) ? DEBUG_DETAILS[providerId as CanonicalQuotaProviderId] : {},
+    own: isExternalProviderId(providerId)
+      ? { source: oneOf("invalid or unreadable file"), expired_rows: count }
+      : PROVIDER_IDS.has(providerId)
+        ? DEBUG_DETAILS[providerId as CanonicalQuotaProviderId]
+        : {},
   };
 }
 
@@ -1528,7 +1536,14 @@ function statusPayload(
       settingsPath: pathText(params.settings.path, homeDir),
       settingsFileExists: params.settings.exists,
       enabledProviders:
-        off.length === 0 ? "auto" : SETTINGS_PROVIDER_IDS.filter((id) => !off.includes(id)),
+        off.length === 0
+          ? "auto"
+          : [
+              ...SETTINGS_PROVIDER_IDS.filter((id) => !off.includes(id)),
+              ...params.providerAvailability
+                .filter((p) => p.enabled && isExternalProviderId(p.id))
+                .map((p) => p.id),
+            ],
       onlyCurrentModel: settings.words.onlyCurrentModel,
       pricingSnapshotSource: settings.providers.pricing.source,
     },
