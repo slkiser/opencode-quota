@@ -2,27 +2,29 @@
  * OpenCode Quota — Desktop window half (PsychoScript).
  *
  * OpenCode 2.6+ no longer renders the legacy Electron `.cjs` bundle (`dist/gui-experimental.cjs`);
- * it reads a plugin's Desktop GUI from `plugin.toml` and this zero-build `init.js`. This file is
- * the first surface of that migration: the `/quota` command opens the usage window, which reads
- * the quota snapshot from the server half over the `slkiser.opencode-quota` RPC (`Server.RpcAsync`)
- * and draws each provider and its rows with a progress bar. The remaining Desktop surfaces — the
- * side tab, titlebar pill, composer pill, status strip, toasts and the Settings page — port from
- * `src/gui/*` in later steps.
+ * it reads a plugin's Desktop GUI from `plugin.toml` and this zero-build `init.js`. This file
+ * ports the Desktop surfaces: the `/quota` command and usage window, the Quota tab in the
+ * session's side region, the titlebar pill, the pill above the composer, and the status strip at
+ * the window's bottom. They all read the quota snapshot from the server half over the
+ * `slkiser.opencode-quota` RPC (`Server.RpcAsync`) and draw providers and their rows.
  *
  * The server half is unchanged: `src/plugin.ts` registers the slash commands, agent tools and
- * the RPC, and the TUI (`src/tui/*`) still draws the terminal UI.
+ * the RPC, and the TUI (`src/tui/*`) still draws the terminal UI. The full settings-driven
+ * layout, pixel-precise strip pagination and the translated labels from `src/gui/*` follow in
+ * later steps; this half draws every provider with a progress bar and the row's own numbers.
  */
 const plugin = require("@opencode/plugin");
 const ui = require("@opencode/ui");
 
 const QUOTA_RPC_ID = "slkiser.opencode-quota";
-/** The window re-checks the snapshot this often while it is open, like the TUI's poll. */
+/** The surfaces re-check the snapshot this often, like the TUI's poll. */
 const POLL_SECONDS = 60;
 
 module.exports = plugin.defineWindow((ctx) => {
   const server = ctx.GetService("Server");
   const sessions = ctx.GetService("Sessions");
   const windows = ctx.GetService("Windows");
+  const toast = ctx.GetService("Toast");
 
   // --- state -----------------------------------------------------------------
   /** The latest `QuotaSnapshot`, or null before the first answer. */
@@ -31,7 +33,9 @@ module.exports = plugin.defineWindow((ctx) => {
   let failure = null;
   /** A read is on the way. */
   let loading = false;
-  /** Fires on every state change; the render memo reads its version. */
+  /** Reset-notice ids already announced as toasts. */
+  const seenNotices = new Set();
+  /** Fires on every state change; every surface's memo reads its version. */
   const changed = ctx.CreateSignal();
   const bump = () => changed.Fire();
 
@@ -41,6 +45,16 @@ module.exports = plugin.defineWindow((ctx) => {
     const resp = await server.RpcAsync(QUOTA_RPC_ID, method, input, { directory });
     if (!resp.ok) throw new Error(resp.error || `HTTP ${resp.status}`);
     return resp.json;
+  }
+
+  /** Announces snapshot reset notices once, as toasts. */
+  function announceResets(snap) {
+    const notices = snap && Array.isArray(snap.resetNotices) ? snap.resetNotices : [];
+    for (const notice of notices) {
+      if (!notice.id || seenNotices.has(notice.id)) continue;
+      seenNotices.add(notice.id);
+      toast.Show({ title: notice.message || "Quota window reset" });
+    }
   }
 
   async function load(directory, sessionID) {
@@ -58,14 +72,15 @@ module.exports = plugin.defineWindow((ctx) => {
     }
   }
 
-  async function refresh(directory, sessionID) {
+  async function refresh(directory, sessionID, reason = "manual") {
     try {
-      const out = await call("refresh", { reason: "manual", sessionID }, directory);
+      const out = await call("refresh", { reason, sessionID }, directory);
       snapshot = out && out.snapshot ? out.snapshot : snapshot;
       failure = null;
     } catch (err) {
       failure = String((err && err.message) || err);
     }
+    announceResets(snapshot);
     bump();
   }
 
@@ -77,7 +92,7 @@ module.exports = plugin.defineWindow((ctx) => {
       : { directory: undefined, sessionID: undefined };
   }
 
-  // --- formatting ------------------------------------------------------------
+  // --- data helpers ----------------------------------------------------------
   function formatAmount(amount) {
     if (!amount || typeof amount.decimal !== "string") return "";
     const value = amount.decimal;
@@ -102,23 +117,69 @@ module.exports = plugin.defineWindow((ctx) => {
     return "";
   }
 
-  /** A thin bar of `percentRemaining`, clamped to 0..100. */
-  function progressBar(row) {
-    const percent = typeof row.percentRemaining === "number" ? row.percentRemaining : 0;
-    const clamped = Math.max(0, Math.min(100, percent));
-    return ui.box({ h: 6, grow: 1, fill: "surface-3", radius: 3 }, [
-      ui.box({ h: 6, w: `${clamped}%`, fill: "accent", radius: 3 }),
-    ]);
+  /** The row's percent left, clamped to 0..100, or undefined for text-only rows. */
+  function percentOf(row) {
+    if (typeof row.percentRemaining !== "number") return undefined;
+    return Math.max(0, Math.min(100, row.percentRemaining));
   }
 
-  // --- rendering -------------------------------------------------------------
+  /** A row's level tone from its percent, as the composer pill colors it. */
+  function toneOf(percent) {
+    if (percent === undefined) return undefined;
+    if (percent <= 5) return "danger";
+    if (percent <= 25) return "warning";
+    return "success";
+  }
+
+  /** The fill token for a row's bar. */
+  function barFill(percent) {
+    const tone = toneOf(percent);
+    if (tone === "danger") return "status-danger";
+    if (tone === "warning") return "status-warning";
+    return "accent";
+  }
+
+  /** The provider's primary row, else its first row. */
+  function primaryRow(provider) {
+    const rows = provider.rows || [];
+    return rows.find((row) => row.prominence === "primary") || rows[0];
+  }
+
+  function providers() {
+    return snapshot && Array.isArray(snapshot.providers) ? snapshot.providers : [];
+  }
+
+  /** The row the composer pill shows: the current model's, else the first provider's. */
+  function composerRow() {
+    const list = providers();
+    if (list.length === 0) return undefined;
+    const current = snapshot.currentModelProviderIds;
+    if (current && current.length > 0) {
+      const serving = list.find((provider) => current.includes(provider.providerId));
+      if (serving) return { provider: serving, row: primaryRow(serving) };
+    }
+    const first = list[0];
+    return { provider: first, row: primaryRow(first) };
+  }
+
+  // --- UI helpers ------------------------------------------------------------
+  /** A thin bar of `percent`, clamped to 0..100. Grows to its parent when `grow`. */
+  function progressBar(percent, grow) {
+    const clamped = Math.max(0, Math.min(100, percent ?? 0));
+    const track = grow
+      ? { h: 6, grow: 1, fill: "surface-3", radius: 3 }
+      : { h: 6, w: 120, fill: "surface-3", radius: 3 };
+    return ui.box(track, [ui.box({ h: 6, w: `${clamped}%`, fill: barFill(percent), radius: 3 })]);
+  }
+
+  /** One provider and its rows, for the sidebar tab and the usage window. */
   function providerBlock(provider) {
     const rows = (provider.rows || []).map((row) =>
-      ui.row({ gap: 8, align: "center", py: 6 }, [
+      ui.row({ gap: 8, align: "center", py: 5 }, [
         ui.text(row.label || row.id, { size: 13 }),
         ui.spacer(),
         ui.text(rowValue(row), { size: 13, color: "text-weak" }),
-        progressBar(row),
+        progressBar(percentOf(row), true),
       ]),
     );
     return ui.col({ gap: 2 }, [
@@ -132,23 +193,108 @@ module.exports = plugin.defineWindow((ctx) => {
     ]);
   }
 
-  function body() {
+  /** The shared content of the sidebar tab and the usage window. */
+  function content() {
     if (loading && !snapshot) {
-      return ui.col({ pad: 16, gap: 8 }, [ui.shimmer("Checking quota…")]);
+      return ui.col({ pad: 12, gap: 8 }, [ui.shimmer("Checking quota…")]);
     }
     if (failure && !snapshot) {
-      return ui.col({ pad: 16, gap: 8 }, [
+      return ui.col({ pad: 12, gap: 8 }, [
         ui.text("Could not read quota", { color: "status-danger", weight: "semibold" }),
         ui.text(failure, { size: 12, color: "text-weak" }),
       ]);
     }
-    if (!snapshot || !Array.isArray(snapshot.providers) || snapshot.providers.length === 0) {
-      return ui.col({ pad: 16 }, [ui.text("No quota providers yet.", { color: "text-weak" })]);
+    const list = providers();
+    if (list.length === 0) {
+      return ui.col({ pad: 12 }, [ui.text("No quota providers yet.", { color: "text-weak" })]);
     }
-    return ui.col({ gap: 12 }, snapshot.providers.map(providerBlock));
+    return ui.col({ gap: 12 }, list.map(providerBlock));
   }
 
-  // --- window + command ------------------------------------------------------
+  /** The bottom strip: one compact item per provider. */
+  function stripContent() {
+    const list = providers();
+    if (list.length === 0) {
+      return ui.row({ gap: 6, px: 8, py: 4 }, [
+        ui.text(failure ? "Quota: check failed" : "Quota: no providers", {
+          size: 12,
+          color: "text-weak",
+        }),
+      ]);
+    }
+    const items = list.map((provider) => {
+      const row = primaryRow(provider);
+      const percent = row ? percentOf(row) : undefined;
+      const value = row ? rowValue(row) : "";
+      const text = `${provider.label}${value ? ` ${value}` : percent !== undefined ? ` ${percent}%` : ""}`;
+      return ui.row({ gap: 6, align: "center" }, [
+        ui.text(text, { size: 12, color: "text-weak" }),
+        progressBar(percent, false),
+      ]);
+    });
+    return ui.row({ gap: 16, px: 8, py: 4 }, items);
+  }
+
+  function openUsage() {
+    const { directory, sessionID } = routed();
+    windows.Open("usage");
+    load(directory, sessionID);
+  }
+
+  // --- surfaces --------------------------------------------------------------
+  // 1. The Quota tab in the session's side region.
+  ctx.AddPanel({
+    id: "quota",
+    title: "Quota",
+    description: "Quota and usage for this session",
+    icon: "circle-check",
+    order: 100,
+    render: (view) => view.Memo("quota-panel", changed.Version(), () => content()),
+  });
+
+  // 2. The titlebar pill (the collapsed sidebar).
+  ctx.AddTitlebarItem({
+    id: "quota-titlebar",
+    show: () => {
+      const list = providers();
+      if (list.length === 0) return null;
+      const row = primaryRow(list[0]);
+      const percent = row ? percentOf(row) : undefined;
+      const label =
+        percent !== undefined
+          ? `${list[0].label} ${Math.round(percent)}%`
+          : `${list[0].label} ${rowValue(row)}`;
+      return { label: label.trim(), icon: "circle-check", pressed: false };
+    },
+    run: () => openUsage(),
+  });
+
+  // 3. The pill above the composer (the current model's limit).
+  ctx.AddComposerPill({
+    id: "quota-composer",
+    show: () => {
+      const pick = composerRow();
+      if (!pick || !pick.row) return null;
+      const percent = percentOf(pick.row);
+      const value = percent !== undefined ? `${Math.round(percent)}%` : rowValue(pick.row);
+      return {
+        label: `${pick.provider.label} ${value}`.trim(),
+        icon: "circle-check",
+        tone: toneOf(percent),
+        title: "OpenCode Quota",
+      };
+    },
+    run: () => openUsage(),
+  });
+
+  // 4. The status strip at the window's bottom.
+  ctx.AddSlot({
+    id: "quota-status",
+    at: "window.bottom",
+    render: (view) => view.Memo("quota-strip", changed.Version(), () => stripContent()),
+  });
+
+  // 5. The usage window.
   ctx.AddWindow({
     id: "usage",
     title: "Quota",
@@ -171,11 +317,12 @@ module.exports = plugin.defineWindow((ctx) => {
             }),
           ]),
           ui.divider(),
-          ui.box({ grow: 1, scrollY: true, pad: 16 }, [body()]),
+          ui.box({ grow: 1, scrollY: true, pad: 16 }, [content()]),
         ]),
       ),
   });
 
+  // 6. The /quota command.
   ctx.AddCommand({
     id: "quota",
     title: "Quota: usage and limits",
@@ -183,25 +330,27 @@ module.exports = plugin.defineWindow((ctx) => {
     keywords: "usage limits tokens cost",
     group: "OpenCode Quota",
     slash: { description: "Show quota and usage" },
-    run: () => {
-      const { directory, sessionID } = routed();
-      windows.Open("usage");
-      load(directory, sessionID);
-    },
+    run: () => openUsage(),
   });
 
-  // Keep the window's data fresh while it is open, and re-read when the routed session changes.
+  // --- keep data fresh -------------------------------------------------------
+  // Load once at startup so the pills and strip have data before /quota is run.
+  task.spawn(() => {
+    const { directory, sessionID } = routed();
+    load(directory, sessionID);
+  });
+
+  // Refresh on a poll, so every surface stays current without a manual check.
   task.spawn(async () => {
+    await task.wait(POLL_SECONDS);
     while (true) {
-      await task.wait(POLL_SECONDS);
-      if (!windows.IsOpen("usage")) continue;
       const { directory, sessionID } = routed();
-      refresh(directory, sessionID);
+      await refresh(directory, sessionID, "poll");
+      await task.wait(POLL_SECONDS);
     }
   });
 
   sessions.RoutedChanged.Connect(() => {
-    if (!windows.IsOpen("usage")) return;
     const { directory, sessionID } = routed();
     load(directory, sessionID);
   });
