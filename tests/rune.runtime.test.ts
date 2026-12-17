@@ -69,7 +69,7 @@ type Call = {
 };
 type Tree = { text?: string; onPress?: () => void; children?: Tree[] };
 
-function host(initial: RuneSession | null = first) {
+function host(initial: RuneSession | null = first, selectedServer: string | null = null) {
   let session = initial;
   const routed = signal<RuneSession | undefined>();
   const updated = signal<RuneSession>();
@@ -85,6 +85,7 @@ function host(initial: RuneSession | null = first) {
   const withdrawn = vi.fn();
   const contribution = { Refresh: redraw, Withdraw: withdrawn };
   const services: RuneServices = {
+    Servers: { Current: () => session?.serverId ?? selectedServer },
     Sessions: { Routed: () => session, RoutedChanged: routed, Changed: updated },
     Server: {
       Connected: connected,
@@ -286,6 +287,57 @@ describe("shipped Rune window in a restricted VM", () => {
     h.dispose();
   });
 
+  it("renders local window.bottom slot keys and rejects remote keys even for matching sessions", async () => {
+    const h = host();
+    h.calls[0].finish(answer("Local"));
+    await settle();
+    for (const server of ["sidecar", "local"]) {
+      expect(JSON.stringify(h.strip({ server, ...props }))).toContain("Local");
+    }
+    for (const server of ["http://remote:4096", "https://remote:4096", "ssh:other"]) {
+      expect(h.strip({ server, ...props })).toBeNull();
+    }
+    expect(h.strip({ server: "sidecar", ...props, directory: "/other" })).toBeNull();
+    h.dispose();
+  });
+
+  it("shows the Home strip for selected projects and drafts without sending their directory", async () => {
+    const h = host(null);
+    h.calls[0].finish(answer("Home", 1, { "statusLine.home": true }));
+    await settle();
+    expect(h.calls[0].options).toEqual({ server: "local", timeout: 60 });
+    expect(JSON.stringify(h.strip({ server: "sidecar", directory: "/selected" }))).toContain(
+      "Home",
+    );
+    expect(h.strip({ server: "http://remote:4096", directory: "/selected" })).toBeNull();
+    expect(h.strip({ server: "sidecar", ...props })).toBeNull();
+    h.dispose();
+  });
+
+  it.each(["session", "draft"])(
+    "keeps local quota active when a remote %s disconnects",
+    async (kind) => {
+      const remote = "http://remote:4096";
+      const h = host(kind === "session" ? { ...first, serverId: remote } : null, remote);
+      h.calls[0].finish(answer("Local"));
+      await settle();
+      h.connected.emit(false);
+      expect(h.title.show()?.label).toContain("Local");
+      h.commands.quota.run();
+      expect(h.open).toHaveBeenCalledWith("quota");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(h.calls[1]).toMatchObject({
+        method: "snapshot",
+        input: {},
+        options: { server: "local", timeout: 60 },
+      });
+      h.connected.emit(true);
+      expect(h.calls).toHaveLength(2);
+      h.dispose();
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
   it("sends neither remote session nor remote folder to the local server", async () => {
     const h = host({ ...first, serverId: "ssh:remote", directory: "/private" });
     h.commands.refresh.run();
@@ -427,6 +479,70 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(h.redraw).toHaveBeenCalledTimes(redraws);
     expect(h.calls).toHaveLength(2);
     expect(h.show).not.toHaveBeenCalled();
+  });
+
+  it("dismisses a persistent all-provider error after the configured seconds", async () => {
+    const h = host();
+    const snapshot = answer("Offline", 1, { "toast.seconds": 2, "toast.afterReply": "off" });
+    snapshot.providers[0].error = { code: "network" };
+    h.calls[0].finish(snapshot);
+    await settle();
+    h.emit("session.execution.succeeded", { sessionID: "a", eventLocation: { directory: "/one" } });
+    h.calls[1].finish(snapshot);
+    await settle();
+    expect(h.show).toHaveBeenCalledWith(expect.objectContaining({ variant: "error", duration: 2 }));
+    const dismiss = h.show.mock.results[0].value.Dismiss;
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(dismiss).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    h.dispose();
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps queued reset notices and visible toasts across routes without showing stale turns", async () => {
+    const h = host();
+    const values = { "toast.resetNotice": "all", "toast.afterReply": "always" };
+    h.calls[0].finish(answer("First", 1, values));
+    await settle();
+    const eventLocation = { directory: "/one" };
+    h.emit("session.execution.succeeded", { sessionID: "a", eventLocation });
+    const snapshot = answer("First", 2, values);
+    snapshot.resetNotices.push({
+      id: "waiting",
+      atMs: Date.now(),
+      rowId: "openai.week",
+      providerId: "openai",
+      label: "Weekly",
+      window: "week",
+      percentRemaining: 100,
+    });
+    h.emit(changed, { snapshot, eventLocation });
+    expect(h.show).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    h.route({ ...first, id: "b", directory: "/two" });
+    h.calls[2].finish(answer("Second", 1, values));
+    await settle();
+    expect(h.show).toHaveBeenCalledTimes(1);
+    h.calls[1].finish(snapshot);
+    await settle();
+    expect(h.show).toHaveBeenCalledTimes(1);
+    expect(h.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Quota available",
+        description: expect.stringContaining("First"),
+      }),
+    );
+    const dismiss = h.show.mock.results[0].value.Dismiss;
+    h.route(first);
+    h.calls[3].finish(snapshot);
+    await settle();
+    expect(h.show).toHaveBeenCalledTimes(1);
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(h.listeners()).toBe(11);
+    h.dispose();
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("uses shared turn triggers and announces a reset once, after the pending turn", async () => {

@@ -6,20 +6,45 @@
 
 let segmenter: Intl.Segmenter | undefined;
 
-/** Join marks, emoji modifiers, flag pairs and zero-width-joiner sequences on small hosts. */
+// Hangul syllable types, including the two extended Jamo blocks.
+function hangul(char: string) {
+  const code = char.charCodeAt(0);
+  if (code < 0x1100) return;
+  if (code <= 0x115f || (code >= 0xa960 && code <= 0xa97c)) return "L";
+  if (code <= 0x11a7 || (code >= 0xd7b0 && code <= 0xd7c6)) return "V";
+  if (code <= 0x11ff || (code >= 0xd7cb && code <= 0xd7fb)) return "T";
+  if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 === 0 ? "LV" : "LVT";
+}
+
+type Hangul = ReturnType<typeof hangul>;
+
+/** UAX #29 GB6–GB8, applied to adjacent code points. */
+function joinsHangul(before: Hangul, next: Hangul): boolean {
+  if (before === "L") return next === "L" || next === "V" || next === "LV" || next === "LVT";
+  if (before === "LV" || before === "V") return next === "V" || next === "T";
+  return (before === "LVT" || before === "T") && next === "T";
+}
+
+const REGIONAL_INDICATOR = /^[\u{1F1E6}-\u{1F1FF}]$/u;
+
+/** Join marks, emoji modifiers, flag pairs, Hangul and zero-width-joiner sequences on small hosts. */
 export function fallbackGraphemes(text: string): { segment: string }[] {
   const groups: { segment: string }[] = [];
+  let previous: Hangul;
   for (const char of text) {
+    const next = hangul(char);
     const last = groups[groups.length - 1];
     if (
       last &&
       (/[\p{Mark}\p{Emoji_Modifier}\u200D\u{E0020}-\u{E007F}]/u.test(char) ||
         last.segment.endsWith("\u200D") ||
         (char === "\n" && last.segment === "\r") ||
-        (/^\p{Regional_Indicator}$/u.test(last.segment) && /\p{Regional_Indicator}/u.test(char)))
+        joinsHangul(previous, next) ||
+        (REGIONAL_INDICATOR.test(char) && REGIONAL_INDICATOR.test(last.segment)))
     )
       last.segment += char;
     else groups.push({ segment: char });
+    previous = next;
   }
   return groups;
 }

@@ -62,7 +62,7 @@ Una sola entrada carga tanto el servidor como la TUI.
 ## Funciones
 
 - **TUI** — Un panel lateral, una línea de estado debajo del cuadro de mensajes, notificaciones y la ventana `/quota`.
-- **Desktop** (experimental, OpenCode `2.2.0+`) — Una pestaña lateral de Quota, indicadores compactos, una barra inferior, notificaciones y una página de ajustes. Usa el comando **Quota** para ver el uso y los límites.
+- **Desktop** (experimental, OpenCode `2.6.0+`) — Consulta tus límites en el panel lateral de Quota, la barra de título, el cuadro de mensaje y la barra inferior. Las notificaciones de Quota respetan tus ajustes.
 - **Web** — `/quota`, `/quota_usage` y `/quota_status` publican informes en el chat. La IA nunca los ve.
 - **Terminal** — Consulta tu cuota incluso con OpenCode cerrado.
 
@@ -77,7 +77,7 @@ Para scripts y barras de estado, Quota también ofrece [salida JSON, un archivo 
 | `/quota_status` | Plugin | Inicios de sesión, proveedores, precios y avisos de configuración |
 | `/quota_settings` | Settings | Solo en la TUI |
 
-**Desktop** — Abre **Quota** desde la paleta de comandos o ve a **Settings → Quota** para configurarlo.  
+**Desktop** — Abre **Quota** desde la paleta de comandos para ver tus límites y consultar a los proveedores al momento. El panel y el indicador del cuadro de mensaje corresponden a la sesión local actual.<br>
 **Web** — Solo informes en el chat. Tanto en Desktop como en Web, los comandos con barra publican informes sin generar una respuesta de la IA.
 
 **Períodos de uso** — `today` (por defecto), `24h`, `7d`, `30d`, `90d`, `all`, `session` (incluidos los subagentes) o `between YYYY-MM-DD YYYY-MM-DD`.
@@ -99,9 +99,9 @@ Consulta [las diferencias entre los comandos de terminal](../troubleshooting.md#
 
 ## Ajustes
 
-Abre `/quota_settings` en la TUI o **Settings → Quota** en Desktop. Los cambios se aplican a todas las instancias abiertas de OpenCode.
+Abre `/quota_settings` en la TUI para configurar Quota tanto en la TUI como en Desktop. Los cambios se aplican a todas las instancias abiertas de OpenCode.
 
-Ambas interfaces guardan los ajustes en `opencode-quota/settings.jsonc` dentro de la carpeta de configuración de OpenCode y conservan tus comentarios. Edita el archivo directamente para configurar proveedores personalizados, la ruta de Claude CLI o la ruta de exportación.
+La TUI guarda los ajustes en `opencode-quota/settings.jsonc` dentro de la carpeta de configuración de OpenCode y conserva tus comentarios. Edita el archivo directamente para configurar proveedores personalizados, la ruta de Claude CLI o la ruta de exportación.
 
 La marca `┃` en la barra indica dónde estarías si consumieras la cuota a un ritmo constante hasta el restablecimiento. Desactiva **Even-use mark** (`layout.evenUse`) para ocultarla.
 
@@ -194,7 +194,7 @@ Ejecuta `/quota_status` para comprobar tus inicios de sesión, proveedores y pre
 | Plugin complementario de Cursor o Google | Colócalo **antes** de `@slkiser/opencode-quota` en `opencode.json`. |
 | No se encuentra `claude` o `bl` | Comprueba el [entorno del servicio](../troubleshooting.md#service-environment). |
 | `/quota_usage` está vacío | Primero inicia OpenCode y usa un modelo. |
-| Falta la interfaz en Desktop | Usa OpenCode `2.2.0+` y activa Quota en **Settings → Extensions → Plugins**. Web no tiene interfaz para plugins. |
+| Falta la interfaz en Desktop | Usa OpenCode `2.6.0+` y activa Quota en **Settings → Extensions → Plugins**. Web no tiene interfaz para plugins. |
 
 [Más soluciones](../troubleshooting.md)
 

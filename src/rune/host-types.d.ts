@@ -81,6 +81,7 @@ export type RunePill = {
 export type RuneRender = (view: RuneView, props: RuneProps) => RuneNode | null;
 export type RuneServices = {
   Server: RuneServer;
+  Servers: { Current(): string | null };
   Sessions: {
     Routed(): RuneSession | null;
     RoutedChanged: RuneSignal<RuneSession | undefined>;

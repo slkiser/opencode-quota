@@ -75,6 +75,25 @@ describe("headless display", () => {
     }
   });
 
+  it("keeps Hangul syllables and consecutive flag pairs intact without a segmenter", () => {
+    const line = "각ᄀ가ᅡᆨᆨ가ᅡᆨ각ᆨᄀ가ᄀ각🇫🇷🇺🇸🇯";
+    const expected = [...new Intl.Segmenter("en", { granularity: "grapheme" }).segment(line)].map(
+      (part) => part.segment,
+    );
+    const width = columnsOf(line);
+    const cuts = Array.from({ length: width + 1 }, (_, i) => sliceColumns(line, i));
+    vi.stubGlobal("Intl", undefined);
+    try {
+      expect(columnsOf("각")).toBe(2);
+      expect(sliceColumns("각", 2)).toBe("각");
+      expect(fallbackGraphemes(line).map((part) => part.segment)).toEqual(expected);
+      expect(columnsOf(line)).toBe(width);
+      expect(cuts.map((_, i) => sliceColumns(line, i))).toEqual(cuts);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("retains an edit back to the old value while Save waits", async () => {
     let finish!: () => void;
     let saved = false;

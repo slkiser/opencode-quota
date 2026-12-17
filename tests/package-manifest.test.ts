@@ -96,6 +96,18 @@ function expectSinglePack(job: WorkflowJob): void {
 }
 
 describe("package manifest compatibility", () => {
+  it.each(["de", "es", "fr", "ja", "zh", "zht"])(
+    "keeps the %s Desktop requirements and settings instructions current",
+    async (locale) => {
+      const guide = await text(`../docs/readme/i18n/README.${locale}.md`);
+      expect(guide.match(/`2\.6\.0\+`/gu)).toHaveLength(2);
+      expect(guide).not.toContain("Settings → Quota");
+      expect(guide).toMatch(
+        /^.*\/quota_settings.*TUI.*Desktop|^.*TUI.*\/quota_settings.*Desktop/mu,
+      );
+    },
+  );
+
   it("pins the runtime, toolchain, entrypoints and published files in package.json", () => {
     const pnpmMajor = String(pkg.packageManager).match(/^pnpm@(\d+)\.\d+\.\d+(?:[+-].*)?$/)?.[1];
     expect(Number(pnpmMajor)).toBeGreaterThanOrEqual(11);

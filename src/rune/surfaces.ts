@@ -203,64 +203,93 @@ export function addSurfaces(desktop: Desktop) {
   ];
 }
 
-export function watchToasts(
-  ctx: RuneContext,
-  scope: Scope,
-  quota: GuiQuota,
-  listen: ReturnType<typeof localEvents>,
-  active: () => boolean,
-) {
+/** Turn listeners follow the route. Visible toasts and reset history belong to the local connection. */
+export function createWindowToasts(ctx: RuneContext) {
   const toast = ctx.GetService("Toast");
   const sessions = ctx.GetService("Sessions");
-  const { directory, sessionID } = scope;
-  const snapshot = () => quota.snapshot(directory, sessionID);
+  type Route = { scope: Scope; quota: GuiQuota; active(): boolean };
+  let route: Route | undefined;
+  const snapshot = () => route?.quota.snapshot(route.scope.directory, route.scope.sessionID);
   const pending = new Set<() => void>();
+  const waiting = new Set<() => void>();
   const toasts = createToasts({
     quota: {
       snapshot,
-      async refresh(reason) {
-        await quota.refresh(directory, sessionID, reason);
-        return active() && !quota.failure(directory) ? snapshot() : undefined;
+      async refresh(reason, id) {
+        const started = route;
+        if (!started || !started.active() || id !== started.scope.sessionID) return;
+        const { scope, quota } = started;
+        // Release queued reset notices on navigation even if the old request is still pending.
+        let release!: () => void;
+        const detached = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        waiting.add(release);
+        try {
+          await Promise.race([quota.refresh(scope.directory, id, reason), detached]);
+          if (started === route && started.active() && !quota.failure(scope.directory))
+            return snapshot();
+        } finally {
+          waiting.delete(release);
+        }
       },
     },
     display: (value) => surfaceSettings(value ?? snapshot()),
     terminalWidth: () => 66,
     isChildSession: () => !!sessions.Routed()?.parentId,
+    allFailKey: () => route?.scope.directory ?? "",
     show({ title, message, variant, duration }) {
-      if (!active()) return;
+      if (!route) return;
       const handle = toast.Show({
         title: title ?? en["toast.title"],
         description: message,
         duration: duration / 1000,
         variant: variant === "success" ? "success" : variant === "info" ? "default" : "error",
       });
+      // Desktop ignores duration and keeps error toasts until explicitly dismissed.
       const dismiss = () => {
+        pending.delete(dismiss);
         clearTimeout(timer);
         handle.Dismiss();
       };
-      const timer = setTimeout(() => pending.delete(dismiss), duration);
+      const timer = setTimeout(dismiss, duration);
       pending.add(dismiss);
     },
   });
 
-  const stop = listenForTurns(
-    (type, handler) =>
-      listen(type, scope, (data) => {
-        if (active() && data.sessionID === sessionID) handler({ data, location: { directory } });
-      }),
-    {
-      afterTurn: (trigger, id) => {
-        void toasts.afterTurn(trigger, id);
-      },
-      stepEnded: (id) => {
-        void quota.refresh(directory, id, "turn");
-      },
-    },
-  );
   return {
     notices: toasts.showResetNotices,
-    stop() {
-      stop();
+    watch(
+      scope: Scope,
+      quota: GuiQuota,
+      listen: ReturnType<typeof localEvents>,
+      active: () => boolean,
+    ) {
+      route = { scope, quota, active };
+      const { directory, sessionID } = scope;
+      const stop = listenForTurns(
+        (type, handler) =>
+          listen(type, scope, (data) => {
+            if (active() && data.sessionID === sessionID)
+              handler({ data, location: { directory } });
+          }),
+        {
+          afterTurn: (trigger, id) => {
+            void toasts.afterTurn(trigger, id);
+          },
+          stepEnded: (id) => {
+            void quota.refresh(directory, id, "turn");
+          },
+        },
+      );
+      return () => {
+        route = undefined;
+        stop();
+        for (const release of waiting) release();
+        waiting.clear();
+      };
+    },
+    dispose() {
       toasts.cancel();
       for (const dismiss of pending) dismiss();
       pending.clear();
