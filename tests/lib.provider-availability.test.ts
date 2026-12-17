@@ -10,11 +10,8 @@ import { createRuntimeProviderIdResolver } from "../src/lib/runtime-provider-ids
 function makeCtx(params: { ids?: string[]; error?: Error }) {
   const providers = params.error
     ? vi.fn().mockRejectedValue(params.error)
-    : vi.fn().mockResolvedValue({
-        data: { providers: (params.ids ?? []).map((id) => ({ id })) },
-      });
-  const client = { config: { providers } } as any;
-  return { client, resolveRuntimeProviderIds: createRuntimeProviderIdResolver(client) } as any;
+    : vi.fn().mockResolvedValue(params.ids ?? []);
+  return { providers, resolveRuntimeProviderIds: createRuntimeProviderIdResolver(providers) };
 }
 
 function available(providerId: CanonicalQuotaProviderId, ids: string[]): Promise<boolean> {
@@ -71,6 +68,7 @@ describe("provider availability", () => {
 
   it("reuses one runtime-provider snapshot across concurrent availability checks", async () => {
     const ctx = makeCtx({ ids: ["copilot", "openai"] });
+    expect(ctx.providers).not.toHaveBeenCalled();
 
     await expect(
       Promise.all(
@@ -79,7 +77,7 @@ describe("provider availability", () => {
         ),
       ),
     ).resolves.toEqual([true, true]);
-    expect(ctx.client.config.providers).toHaveBeenCalledOnce();
+    expect(ctx.providers).toHaveBeenCalledOnce();
   });
 
   it("shares a rejected lookup while keeping each caller's fallback policy", async () => {
@@ -91,6 +89,6 @@ describe("provider availability", () => {
         isCanonicalProviderAvailable({ ctx, providerId: "openai", fallbackOnError: true }),
       ]),
     ).resolves.toEqual([false, true]);
-    expect(ctx.client.config.providers).toHaveBeenCalledOnce();
+    expect(ctx.providers).toHaveBeenCalledOnce();
   });
 });

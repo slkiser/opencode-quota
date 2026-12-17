@@ -35,11 +35,7 @@ describe("CLI reports", () => {
   async function hostFor(providerIds: string[] = []): Promise<ProviderSourceHost> {
     const loaded = await loadSettings();
     return {
-      client: {
-        config: {
-          providers: async () => ({ data: { providers: providerIds.map((id) => ({ id })) } }),
-        },
-      },
+      listProviderIds: async () => providerIds,
       workspaceRoot: workspaceDir,
       locationDirectory: workspaceDir,
       settings: () => loaded,
@@ -186,10 +182,7 @@ describe("CLI reports", () => {
         id: "copilot",
         cachePolicy: { kind: "account-neutral" as const },
         isAvailable: vi.fn(async (ctx: any) => {
-          const response = await ctx.client.config.providers();
-          return response.data.providers.some(
-            (item: { id: string }) => item.id === "github-copilot",
-          );
+          return (await ctx.resolveRuntimeProviderIds()).has("github-copilot");
         }),
         fetch: vi
           .fn()

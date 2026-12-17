@@ -138,15 +138,7 @@ describe("resolveQuotaResetRetryDelayMs", () => {
     makeProvider("zai", [window("5h", 0, at(90 * MINUTE_MS))], (model) => model.includes("glm"));
   const WAIT_FOR_ZAI = 90 * MINUTE_MS + QUOTA_RESET_RETRY_BUFFER_MS;
   const sourceHost = {
-    client: {
-      config: {
-        providers: async () => ({
-          data: {
-            providers: [{ id: "zai-coding-plan" }, { id: "gateway-a" }, { id: "gateway-b" }],
-          },
-        }),
-      },
-    },
+    listProviderIds: async () => ["zai-coding-plan", "gateway-a", "gateway-b"],
     workspaceRoot: process.cwd(),
     // The test file's own temp home (tests/setup.ts).
     locationDirectory: process.env.HOME!,

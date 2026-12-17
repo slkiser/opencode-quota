@@ -166,8 +166,7 @@ describe("quick look: short text", () => {
       "● Z.ai",
       "  5h 30% left runs out in 1h 5m",
       "  $12.50",
-      "● Custom providers (T…",
-      "  Monthly 64% left  $3.39",
+      "● Team  Monthly 64% left  $3.39",
     ]);
   });
 

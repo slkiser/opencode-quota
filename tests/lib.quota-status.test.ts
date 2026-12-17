@@ -2287,8 +2287,6 @@ describe("renderQuotaStatusReport", () => {
 });
 
 describe("statusReport", () => {
-  const client = { config: { providers: async () => ({ data: { providers: [] } }) } };
-
   function fakeProvider(
     id: string,
     available: boolean | ((ctx: QuotaProviderContext) => boolean),
@@ -2327,7 +2325,7 @@ describe("statusReport", () => {
     mkdirSync(workspace, { recursive: true });
     const loaded = await loadSettings();
     const host = {
-      client,
+      listProviderIds: async () => [],
       workspaceRoot: workspace,
       locationDirectory: workspace,
       settings: () => loaded,

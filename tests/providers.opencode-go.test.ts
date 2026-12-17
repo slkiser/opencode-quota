@@ -382,7 +382,7 @@ function goStore() {
   return createQuotaStore({
     source: () =>
       loadProviderSource({
-        client: { config: { providers: async () => ({ data: { providers: [] } }) } },
+        listProviderIds: async () => [],
         workspaceRoot: world.root,
         locationDirectory: world.root,
         settings: () => ({
