@@ -18,7 +18,7 @@ import type { QuotaSnapshot, Words } from "../../core/types.js";
 import { columnsOf, padEndColumns, padStartColumns, sliceColumns } from "../../view/columns.js";
 import { type BarShape, checkedAgoText, fit } from "../../view/format.js";
 import { errorWords, type Place, type RowFacts, rowFacts } from "../../view/row-facts.js";
-import { type Group, type RowSettings, visibleGroups } from "../../view/select.js";
+import { type Group, type RowSettings, isCurrentGroup, visibleGroups } from "../../view/select.js";
 import {
   barSegments,
   type Layout,
@@ -178,12 +178,13 @@ function clipped(line: Line, width: number): Line {
 }
 
 /** The provider's line: its name, its plan and `checked` ("checked 4 min ago"), when it has one. */
-function providerLine(group: Group, checked: string | undefined): Line {
+function providerLine(group: Group, checked: string | undefined, current: boolean): Line {
   const indent: Segment = { text: HEADING_INDENT, role: "label" };
   const name: Segment = { text: group.name, role: "provider", bold: true };
   const account: Segment[] = group.account ? [{ text: `  ${group.account}`, role: "account" }] : [];
+  const badge: Segment[] = current ? [{ text: "  current", role: "provider", bold: true }] : [];
   const age: Segment[] = checked ? [{ text: `${WIDE_GAP}${checked}`, role: "value" }] : [];
-  return { id: group.id, segments: [indent, name, ...account, ...age] };
+  return { id: group.id, segments: [indent, name, ...account, ...badge, ...age] };
 }
 
 export function limitsLines(input: LimitsInput): Line[] {
@@ -227,7 +228,13 @@ export function limitsLines(input: LimitsInput): Line[] {
     const okAtMs = snapshot.providers.find(
       (provider) => provider.providerId === group.providerId,
     )?.okAtMs;
-    lines.push(providerLine(group, checkedAgoText(okAtMs, nowMs)));
+    lines.push(
+      providerLine(
+        group,
+        checkedAgoText(okAtMs, nowMs),
+        group.providerId.startsWith("ext-") && isCurrentGroup(snapshot, group),
+      ),
+    );
     const error = errorWords(group, nowMs);
     if (error) {
       lines.push({

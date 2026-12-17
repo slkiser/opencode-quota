@@ -21,6 +21,7 @@ import {
   vendorKeyDetails,
 } from "../providers/result-helpers.js";
 import type { V5Conversion } from "../settings/index.js";
+import { isExternalProviderId } from "../settings/shared.js";
 import { DEFAULT_WORDS } from "../view/format.js";
 import { type RowSettings, type SurfaceRows, visibleGroups } from "../view/select.js";
 import { plainLines } from "../view/text.js";
@@ -34,6 +35,7 @@ import { inspectCursorAuthPresence } from "./cursor-detection.js";
 import { isCursorProviderId } from "./cursor-pricing.js";
 import { sanitizeDisplayText } from "./display-sanitize.js";
 import type { QuotaProvider, QuotaProviderContext } from "./entries.js";
+import { type ExternalProvider, externalProviderAt } from "./external-sources.js";
 import { getMaintainerAnnouncementsSummary } from "./maintainer-announcements.js";
 import { refreshPricesIfDue } from "./modelsdev-pricing.js";
 import { getCredentialSourceDiagnostics } from "./opencode-auth.js";
@@ -168,7 +170,11 @@ async function checkKnownProviders(
   ctx: QuotaProviderContext,
   providerId: string | undefined,
   model?: SessionModel,
-): Promise<{ checks: ProviderCheck[]; snapshots: ProviderSnapshot[] }> {
+): Promise<{
+  checks: ProviderCheck[];
+  snapshots: ProviderSnapshot[];
+  external: ExternalProvider[];
+}> {
   const source = await loadProviderSource(host, model);
   const sourceIds = new Set(source.providers.map((provider) => provider.id));
   const { enabledProviders } = ctx.config;
@@ -198,7 +204,11 @@ async function checkKnownProviders(
     const knownIds = new Set(known.map((provider) => provider.id));
     const snapshot = await store.refresh({ reason: "manual", providerIds: [...knownIds] });
     const checked = snapshot.providers.filter((provider) => knownIds.has(provider.providerId));
-    return { checks, snapshots: [...checked, ...(await Promise.all(setupSnapshots))] };
+    // Empty, expired and invalid files are diagnostic-only. Keep them off quota surfaces.
+    const external =
+      source.external?.providers.filter((file) => !providerId || providerId === file.providerId) ??
+      [];
+    return { checks, snapshots: [...checked, ...(await Promise.all(setupSnapshots))], external };
   } finally {
     await store.dispose();
   }
@@ -240,7 +250,7 @@ export async function statusReport(
 
   const ctx = providerContext(held, loaded, options.sessionModel);
   const { enabledProviders, quotaProviders } = ctx.config;
-  const [{ checks, snapshots }, usage] = await withOpenCodeConfigReadScope(() =>
+  const [{ checks, snapshots, external }, usage] = await withOpenCodeConfigReadScope(() =>
     Promise.all([
       checkKnownProviders(held, ctx, options.onlyProviderId, options.sessionModel),
       readRecentUsage(options.nowMs, host.locationDirectory),
@@ -263,6 +273,29 @@ export async function statusReport(
           })
         : undefined,
   }));
+  const checkedAtMs = Date.now();
+  for (const source of external) {
+    const file = externalProviderAt(source, checkedAtMs);
+    snapshots.push(file);
+    availability.push({
+      id: file.providerId,
+      enabled: true,
+      available: true,
+      matchesCurrentModel: currentProviderID
+        ? file.rows.some((row) => row.opencodeProviderId === currentProviderID)
+        : undefined,
+    });
+  }
+  const { off } = loaded.settings.providers;
+  const only = options.onlyProviderId;
+  if (only && isExternalProviderId(only) && (off.includes("external") || off.includes(only))) {
+    availability.push({
+      id: only,
+      enabled: false,
+      available: true,
+      matchesCurrentModel: undefined,
+    });
+  }
   const checkedIds = availability
     .filter((item) => item.enabled && item.available)
     .map((item) => item.id);

@@ -16,6 +16,7 @@ import {
   type CliReport,
 } from "./cli-reports.js";
 import { findGitWorktreeRoot } from "./config-file-utils.js";
+import { externalProviderId } from "./external-sources.js";
 import { usePricingSettings } from "./modelsdev-pricing.js";
 import { createSqliteCredentialSource } from "./opencode-auth-sqlite.js";
 import { bindCredentialSource } from "./opencode-auth.js";
@@ -215,10 +216,13 @@ function withOnlyProvider(
   const loaded = host.settings();
   const providers = {
     ...loaded.settings.providers,
-    off: PROVIDER_IDS.filter((id) => id !== offProviderId(providerId)),
+    off: [
+      ...PROVIDER_IDS.filter((id) => id !== offProviderId(providerId)),
+      ...loaded.settings.providers.off.filter((id) => id === "external" || id.startsWith("ext-")),
+    ],
   };
   const only = { ...loaded, settings: { ...loaded.settings, providers } };
-  return { ...host, settings: () => only };
+  return { ...host, onlyProviderId: providerId, settings: () => only };
 }
 
 function writeLine(stream: Pick<NodeJS.WriteStream, "write">, message: string): void {
@@ -297,7 +301,10 @@ async function runCliCommand(
     return 0;
   }
 
-  const providerId = parsed.providerId ? getCanonicalQuotaProviderId(parsed.providerId) : undefined;
+  const providerId = parsed.providerId
+    ? (getCanonicalQuotaProviderId(parsed.providerId) ??
+      (await externalProviderId(parsed.providerId)))
+    : undefined;
   if (parsed.providerId && !providerId) {
     writeLine(stderr, `Unknown provider: ${parsed.providerId}`);
     return 1;

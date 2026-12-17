@@ -34,6 +34,7 @@ import {
 } from "../view/row-facts.js";
 import {
   compactName,
+  isCurrentGroup,
   type Group,
   pickRow,
   statusGroups,
@@ -231,7 +232,7 @@ export function currentModelPick(
   if (!current || current.length === 0) return undefined;
   const place = { percent: "words", pace: "all" } as const;
   return pickedGroups(snapshot, settings, "statusLine", nowMs, place).find((group) =>
-    current.includes(group.providerId),
+    isCurrentGroup(snapshot, group),
   );
 }
 

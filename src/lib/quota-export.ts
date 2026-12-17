@@ -119,7 +119,7 @@ function rowEntry(providerId: string, providerLabel: string, row: QuotaRow): Quo
     resultType: row.type,
     acquisitionMethod: row.method,
     ownership:
-      providerId === QUOTA_PROVIDERS_AGGREGATE_ID
+      providerId === QUOTA_PROVIDERS_AGGREGATE_ID || providerId.startsWith("ext-")
         ? ("user_configured" as const)
         : ("maintained" as const),
     authority: row.authority,

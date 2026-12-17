@@ -68,9 +68,8 @@ function modelRows(snapshot: QuotaSnapshot, provider: ProviderSnapshot): QuotaRo
 /**
  * The retry delay for a limit error on `event.model`, or undefined to keep OpenCode's decision.
  * The store asks the providers serving the model again at once (a retry refresh skips the minimum
- * interval, except a provider's own `minIntervalMs`), and its answer names them and the rows that
- * serve the model:
- * the limit error itself shows the quota changed, so only rows read for this retry count. A
+ * interval, except a provider's own `minIntervalMs`).
+ * Built-ins must answer during the retry. Local files can have been published just before it. A
  * provider with an error counts not at all: the rows it kept for a failed login are old.
  */
 export async function resolveQuotaResetRetryDelayMs(
@@ -87,13 +86,25 @@ export async function resolveQuotaResetRetryDelayMs(
     onlyModelProviders: true,
   });
   const servingIds = snapshot.currentModelProviderIds ?? [];
+  const nowMs = Date.now();
   const freshRows = snapshot.providers
     .filter(
       (provider) =>
         servingIds.includes(provider.providerId) &&
-        (provider.okAtMs ?? 0) >= startedAtMs &&
+        (provider.providerId.startsWith("ext-") || (provider.okAtMs ?? 0) >= startedAtMs) &&
         provider.error === undefined,
     )
-    .flatMap((provider) => modelRows(snapshot, provider));
-  return getQuotaResetRetryDelayMs(freshRows, Date.now());
+    .flatMap((provider) => {
+      const rows = modelRows(snapshot, provider);
+      if (!provider.providerId.startsWith("ext-")) return rows;
+      return rows.filter((row) => {
+        const observed = row.observedAtMs ?? provider.okAtMs ?? 0;
+        return (
+          observed >= startedAtMs - 60_000 &&
+          observed <= nowMs &&
+          (row.expiresAtMs === undefined || row.expiresAtMs > nowMs)
+        );
+      });
+    });
+  return getQuotaResetRetryDelayMs(freshRows, nowMs);
 }

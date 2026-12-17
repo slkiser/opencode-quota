@@ -499,3 +499,71 @@ describe("runCliStatusCommand", () => {
     expect(getCredentialSourceDiagnostics().state).toBe("unbound");
   });
 });
+
+describe("external quota while OpenCode is closed", () => {
+  function publish(id: string, data: unknown) {
+    const dir = join(tempDir, "state", "opencode", "opencode-quota", "sources");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, id + ".json"), JSON.stringify(data));
+  }
+  function balance() {
+    return {
+      version: 1,
+      label: "Junie",
+      updatedAt: new Date().toISOString(),
+      accounts: [
+        {
+          id: "one",
+          rows: [{ id: "credits", label: "Balance", type: "balance", value: "$12.50 left" }],
+        },
+      ],
+    };
+  }
+
+  it("reads live text and user-configured JSON without a saved snapshot, with either id", async () => {
+    publish("junie", balance());
+    publish("other", balance());
+    const text = await run("show", ["--provider", "junie"]);
+    expect(text.stdout).toContain("$12.50 left");
+    const json = await run("show", ["--json", "--provider", "ext-junie"]);
+    expect(Object.keys(JSON.parse(json.stdout).providers)).toEqual(["ext-junie"]);
+    expect(JSON.parse(json.stdout).providers["ext-junie"].entries[0]).toMatchObject({
+      ownership: "user_configured",
+      value: "$12.50 left",
+    });
+    const status = await run("status", ["--json", "--provider", "junie"]);
+    expect(status.code).toBe(0);
+    expect(JSON.parse(status.stdout).liveProbes).toEqual([{ id: "ext-junie", ok: true }]);
+  });
+
+  it("gives built-in names priority and honors individual and global opt-outs", async () => {
+    mockProviders.push(zai());
+    publish("zai", balance());
+    publish("other", balance());
+    expect((await run("show", ["--provider", "zai"])).stdout).not.toContain("Junie");
+    writeSettings({ providers: { off: ["ext-zai"] } });
+    const { stdout } = await run("show", ["--json"]);
+    expect(Object.keys(JSON.parse(stdout).providers)).toEqual(["zai", "ext-other"]);
+    writeSettings({ providers: { off: ["external"] } });
+    expect((await run("show", [])).stdout).not.toContain("Junie");
+    const disabled = await run("status", ["--provider", "ext-zai", "--json"]);
+    expect(JSON.parse(disabled.stdout).providers).toMatchObject([
+      { id: "ext-zai", enabled: false },
+    ]);
+  });
+
+  it("reports expired rows without publishing their text", async () => {
+    publish("junie", { ...balance(), updatedAt: "2001-01-01T00:00:00Z" });
+    const status = await run("status", ["--provider", "ext-junie"]);
+    expect(status.stdout).toContain("expired_rows");
+    expect(status.stdout).not.toContain("$12.50");
+  });
+
+  it("explains malformed sources in status without echoing their contents", async () => {
+    publish("broken", { version: 1, label: "secret-value" });
+    const status = await run("status", ["--provider", "ext-broken"]);
+    expect(status.stdout).toContain("ext-broken");
+    expect(status.stdout).toContain("invalid");
+    expect(status.stdout).not.toContain("secret-value");
+  });
+});

@@ -51,7 +51,7 @@ export function codePointLength(text: string): number {
 }
 
 /** Scrubbed single-line text, or undefined when it is empty or longer than `maxCodePoints`. */
-function cleanText(value: unknown, maxCodePoints: number): string | undefined {
+export function cleanText(value: unknown, maxCodePoints: number): string | undefined {
   if (typeof value !== "string") return undefined;
   const text = sanitizeSingleLineDisplayText(value);
   return text && codePointLength(text) <= maxCodePoints ? text : undefined;

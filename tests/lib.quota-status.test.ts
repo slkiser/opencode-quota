@@ -2421,6 +2421,34 @@ describe("statusReport", () => {
     },
   );
 
+  it("drops rows that expire during a built-in status check from comparable data", async () => {
+    vi.setSystemTime(NOW);
+    vi.stubEnv("XDG_STATE_HOME", join(root, "state"));
+    const dir = join(root, "state", "opencode", "opencode-quota", "sources");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "team.json"),
+      JSON.stringify({
+        version: 1,
+        label: "Team",
+        updatedAt: NOW_ISO,
+        expiresAt: new Date(NOW + 1000).toISOString(),
+        accounts: [{ id: "work", rows: [{ id: "daily", label: "Daily", percentRemaining: 42 }] }],
+      }),
+    );
+    const provider = fakeProvider("zai", true);
+    provider.fetch.mockImplementation(async () => {
+      vi.setSystemTime(NOW + 2000);
+      return answer();
+    });
+    registry.providers = [provider];
+    const { data, text } = await statusData();
+    expect(provider.fetch).toHaveBeenCalledOnce();
+    expect(data.hasComparableProviderData).toBe(false);
+    expect(section(text, "ext-team")).toContain("- rows: 0");
+    expect(section(text, "ext-team")).toContain("- expired_rows: 1");
+  });
+
   it("checks every enabled provider through a store and shows what it returned, secrets hidden", async () => {
     const zaiProvider = zai();
     const openai = fakeProvider("openai", false);

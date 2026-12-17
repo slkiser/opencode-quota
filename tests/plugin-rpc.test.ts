@@ -5,7 +5,7 @@ const CONFIG_PROVIDER_IDS = Object.keys(QUOTA_PROVIDER_CATALOG).map((id) =>
 );
 
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse as parseJsonc } from "jsonc-parser";
@@ -395,6 +395,58 @@ describe("server quota RPC", () => {
     expect(warn).toHaveBeenCalledWith(
       "[opencode-quota] provider names failed: no answer within 2s",
     );
+  });
+
+  it("publishes atomic file replacements and deletion to each session without caching or rechecking built-ins", async () => {
+    const dir = join(folders.stateDir, "opencode-quota", "sources");
+    const path = join(dir, "junie.json");
+    await mkdir(dir, { recursive: true });
+    const publish = async (value: string) => {
+      await writeFile(
+        path + ".tmp",
+        JSON.stringify({
+          version: 1,
+          label: "Junie",
+          updatedAt: new Date().toISOString(),
+          accounts: [{ id: "main", rows: [{ id: "balance", label: "Balance", value }] }],
+        }),
+      );
+      await rename(path + ".tmp", path);
+    };
+    await publish("$10 left");
+    const fetch = vi.fn().mockResolvedValue(copilotAnswer(81));
+    mocks.getProviders.mockReturnValue([provider("copilot", fetch, ACCOUNT_NEUTRAL)]);
+    const { call, emit } = await setupServer();
+    for (const sessionID of ["first", "second"]) {
+      const result = await call("refresh", { reason: "manual", sessionID });
+      expect(JSON.stringify(result)).toContain("$10 left");
+    }
+    const count = fetch.mock.calls.length;
+    expect(await readFile(SNAPSHOT_FILE, "utf8")).not.toContain("ext-junie");
+    const expectChange = async (value?: string) => {
+      await vi.waitFor(
+        () => {
+          const events = emit.mock.calls.map(
+            ([, data]) => (data as { snapshot: QuotaSnapshot }).snapshot,
+          );
+          for (const id of ["first", "second"]) {
+            const latest = events.filter((event) => event.sessionID === id).at(-1);
+            expect(latest).toBeDefined();
+            expect(latest?.providers.find((p) => p.providerId === "ext-junie")?.rows[0]?.text).toBe(
+              value,
+            );
+          }
+        },
+        { timeout: 5000 },
+      );
+      expect(fetch).toHaveBeenCalledTimes(count);
+    };
+    emit.mockClear();
+    await publish("$12.50 left");
+    await expectChange("$12.50 left");
+    emit.mockClear();
+    await rm(path);
+    await expectChange();
   });
 
   it("serves v6 rows from the store, saves them and emits changed", async () => {
@@ -893,6 +945,37 @@ describe("server quota RPC", () => {
       directory: process.env.HOME,
       detectedProviderIds: ["copilot"],
     });
+  });
+
+  it("exports a watched source before the first quota request without fetching built-ins", async () => {
+    const exportPath = join(TEST_RUNTIME_ROOT, "quota-export.json");
+    useSettings({ system: { exportFile: true, exportPath } });
+    const fetch = vi.fn().mockResolvedValue(copilotAnswer(81));
+    mocks.getProviders.mockReturnValue([provider("copilot", fetch, ACCOUNT_NEUTRAL)]);
+    const dir = join(folders.stateDir, "opencode-quota", "sources");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, "junie.json"),
+      JSON.stringify({
+        version: 1,
+        label: "Junie",
+        updatedAt: new Date().toISOString(),
+        accounts: [
+          { id: "main", rows: [{ id: "balance", label: "Balance", value: "$12.50 left" }] },
+        ],
+      }),
+    );
+    await setupServer();
+    await vi.waitFor(
+      async () => {
+        expect(JSON.parse(await readFile(exportPath, "utf8")).providers).toMatchObject({
+          copilot: { status: "unavailable" },
+          "ext-junie": { entries: [{ value: "$12.50 left" }] },
+        });
+      },
+      { timeout: 5000 },
+    );
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("writes the export file from each new snapshot only when the export is enabled", async () => {

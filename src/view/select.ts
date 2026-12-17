@@ -47,7 +47,7 @@ export function visibleRow(row: QuotaRow, names: Readonly<Record<string, string>
 
 /** One provider account on a surface: its title, its rows, and its last error. */
 export type Group = {
-  /** Provider id, or `${providerId} (account)` when it has several accounts. */
+  /** Provider id, qualified by its account for multi-login providers or by stable external account prefix. */
   id: string;
   providerId: string;
   /** "Claude" or "Claude (work)". */
@@ -60,8 +60,20 @@ export type Group = {
   unchecked: boolean;
 };
 
+/** A multi-account provider can serve several OpenCode providers at once. */
+export function isCurrentGroup(
+  snapshot: QuotaSnapshot,
+  group: Pick<Group, "providerId" | "id">,
+): boolean {
+  if (!snapshot.currentModelProviderIds?.includes(group.providerId)) return false;
+  if (!group.providerId.startsWith("ext-")) return true;
+  const prefixes = snapshot.currentModelRowPrefixes?.[group.providerId];
+  return prefixes?.includes(`${group.id}.`) ?? false;
+}
+
 /** Compact surfaces may omit the plan, but CLI quota must still name its source, including after a login alias. */
 export function compactName(group: Group): string {
+  if (group.providerId.startsWith("ext-")) return group.title;
   if (
     group.providerId === "openai" &&
     /(?:^| \()Codex CLI(?:, |\)$|$)/u.test(group.account ?? "")
@@ -91,6 +103,30 @@ export function ordered<T>(
  * (a custom source that failed has none), so the other accounts keep their rows without it.
  */
 function groupsOf(provider: ProviderSnapshot, rows: VisibleRow[]): Group[] {
+  // A publisher may omit a label or give two logins the same one. Its account
+  // prefix is stable across renames, expiration and reordering.
+  if (provider.providerId.startsWith("ext-")) {
+    const groups = new Map<string, Group>();
+    for (const item of rows) {
+      const { id, account } = item.row;
+      const prefix = id.slice(0, id.lastIndexOf("."));
+      let group = groups.get(prefix);
+      if (!group) {
+        group = {
+          id: prefix,
+          providerId: provider.providerId,
+          name: provider.label,
+          account,
+          title: account ? `${provider.label} (${account})` : provider.label,
+          rows: [],
+          unchecked: false,
+        };
+        groups.set(prefix, group);
+      }
+      group.rows.push(item);
+    }
+    return [...groups.values()];
+  }
   const accounts = [...new Set(provider.rows.map((row) => row.account))];
   if (accounts.length === 0) accounts.push(undefined);
   const several = accounts.length > 1;

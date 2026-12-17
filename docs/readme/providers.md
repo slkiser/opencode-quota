@@ -2,7 +2,7 @@
 
 # Providers
 
-Jump to: [Pre-configured providers](#pre-configured-providers) · [Custom providers](#custom-providers) · [API keys](#api-keys) · [Setup notes](#provider-setup-notes)
+Jump to: [Pre-configured providers](#pre-configured-providers) · [External sources](#external-sources) · [Custom providers](#custom-providers) · [API keys](#api-keys) · [Setup notes](#provider-setup-notes)
 
 ## Pre-configured providers
 
@@ -91,6 +91,16 @@ These tables show which plans a vendor sells. Except for Copilot organization/en
 Except for Alibaba Token Plan, which reports one Credits row per team seat, these show only your own member API key's usage, not the whole organization's.
 
 </details>
+
+## External sources
+
+If another plugin or tool already knows your quota, have it write a version 1 JSON file in the `sources/` folder beside `snapshot-v6.json`. OpenCode Quota picks it up automatically. See the [file format](external-integration.md#source-format-version-1) and [copy-paste examples for Claude Code, Junie and Devin](external-integration.md#example-files).
+
+For example, `claude-code.json` can show Claude Code (Work) and Claude Code (Home) independently of the built-in Anthropic provider. `junie.json` can show a balance with no account label. Check a source with `opencode-quota status --provider ext-junie`. To disable Junie, merge the following into [settings.jsonc](configuration.md#where-settings-live). Use `"external"` in place of `"ext-junie"` to disable all external sources.
+
+```json
+{ "providers": { "off": ["ext-junie"] } }
+```
 
 ## Custom providers
 

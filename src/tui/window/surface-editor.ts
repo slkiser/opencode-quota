@@ -90,7 +90,9 @@ export function surfaceEditor(surface: Surface, snapshot?: QuotaSnapshot) {
     const place: Place = { words, nowMs, names: "label", percent: "words" };
     const { name, value, reset } = rowFacts(item, { rows: [item] }, place);
     const original =
-      seats.size > 1 && seats.has(row.id) && row.account ? `${name} (${row.account})` : name;
+      ((seats.size > 1 && seats.has(row.id)) || row.providerId.startsWith("ext-")) && row.account
+        ? `${name} (${row.account})`
+        : name;
     return { original, detail: `${value}${afterPercent(reset, " · ")}` };
   }
 
@@ -121,7 +123,11 @@ export function surfaceEditor(surface: Surface, snapshot?: QuotaSnapshot) {
     if (from >= 0) {
       const index = to(providerIds, from);
       if (index === from) return settings;
-      return setIn(settings, [surface, "providerOrder"], moveTo(providerIds, id, index));
+      return setIn(
+        settings,
+        [surface, "providerOrder"],
+        moveTo(providerIds, id, index, settings[surface].providerOrder),
+      );
     }
     const owner = providers.find((item) => item.rows.some((row) => row.id === id));
     if (!owner) return settings;
@@ -130,7 +136,11 @@ export function surfaceEditor(surface: Surface, snapshot?: QuotaSnapshot) {
     const index = to(rowIds, rowFrom, owner);
     if (index === rowFrom) return settings;
     const path = [surface, "rowOrder", owner.provider.providerId];
-    return setIn(settings, path, moveTo(rowIds, id, index));
+    return setIn(
+      settings,
+      path,
+      moveTo(rowIds, id, index, settings[surface].rowOrder[owner.provider.providerId]),
+    );
   }
 
   /** The provider's window set to the choice `next` picks from its choices and current window. */
@@ -312,8 +322,18 @@ export function dropIndex(from: number, heights: readonly number[], pointer: num
   return from;
 }
 
-function moveTo(order: readonly string[], id: string, index: number): string[] {
+function moveTo(
+  order: readonly string[],
+  id: string,
+  index: number,
+  saved: readonly string[] = [],
+): string[] {
   const next = order.filter((item) => item !== id);
   next.splice(index, 0, id);
+  // Refill only visible slots. Missing accounts and providers keep their saved positions.
+  const visible = new Set(order);
+  saved.forEach((item, slot) => {
+    if (!visible.has(item)) next.splice(slot, 0, item);
+  });
   return next;
 }
