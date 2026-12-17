@@ -180,8 +180,8 @@ describe("package manifest compatibility", () => {
       ["exports", ".", entry("index")],
       ["exports", "./server", entry("index")],
       ["exports", "./tui", entry("tui")],
-      ["exports", "./gui-experimental", "./dist/gui-experimental.cjs"],
-      ["files", null, ["dist", "README.md", "LICENSE"]],
+      ["exports", "./gui-experimental", "./gui-experimental/"],
+      ["files", null, ["dist", "gui-experimental", "README.md", "LICENSE"]],
       ["scripts", "verify:package-contents", "node .github/scripts/verify-package-contents.mjs"],
       ["scripts", "pack:release-package", "node .github/scripts/pack-release-package.mjs"],
       ["scripts", "verify:release-package", "node .github/scripts/verify-release-package.mjs"],
@@ -270,7 +270,12 @@ describe("package manifest compatibility", () => {
     [
       "the contents check",
       "../.github/scripts/verify-package-contents.mjs",
-      ['packageJson.exports?.["./gui-experimental"]', "guiProvidedModules", "isBuiltin(id)"],
+      [
+        'packageJson.exports?.["./gui-experimental"]',
+        '"./gui-experimental/"',
+        "gui-experimental/plugin.toml",
+        "gui-experimental/init.js",
+      ],
       ["HUSKY", "LEFTHOOK", "VP_GIT_HOOKS"],
     ],
     [

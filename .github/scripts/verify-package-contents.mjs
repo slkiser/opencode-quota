@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { isBuiltin } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -58,7 +57,12 @@ if (manifestPath) {
 const manifest = parsePackManifest(rawManifest);
 const files = manifest.files.map((entry) => entry.path).sort();
 const allowedRootFiles = new Set(["LICENSE", "README.md", "package.json"]);
-const unexpected = files.filter((file) => !allowedRootFiles.has(file) && !file.startsWith("dist/"));
+const unexpected = files.filter(
+  (file) =>
+    !allowedRootFiles.has(file) &&
+    !file.startsWith("dist/") &&
+    !file.startsWith("gui-experimental/"),
+);
 
 if (unexpected.length > 0) {
   console.error("npm package contains files outside the strict allowlist:");
@@ -77,6 +81,10 @@ const requiredFiles = new Set([
 function addManifestPath(value) {
   if (typeof value === "string" && value.startsWith("./dist/")) {
     requiredFiles.add(value.slice(2));
+  }
+  if (typeof value === "string" && value.startsWith("./gui-experimental/")) {
+    requiredFiles.add("gui-experimental/plugin.toml");
+    requiredFiles.add("gui-experimental/init.js");
   }
 }
 
@@ -98,40 +106,19 @@ if (missing.length > 0) {
   process.exit(1);
 }
 
-// The GUI bundle runs in the OpenCode app, which gives it only these modules (the list in
-// `@opencode/plugin/gui/vite`), Electron and Node built-ins; anything else must be bundled.
-const guiBundle = packageJson.exports?.["./gui-experimental"]?.slice(2);
-const guiProvidedModules = new Set([
-  "effect",
-  "@opencode/plugin/gui",
-  "@opencode/plugin/gui/main",
-  "@opencode/plugin/rpc",
-  "@opencode/schema/rpc",
-  "@opencode/client",
-  "@opencode/client/effect",
-  "solid-js",
-  "solid-js/web",
-  "solid-js/store",
-  "@opencode/plugin/gui/file",
-  "@opencode/plugin/gui/review",
-  "@opencode/plugin/gui/browser",
-  "@opencode/client/solid",
-  "electron",
-]);
-if (guiBundle !== "dist/gui-experimental.cjs") {
-  console.error(`package.json ./gui-experimental must be ./dist/gui-experimental.cjs.`);
+// The Desktop GUI is a PsychoScript plugin folder (OpenCode 2.6+): `plugin.toml` names its
+// window half (`init.js`), and the app compiles that zero-build JSX itself. The old `.cjs`
+// bundle the app no longer renders is gone; this folder needs only these two files.
+const guiExport = packageJson.exports?.["./gui-experimental"];
+if (guiExport !== "./gui-experimental/") {
+  console.error(`package.json ./gui-experimental must be ./gui-experimental/.`);
   process.exit(1);
 }
-const guiSource = await readFile(path.join(repoRoot, guiBundle), "utf8");
-const guiRequires = [...guiSource.matchAll(/\brequire\((["'`])([^"'`]+)\1\)/gu)].map(
-  (match) => match[2],
-);
-const unprovided = guiRequires.filter((id) => !guiProvidedModules.has(id) && !isBuiltin(id));
-if (unprovided.length > 0 || guiSource.includes("import(")) {
-  console.error(`${guiBundle} needs modules the OpenCode app does not provide:`);
-  for (const id of unprovided) console.error(`- ${id}`);
-  if (guiSource.includes("import(")) console.error("- a dynamic import()");
-  process.exit(1);
+for (const required of ["gui-experimental/plugin.toml", "gui-experimental/init.js"]) {
+  if (!files.includes(required)) {
+    console.error(`npm package is missing the Desktop GUI file: ${required}`);
+    process.exit(1);
+  }
 }
 
 const distCount = files.filter((file) => file.startsWith("dist/")).length;

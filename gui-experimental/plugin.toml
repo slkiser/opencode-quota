@@ -1,0 +1,19 @@
+# OpenCode Quota — Desktop window half (PsychoScript).
+#
+# OpenCode 2.6+ reads a plugin's Desktop GUI from this manifest and the zero-build JSX next to it
+# (entry below) instead of the legacy Electron `.cjs` bundle that `dist/gui-experimental.cjs`
+# was. The server half (slash commands, agent tools, the `slkiser.opencode-quota` RPC) is
+# unchanged: it is `src/plugin.ts`, shipped as the package's `./server` export.
+
+id = "slkiser.opencode-quota"
+name = "OpenCode Quota"
+version = "6.4.1"
+contract = "1.15"
+description = "Quota, usage and cost in OpenCode Desktop."
+
+# The window half draws the /quota usage window. It reads quota over the server's own RPC with
+# `Server.RpcAsync` (a POST to /api/rpc/...), and opens one auxiliary window, so it asks for the
+# `server-write` and `windows` capabilities. Nothing else is privileged.
+capabilities = ["server-write", "windows"]
+
+entry = "init.js"

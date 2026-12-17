@@ -52,7 +52,16 @@ function requiredPackageFiles(): string[] {
     "package.json",
     "dist/data/modelsdev-pricing.min.json",
   ]);
-  const add = (value: string) => paths.add(value.replace(/^\.\//, ""));
+  const add = (value: string) => {
+    const file = value.replace(/^\.\//, "");
+    // The Desktop GUI export is a folder; the pack ships its files individually.
+    if (file === "gui-experimental/") {
+      paths.add("gui-experimental/plugin.toml");
+      paths.add("gui-experimental/init.js");
+      return;
+    }
+    paths.add(file);
+  };
 
   add(pkg.main);
   add(pkg.types);
