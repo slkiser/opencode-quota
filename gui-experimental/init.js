@@ -333,6 +333,27 @@ module.exports = plugin.defineWindow((ctx) => {
     run: () => openUsage(),
   });
 
+  // 7. The Settings page. Minimal: it states where the settings live and how many
+  //    providers the surfaces show. The full controls (provider toggles, display,
+  //    colors) port from src/gui/settings-page.tsx in a follow-up.
+  ctx.AddSettingsPage({
+    id: "quota",
+    title: "OpenCode Quota",
+    description: "Quota, usage and cost in OpenCode",
+    icon: "circle-check",
+    render: (view) =>
+      view.Memo("quota-settings", changed.Version(), () =>
+        ui.col({ pad: 16, gap: 8 }, [
+          ui.text("Quota settings live in the plugin's settings.jsonc file.", {
+            color: "text-weak",
+          }),
+          ui.text(`${providers().length} providers shown across the Desktop surfaces.`, {
+            color: "text-weak",
+          }),
+        ]),
+      ),
+  });
+
   // --- keep data fresh -------------------------------------------------------
   // Load once at startup so the pills and strip have data before /quota is run.
   task.spawn(() => {
