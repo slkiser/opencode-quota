@@ -269,6 +269,32 @@ describe("the server settings this window edits", () => {
     expect(rpc.saveSettings).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["draft", "switch"])(
+    "merges overlapping writes when both reads fail (first write: %s)",
+    async (first) => {
+      const rpc = fakeRpc();
+      const server = createServerSettings(rpc);
+      await server.load();
+      const read = Promise.withResolvers<QuotaRpcSettingsOutput>();
+      rpc.settings.mockReturnValueOnce(read.promise).mockRejectedValueOnce(new Error("offline"));
+      server.set("words.percent", "used");
+      const saving = first === "draft" ? server.save() : server.saveNow("system.telemetry", true);
+      server.set("words.percent", "left");
+      await vi.waitFor(() => expect(rpc.settings).toHaveBeenCalledTimes(2));
+      await server.saveNow("system.exportFile", true);
+      read.reject(new Error("offline"));
+      await saving;
+
+      expect(server.value("system.exportFile")).toBe(true);
+      if (first === "draft") {
+        expect(server.saved()?.values["words.percent"]).toBe("used");
+        expect([server.value("words.percent"), server.dirty()]).toEqual(["left", true]);
+      } else {
+        expect([server.value("system.telemetry"), server.dirty()]).toEqual([true, false]);
+      }
+    },
+  );
+
   it("reloads and marks a custom provider whose definition changed since the window showed it", async () => {
     const issue = { key: "providers.custom.gw", message: CHANGED_SINCE_REVIEW };
     const rpc = fakeRpc({ ok: false, issues: [issue] });

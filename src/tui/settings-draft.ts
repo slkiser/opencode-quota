@@ -92,7 +92,16 @@ export function createSettingsDraft(rpc: ServerSettingsRpc, initialShape: Settin
   /** The rules' shape; a GUI page gives a new one when the server's schema changes. */
   const [shape, setShape] = createSignal(initialShape);
   const isRecordSetting = (key: string) => shape().recordKeys.has(key);
-  const [saved, setSaved] = createSignal<QuotaRpcSettingsOutput>();
+  // Only full server answers advance the revision. Local patches share their source revision.
+  const [baseline, setBaseline] = createSignal<{
+    revision: symbol;
+    settings?: QuotaRpcSettingsOutput;
+  }>({
+    revision: Symbol(),
+  });
+  const saved = () => baseline().settings;
+  const setSaved = (settings: QuotaRpcSettingsOutput) =>
+    setBaseline({ revision: Symbol(), settings });
   const [changes, setChanges] = createSignal<Readonly<Record<string, unknown>>>({});
   const [switches, setSwitches] = createSignal<Readonly<Record<string, boolean>>>({});
   /** Custom providers the server would not switch on: their definition changed since shown. */
@@ -178,22 +187,22 @@ export function createSettingsDraft(rpc: ServerSettingsRpc, initialShape: Settin
     sent: Readonly<Record<string, unknown>>,
     enabled: Readonly<Record<string, boolean>> = {},
   ): Promise<void> {
-    const before = saved();
+    const { revision } = baseline();
     await readSaved().catch(() => undefined);
-    // A read or a newer live update supplied the full settings, including other clients' edits.
-    if (saved() !== before) return;
-    const baseline = before ?? { values: defaults(), fromFile: [], providers: [], custom: [] };
-    const values = { ...baseline.values };
-    const fromFile = new Set(baseline.fromFile ?? Object.keys(values).filter(savedInFile));
+    if (baseline().revision !== revision) return;
+    // Another write's fallback may already have landed. Merge into its settings too.
+    const current = saved() ?? { values: defaults(), fromFile: [], providers: [], custom: [] };
+    const values = { ...current.values };
+    const fromFile = new Set(current.fromFile ?? Object.keys(values).filter(savedInFile));
     for (const [key, patch] of Object.entries(sent)) {
       values[key] = patchedValue(key, patch);
       if (patch === null) fromFile.delete(key);
       else fromFile.add(key);
     }
-    const custom = baseline.custom.map((entry) =>
+    const custom = current.custom.map((entry) =>
       Object.hasOwn(enabled, entry.id) ? { ...entry, enabled: enabled[entry.id] } : entry,
     );
-    setSaved({ ...baseline, values, fromFile: [...fromFile], custom });
+    setBaseline({ revision, settings: { ...current, values, fromFile: [...fromFile], custom } });
   }
 
   async function saveDraft(edits: SaveEdits): Promise<void> {

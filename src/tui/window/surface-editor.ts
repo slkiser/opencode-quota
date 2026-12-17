@@ -5,6 +5,7 @@
  */
 import type { ProviderSnapshot, QuotaRow, QuotaSnapshot } from "../../core/types.js";
 import type { SurfaceSettings } from "../../settings/display.js";
+import { DEFAULT_WORDS } from "../../view/format.js";
 import { afterPercent, errorWords, type Place, rowFacts } from "../../view/row-facts.js";
 import {
   type Group,
@@ -76,6 +77,23 @@ export function surfaceEditor(surface: Surface, snapshot?: QuotaSnapshot) {
   const namesKey = surface === "toast" ? "toast" : "sidebar";
   const windowsKey = surface === "statusLine" ? "statusLine" : "collapsed";
 
+  // The Settings tree flattens account headings. Keep the seat beside its Credits row.
+  const seats = new Set(
+    snapshot?.providers.flatMap((provider) =>
+      provider.rows
+        .filter((row) => row.id.startsWith("alibaba-token-plan.team."))
+        .map((row) => row.id),
+    ),
+  );
+  function summary(row: QuotaRow, words = DEFAULT_WORDS, nowMs = 0) {
+    const item = visibleRow(row, {});
+    const place: Place = { words, nowMs, names: "label", percent: "words" };
+    const { name, value, reset } = rowFacts(item, { rows: [item] }, place);
+    const original =
+      seats.size > 1 && seats.has(row.id) && row.account ? `${name} (${row.account})` : name;
+    return { original, detail: `${value}${afterPercent(reset, " · ")}` };
+  }
+
   function tree(settings: SurfaceSettings): TreeProvider[] {
     const { providerOrder, rowOrder } = settings[surface];
     const providers = snapshot?.providers ?? [];
@@ -141,13 +159,6 @@ export function surfaceEditor(surface: Surface, snapshot?: QuotaSnapshot) {
       const names = settings[namesKey].names;
       const windows = settings[windowsKey].window;
       const words = settings.words;
-      const place: Place = { words, nowMs, names: "label", percent: "words" };
-      /** A row's percent and reset as the Web text shows them. */
-      const summary = (row: QuotaRow) => {
-        const item = visibleRow(row, {});
-        const { name, value, reset } = rowFacts(item, { rows: [item] }, place);
-        return { name, detail: `${value}${afterPercent(reset, " · ")}` };
-      };
       const off = (id: string) => !shown.show || shown.hidden.includes(id);
       return tree(settings).flatMap(({ provider, rows }) => {
         const { providerId } = provider;
@@ -162,7 +173,7 @@ export function surfaceEditor(surface: Surface, snapshot?: QuotaSnapshot) {
           row: false,
           last: false,
           label: provider.label,
-          detail: error ?? (picked ? summary(picked.row).detail : ""),
+          detail: error ?? (picked ? summary(picked.row, words, nowMs).detail : ""),
           ...(!withRows && windowChoices(group).length > 0
             ? { window: windowFor(windows, group) }
             : {}),
@@ -170,13 +181,8 @@ export function surfaceEditor(surface: Surface, snapshot?: QuotaSnapshot) {
           muted: off(providerId),
         };
         if (!withRows) return [providerLine];
-        // The Settings tree flattens account headings. Keep the seat beside its Credits row.
-        const seat = (row: QuotaRow) => row.id.startsWith("alibaba-token-plan.team.");
-        const multipleSeats = rows.filter(seat).length > 1;
         const rowLines = rows.map((row): TreeLine => {
-          const { name, detail } = summary(row);
-          const original =
-            multipleSeats && seat(row) && row.account ? `${name} (${row.account})` : name;
+          const { original, detail } = summary(row, words, nowMs);
           const renamed = names[row.id];
           return {
             id: row.id,
@@ -271,7 +277,7 @@ export function surfaceEditor(surface: Surface, snapshot?: QuotaSnapshot) {
       const row = withRows ? all.find((item) => item.id === id) : undefined;
       if (!row) return undefined;
       return {
-        hint: `Type a new name, then enter · enter with nothing typed = its own name ("${row.label}") · esc stop`,
+        hint: `Type a new name, then enter · enter with nothing typed = its own name ("${summary(row).original}") · esc stop`,
         apply:
           (text: string): SettingsEdit =>
           (next) =>
