@@ -510,40 +510,60 @@ describe("buildClaudeCommandInvocation", () => {
 });
 
 describe("Claude CLI probe", () => {
-  it("returns quota from Claude auth status JSON run from PATH, with no account identity", async () => {
-    mockExecSequence([
-      CLI_VERSION,
-      {
-        stdout: JSON.stringify({
-          authenticated: true,
-          quota: {
-            five_hour: { used_percentage: 57, resets_at: "2026-03-25T18:00:00.000Z" },
-            seven_day: { usedPercentage: 12, resetsAt: "2026-04-01T00:00:00.000Z" },
-            extra_usage: { is_enabled: true, utilization: 37.8 },
-          },
-        }),
-      },
-    ]);
+  it.each([
+    ["Linux", "linux", []],
+    ["macOS", "darwin", [{ code: 44 }]],
+  ] as const)(
+    "returns quota from Claude auth status JSON run from PATH, with no account identity on %s",
+    async (_label, platform, keychainSteps) => {
+      setProcessPlatform(platform);
+      mockExecSequence([
+        CLI_VERSION,
+        {
+          stdout: JSON.stringify({
+            authenticated: true,
+            quota: {
+              five_hour: { used_percentage: 57, resets_at: "2026-03-25T18:00:00.000Z" },
+              seven_day: { usedPercentage: 12, resetsAt: "2026-04-01T00:00:00.000Z" },
+              extra_usage: { is_enabled: true, utilization: 37.8 },
+            },
+          }),
+        },
+        ...keychainSteps,
+      ]);
 
-    const diagnostics = await getAnthropicDiagnostics();
+      const diagnostics = await getAnthropicDiagnostics();
 
-    expect(fsMocks.existsSync).not.toHaveBeenCalled();
-    expect(diagnostics.installed).toBe(true);
-    expect(diagnostics.version).toBe("1.2.3");
-    expect(diagnostics.authStatus).toBe("authenticated");
-    expect(diagnostics.quotaSupported).toBe(true);
-    expect(diagnostics.quotaSource).toBe("claude-auth-status-json");
-    expect(diagnostics.binaryPath).toBe("claude (PATH)");
-    expect(diagnostics.checkedCommands).toEqual(["claude --version", "claude auth status --json"]);
-    expect(diagnostics.quota).toMatchObject({
-      five_hour: { percentRemaining: 43 },
-      seven_day: { percentRemaining: 88 },
-    });
-    expect(diagnostics.quota?.extra_usage).toBeUndefined();
-    await expect(hasAnthropicCredentialsConfigured()).resolves.toBe(true);
-    // Claude CLI quota does not expose an account, so it must stay uncached.
-    await expect(anthropicLoginsIdentity([])).resolves.toBeNull();
-  });
+      expect(fsMocks.existsSync).not.toHaveBeenCalled();
+      expect(diagnostics.installed).toBe(true);
+      expect(diagnostics.version).toBe("1.2.3");
+      expect(diagnostics.authStatus).toBe("authenticated");
+      expect(diagnostics.quotaSupported).toBe(true);
+      expect(diagnostics.quotaSource).toBe("claude-auth-status-json");
+      expect(diagnostics.binaryPath).toBe("claude (PATH)");
+      expect(diagnostics.checkedCommands).toEqual([
+        "claude --version",
+        "claude auth status --json",
+      ]);
+      expect(diagnostics.quota).toMatchObject({
+        five_hour: { percentRemaining: 43 },
+        seven_day: { percentRemaining: 88 },
+      });
+      expect(diagnostics.quota?.extra_usage).toBeUndefined();
+      await expect(hasAnthropicCredentialsConfigured()).resolves.toBe(true);
+      expect(execFileMock).toHaveBeenCalledTimes(2);
+      // Claude CLI quota does not expose an account, so it must stay uncached.
+      await expect(anthropicLoginsIdentity([])).resolves.toBeNull();
+      expect(execFileMock).toHaveBeenCalledTimes(2 + keychainSteps.length);
+      if (platform === "darwin") {
+        expect(execFileMock.mock.lastCall?.[0]).toBe("security");
+        expect(execFileMock.mock.lastCall?.[1]?.slice(0, 2)).toEqual([
+          "find-generic-password",
+          "-s",
+        ]);
+      }
+    },
+  );
 
   it("probes configured Windows Claude .exe paths without cmd wrapping", async () => {
     setProcessPlatform("win32");
