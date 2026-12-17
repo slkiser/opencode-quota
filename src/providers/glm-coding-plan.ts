@@ -4,11 +4,19 @@
  */
 
 import { httpStatus } from "../core/errors.js";
+import { secretValuesRedactor } from "../core/redact.js";
 import { API_KEY_VENDORS, type ApiKeyLoginSpec, readVendorKeys } from "../lib/api-key-resolver.js";
 import { sanitizeDisplaySnippet, sanitizeDisplayText } from "../lib/display-sanitize.js";
 import type { QuotaProvider, QuotaProviderContext } from "../lib/entries.js";
 import { clampPercent } from "../lib/format-utils.js";
-import { errorWords, failureFacts, httpFailureCode, requestJson } from "../lib/http.js";
+import {
+  errorWords,
+  failureFacts,
+  httpFailureCode,
+  type RequestFailure,
+  requestJson,
+} from "../lib/http.js";
+import { asRecord, isRecord } from "../lib/json-guards.js";
 import type { QuotaError } from "../lib/types.js";
 import { vendorKeysPolicy } from "./cache-policies.js";
 import {
@@ -45,14 +53,6 @@ const GLM_ENDPOINTS: Readonly<Record<"zai" | "zhipu", GlmEndpoint>> = {
     auth: API_KEY_VENDORS.zhipu,
     envelope: "zhipu",
   },
-};
-
-type GlmEnvelope = {
-  code?: unknown;
-  msg?: unknown;
-  success?: unknown;
-  data?: { limits?: unknown } | null;
-  limits?: unknown;
 };
 
 /** One entry of the reply's `limits`: unit 3 is the 5h window, unit 6 the week. */
@@ -114,40 +114,101 @@ function glmRows(limits: GlmLimit[]): ProviderRow[] {
   ]);
 }
 
-async function queryGlmRows(
-  endpoint: GlmEndpoint,
-  apiKey: string,
-  requestTimeoutMs?: number,
-): Promise<GlmReply> {
-  const apiError = `${endpoint.label} API error`;
-  const reply = await requestJson(endpoint.url, {
-    headers: {
-      Authorization: apiKey,
-      "User-Agent": "OpenCode-Quota-Toast/1.0",
-      "Content-Type": "application/json",
-    },
-    secrets: [apiKey],
-    timeoutMs: requestTimeoutMs,
-  });
-  if (!reply.ok) {
-    const { failure } = reply;
-    return {
-      success: false,
-      error:
-        failure.kind === "http"
-          ? `${apiError} ${failure.status}${errorWords(sanitizeDisplaySnippet(failure.detail, 120))}`
-          : failure.detail,
-      facts: failureFacts(failure),
-    };
-  }
+/** Printable single-line ASCII characters valid in an HTTP header value. */
+const VALID_HEADER_ID = /^[\x20-\x7e]+$/u;
 
+/** A Team Plan project (`projectType` 2) with validated organization and project header values. */
+type GlmTeamProject = { organizationId: string; projectId: string };
+
+/** A non-empty single-line printable-ASCII header id, from a trimmed string or finite number. */
+function validHeaderId(value: unknown): string | undefined {
+  const raw =
+    typeof value === "string"
+      ? value.trim()
+      : typeof value === "number" && Number.isFinite(value)
+        ? String(value)
+        : "";
+  return raw && VALID_HEADER_ID.test(raw) ? raw : undefined;
+}
+
+/** The headers of a GLM request; a seat's own request names its organization and project. */
+function glmHeaders(apiKey: string, team?: GlmTeamProject) {
+  const organizationId = team ? validHeaderId(team.organizationId) : undefined;
+  const projectId = team ? validHeaderId(team.projectId) : undefined;
+  return {
+    Authorization: apiKey,
+    "User-Agent": "OpenCode-Quota-Toast/1.0",
+    "Content-Type": "application/json",
+    ...(organizationId && projectId
+      ? {
+          "bigmodel-organization": organizationId,
+          "bigmodel-project": projectId,
+        }
+      : {}),
+  };
+}
+
+/** The reply's `limits`; Z.ai may put them at the top level. */
+function glmLimits(endpoint: GlmEndpoint, body: Record<string, unknown>): unknown {
+  const data = asRecord(body.data);
+  return endpoint.envelope === "zai" ? (data?.limits ?? body.limits) : data?.limits;
+}
+
+/** The personal path's answer to a Team Plan key: the user has no coding plan of their own. */
+const NO_CODING_PLAN = /不存在\s*coding\s*plan|no\s+coding\s+plan/iu;
+
+/** The first valid Team Plan project among an account's organizations. */
+function findTeamProject(organizations: readonly unknown[]): GlmTeamProject | undefined {
+  for (const item of organizations) {
+    const organization = asRecord(item);
+    if (!organization || !Array.isArray(organization.projects)) continue;
+    for (const member of organization.projects) {
+      const project = asRecord(member);
+      if (project?.projectType !== 2) continue;
+      const organizationId = validHeaderId(project.organizationId ?? organization.organizationId);
+      const projectId = validHeaderId(project.projectId);
+      if (!organizationId || !projectId) continue;
+      return { organizationId, projectId };
+    }
+  }
+  return undefined;
+}
+
+function glmRequestFailure(apiError: string, failure: RequestFailure): GlmReply {
+  return {
+    success: false,
+    error:
+      failure.kind === "http"
+        ? `${apiError} ${failure.status}${errorWords(sanitizeDisplaySnippet(failure.detail, 120))}`
+        : failure.detail,
+    facts: failureFacts(failure),
+  };
+}
+
+type GlmEnvelopeOptions = {
+  endpoint: GlmEndpoint;
+  body: unknown;
+  apiError: string;
+  secrets: readonly string[];
+  emptyLimitsError?: string;
+};
+
+/** Parses one 2xx GLM JSON reply (personal or Team Plan), classifying Z.ai errors and redacting secrets. */
+function parseGlmEnvelope({
+  endpoint,
+  body,
+  apiError,
+  secrets,
+  emptyLimitsError,
+}: GlmEnvelopeOptions): GlmReply {
+  const redact = secretValuesRedactor(secrets);
+  if (!isRecord(body)) return { success: false, error: "Invalid quota data" };
   try {
-    const body = reply.json as GlmEnvelope;
     if (
       endpoint.envelope === "zai" &&
       (body.success === false || (typeof body.code === "number" && body.code >= 400))
     ) {
-      const message = typeof body.msg === "string" ? sanitizeDisplayText(body.msg) : "";
+      const message = typeof body.msg === "string" ? redact(sanitizeDisplayText(body.msg)) : "";
       const fallback = typeof body.code === "number" ? `${apiError} ${body.code}` : apiError;
       const status = httpStatus(body.code);
       return {
@@ -157,16 +218,86 @@ async function queryGlmRows(
       };
     }
 
-    const limits =
-      endpoint.envelope === "zai" ? (body.data?.limits ?? body.limits) : body.data?.limits;
+    const limits = glmLimits(endpoint, body);
     if (!Array.isArray(limits)) return { success: false, error: "Invalid quota data" };
+    if (emptyLimitsError && limits.length === 0) {
+      return { success: false, error: emptyLimitsError };
+    }
     return { success: true, rows: glmRows(limits as GlmLimit[]) };
   } catch (error) {
     return {
       success: false,
-      error: sanitizeDisplayText(error instanceof Error ? error.message : String(error)),
+      error: redact(sanitizeDisplayText(error instanceof Error ? error.message : String(error))),
     };
   }
+}
+
+/**
+ * The rows of the key's Team Plan seat. The personal path can't see a seat: `type=2` with the
+ * headers of the seat's organization and project reads it, and the key names that project.
+ * Nothing when the customer endpoint fails or the key names no team project, so the personal
+ * path's own answer stands.
+ */
+async function queryTeamRows(
+  endpoint: GlmEndpoint,
+  apiKey: string,
+  requestTimeoutMs?: number,
+): Promise<GlmReply | undefined> {
+  const info = await requestJson(new URL("/api/biz/customer/getCustomerInfo", endpoint.url).href, {
+    headers: glmHeaders(apiKey),
+    secrets: [apiKey],
+    timeoutMs: requestTimeoutMs,
+  });
+  const customer = info.ok ? asRecord(info.json) : undefined;
+  const organizations = asRecord(customer?.data)?.organizations;
+  if (!Array.isArray(organizations)) return undefined;
+  const team = findTeamProject(organizations);
+  if (!team) return undefined;
+
+  const apiError = `${endpoint.label} Team plan API error`;
+  const secrets = [apiKey, team.organizationId, team.projectId];
+  const reply = await requestJson(`${endpoint.url}?type=2`, {
+    headers: glmHeaders(apiKey, team),
+    secrets,
+    timeoutMs: requestTimeoutMs,
+  });
+  if (!reply.ok) return glmRequestFailure(apiError, reply.failure);
+  return parseGlmEnvelope({
+    endpoint,
+    body: reply.json,
+    apiError,
+    secrets,
+    emptyLimitsError: `${endpoint.label} Team plan returned no limits`,
+  });
+}
+
+async function queryGlmRows(
+  endpoint: GlmEndpoint,
+  apiKey: string,
+  requestTimeoutMs?: number,
+): Promise<GlmReply> {
+  const apiError = `${endpoint.label} API error`;
+  const secrets = [apiKey];
+  const reply = await requestJson(endpoint.url, {
+    headers: glmHeaders(apiKey),
+    secrets,
+    timeoutMs: requestTimeoutMs,
+  });
+  if (!reply.ok) return glmRequestFailure(apiError, reply.failure);
+
+  const body = reply.json;
+  // A Team Plan key has no plan of its own: its seat is read the team way.
+  if (
+    isRecord(body) &&
+    body.success === false &&
+    typeof body.msg === "string" &&
+    NO_CODING_PLAN.test(body.msg)
+  ) {
+    const team = await queryTeamRows(endpoint, apiKey, requestTimeoutMs);
+    if (team) return team;
+  }
+
+  return parseGlmEnvelope({ endpoint, body, apiError, secrets });
 }
 
 async function fetchGlmQuota(
