@@ -99,6 +99,7 @@ export type RuneServices = {
       description: string;
       variant: "default" | "success" | "error";
       duration: number;
+      actions?: { label: string; run(): void }[];
     }): { Dismiss(): void };
   };
 };

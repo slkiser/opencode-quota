@@ -78,7 +78,9 @@ function host(initial: RuneSession | null = first, selectedServer: string | null
   const events = new Map<string, ReturnType<typeof signal<RuneEvent>>>();
   const calls: Call[] = [];
   const compact = vi.fn();
-  const show = vi.fn(() => ({ Dismiss: vi.fn() }));
+  const show = vi.fn((_spec: Parameters<RuneServices["Toast"]["Show"]>[0]) => ({
+    Dismiss: vi.fn(),
+  }));
   const open = vi.fn();
   const close = vi.fn();
   const redraw = vi.fn();
@@ -480,6 +482,50 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(h.calls).toHaveLength(2);
     expect(h.show).not.toHaveBeenCalled();
   });
+
+  it.each(["flat", "nested"])(
+    "shows an actionable reply toast for %s folderless local turns",
+    async (kind) => {
+      const h = host();
+      const options = { "toast.afterReply": "always", "toast.seconds": 3 };
+      h.calls[0].finish(answer("Before", 1, options));
+      await settle();
+      const type = "session.execution.succeeded";
+      const wrong = { directory: "/other" };
+      const turn = { sessionID: "a" };
+      h.emit(type, { sessionID: "b" });
+      h.emit(type, { data: { sessionID: "b" } });
+      h.emit(type, { sessionID: "b", data: turn });
+      h.emit(type, turn, { serverId: "remote" });
+      h.emit(type, { data: turn }, wrong);
+      h.emit(type, { data: turn, eventLocation: wrong });
+      h.emit(type, { data: { ...turn, eventLocation: wrong } }, { directory: "/one" });
+      expect(h.calls).toHaveLength(1);
+      h.emit(type, kind === "flat" ? turn : { data: turn });
+      expect(h.calls).toHaveLength(2);
+      expect(h.calls[1].input).toEqual({ reason: "turn", sessionID: "a" });
+      const reply = answer("Orchid", 2, options);
+      reply.providers[0].rows[0].resetsAt = new Date(Date.now() + 3600000).toISOString();
+      h.calls[1].finish(reply);
+      await settle();
+      expect(h.show).toHaveBeenCalledTimes(1);
+      expect(h.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Quota",
+          description: expect.stringMatching(/Orchid: .*74% left.*1h/),
+          actions: [expect.objectContaining({ label: "Open quota", run: expect.any(Function) })],
+        }),
+      );
+      const [toast] = h.show.mock.calls[0];
+      toast.actions![0].run();
+      expect(h.open).toHaveBeenCalledWith("quota");
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(h.show.mock.results[0].value.Dismiss).toHaveBeenCalledTimes(1);
+      h.dispose();
+      toast.actions![0].run();
+      expect(h.open).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("dismisses a persistent all-provider error after the configured seconds", async () => {
     const h = host();

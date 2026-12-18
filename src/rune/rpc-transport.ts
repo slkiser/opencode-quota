@@ -27,17 +27,23 @@ export function localEvents(server: RuneServer) {
     signals.set(type, signal);
     const connection = signal.Connect((event) => {
       if (event.serverId !== "local" || event.type !== type || !isRecord(event.data)) return;
-      // Desktop's SSE decoder moves location to data.eventLocation. The public contract
-      // also permits directory on the outer event. Never infer a folder from the active tab.
-      const data = event.data;
-      const location = data.eventLocation;
-      if (location !== undefined && (!isRecord(location) || location.directory !== scope.directory))
-        return;
-      if (
-        (event.directory ?? (isRecord(location) ? location.directory : undefined)) !==
-        scope.directory
-      )
-        return;
+      // Session events identify the session, often with no folder at all. RPC changes
+      // are folder-scoped. Reject conflicting locations even on a nested turn payload.
+      const payload = event.data;
+      const turn = type.startsWith("session.");
+      const data =
+        turn && payload.sessionID == null && isRecord(payload.data) ? payload.data : payload;
+      if (event.directory !== undefined && event.directory !== scope.directory) return;
+      for (const location of [payload.eventLocation, data.eventLocation]) {
+        if (
+          location !== undefined &&
+          (!isRecord(location) || location.directory !== scope.directory)
+        )
+          return;
+      }
+      if (turn) {
+        if (!scope.sessionID || data.sessionID !== scope.sessionID) return;
+      } else if (event.directory === undefined && data.eventLocation === undefined) return;
       receive(data);
     });
     return () => connection.Disconnect();

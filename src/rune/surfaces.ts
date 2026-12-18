@@ -14,7 +14,13 @@ import {
 import type { SurfaceSettings } from "../settings/display.js";
 import { createToasts } from "../tui/toasts.js";
 import { listenForTurns } from "../tui/turn-events.js";
-import { bigStatusLine, statusLayout, statusLineInput, statusMarkers } from "../view/text.js";
+import {
+  bigStatusLine,
+  statusLayout,
+  statusLineInput,
+  statusMarkers,
+  toastSentences,
+} from "../view/text.js";
 import type { RuneNode, RuneView, RuneProps, RuneServices, RuneContext } from "./host-types.js";
 import { addPanel, rowView } from "./panel.js";
 import type { Scope, localEvents } from "./rpc-transport.js";
@@ -238,11 +244,19 @@ export function createWindowToasts(ctx: RuneContext) {
     terminalWidth: () => 66,
     isChildSession: () => !!sessions.Routed()?.parentId,
     allFailKey: () => route?.scope.directory ?? "",
-    show({ title, message, variant, duration }) {
+    show({ title, message, variant, duration }, _lines, input) {
       if (!route) return;
       const handle = toast.Show({
         title: title ?? en["toast.title"],
-        description: message,
+        description: input ? toastSentences(input).join("\n") : message,
+        actions: [
+          {
+            label: "Open quota",
+            run() {
+              if (pending.has(dismiss) && route?.active()) ctx.GetService("Dialog").Open("quota");
+            },
+          },
+        ],
         duration: duration / 1000,
         variant: variant === "success" ? "success" : variant === "info" ? "default" : "error",
       });
@@ -266,12 +280,11 @@ export function createWindowToasts(ctx: RuneContext) {
       active: () => boolean,
     ) {
       route = { scope, quota, active };
-      const { directory, sessionID } = scope;
+      const { directory } = scope;
       const stop = listenForTurns(
         (type, handler) =>
           listen(type, scope, (data) => {
-            if (active() && data.sessionID === sessionID)
-              handler({ data, location: { directory } });
+            if (active()) handler({ data, location: { directory } });
           }),
         {
           afterTurn: (trigger, id) => {
