@@ -14,7 +14,7 @@ import {
 import type { SurfaceSettings } from "../settings/display.js";
 import { createToasts } from "../tui/toasts.js";
 import { listenForTurns } from "../tui/turn-events.js";
-import { truncateColumns } from "../view/columns.js";
+import { sliceColumns, truncateColumns } from "../view/columns.js";
 import { toastSentences } from "../view/text.js";
 import type { RuneProps, RuneServices, RuneContext } from "./host-types.js";
 import { limits } from "./limits.js";
@@ -47,19 +47,45 @@ export type Desktop = {
 
 // Keep a selected window and its complete number in the capsule. The title
 // carries the full name, account, reset and forecast even for a long label.
-function pillLabel(group: PickedGroup, composer = false) {
+function accountLabel(group: PickedGroup, groups: PickedGroup[]) {
+  const account = group.account ?? "";
+  const siblings = groups
+    .filter((g) => g.providerId === group.providerId && g.account)
+    .map((g) => g.account!);
+  const at = siblings.indexOf(account);
+  for (const label of [
+    truncateColumns(account, 5),
+    ...account
+      .split(/[-_.@ ]+/u)
+      .reverse()
+      .map((part) => sliceColumns(part, 5)),
+    Array.from(account).slice(-5).join(""),
+  ]) {
+    if (
+      label &&
+      siblings.every((other) => other === account || !other.includes(label.replace(/…$/u, "")))
+    )
+      return truncateColumns(label, 5);
+  }
+  return "#" + (at + 1);
+}
+
+function pillLabel(group: PickedGroup, groups: PickedGroup[], composer = false) {
   const { row } = group;
-  if (row?.percent === undefined)
-    return truncateColumns(pickedText(group, en["panel.notChecked"]), composer ? 26 : 18);
-  const name = composer ? truncateColumns(row.name, 7) : row.name;
-  const budget = Math.max(4, composer ? 26 - name.length - row.value.length : 14);
+  const name = composer ? truncateColumns(row?.name ?? "", 7) : (row?.name ?? "");
+  const budget = Math.max(11, composer ? 26 - name.length - (row?.value.length ?? 0) : 14);
   const title =
     group.account && group.title !== group.name && group.title.length > budget
       ? truncateColumns(group.name, Math.max(3, budget - 8)) +
         " (" +
-        truncateColumns(group.account, 5) +
+        accountLabel(group, groups) +
         ")"
       : truncateColumns(group.title, budget);
+  if (row?.percent === undefined)
+    return truncateColumns(
+      pickedText({ ...group, title }, en["panel.notChecked"]),
+      composer ? 26 : 18,
+    );
   return pickedText(
     { ...group, title, row: { ...row, name, pace: undefined } },
     en["panel.notChecked"],
@@ -75,6 +101,25 @@ export function addSurfaces(desktop: Desktop) {
   // measurement even when the quota strip itself is hidden.
   let windowWidth: number | undefined;
   let resize = 0;
+  const dialog = ctx.AddDialog({
+    id: "quota",
+    title: en["window.title"],
+    size: "x-large",
+    render(view) {
+      const screen = current();
+      if (!screen) return null;
+      // Desktop clamps x-large to min(880, window width - 32). Until a slot
+      // measurement arrives use a conservative single column.
+      const width = windowWidth
+        ? Math.max(160, Math.min(880, windowWidth - 32))
+        : layout.Narrow()
+          ? 320
+          : 480;
+      return view.Memo("quota-status", screen.version + ":" + width + ":" + resize, () =>
+        limits(screen, view, width, i18n),
+      );
+    },
+  });
   return [
     addPanel(desktop),
     ctx.AddTitlebarItem({
@@ -87,7 +132,7 @@ export function addSurfaces(desktop: Desktop) {
         if (!groups.length) return null;
         const text = groups
           .slice(0, 2)
-          .map((group) => pillLabel(group))
+          .map((group) => pillLabel(group, groups))
           .join(" · ");
         const label =
           groups.length > 2
@@ -109,7 +154,11 @@ export function addSurfaces(desktop: Desktop) {
         const group = currentModelPick(screen.snapshot, screen.settings, Date.now());
         return group
           ? {
-              label: pillLabel(group, true),
+              label: pillLabel(
+                group,
+                pickedGroups(screen.snapshot, screen.settings, "statusLine", Date.now()),
+                true,
+              ),
               title: details(group),
               icon: group.error || group.row?.level === "low" ? "warning" : "status",
               tone: groupTone(group),
@@ -127,6 +176,7 @@ export function addSurfaces(desktop: Desktop) {
           windowWidth = width;
           // Rebuild even on a return to a cached width to restore the auto-page target.
           resize++;
+          dialog.Refresh();
         }
         const screen = current(props);
         if (!screen) return null;
@@ -145,25 +195,7 @@ export function addSurfaces(desktop: Desktop) {
       title: "Quota · " + en["window.refresh"],
       run: () => current()?.refresh(),
     }),
-    ctx.AddDialog({
-      id: "quota",
-      title: en["window.title"],
-      size: "x-large",
-      render(view) {
-        const screen = current();
-        if (!screen) return null;
-        // Desktop clamps x-large to min(880, window width - 32). Until a slot
-        // measurement arrives use a conservative single column.
-        const width = windowWidth
-          ? Math.max(160, Math.min(880, windowWidth - 32))
-          : layout.Narrow()
-            ? 320
-            : 480;
-        return view.Memo("quota-status", screen.version + ":" + width, () =>
-          limits(screen, view, width, i18n),
-        );
-      },
-    }),
+    dialog,
   ];
 }
 

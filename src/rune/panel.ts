@@ -58,16 +58,45 @@ function expanded(screen: Screen, width: number) {
   return nodes;
 }
 
+const railLabels: Record<string, string> = {
+  copilot: "GH",
+  openai: "OAI",
+  anthropic: "ANT",
+  "anthropic-api": "API",
+  openrouter: "OR",
+  cursor: "CUR",
+  commandcode: "CMD",
+  "alibaba-coding-plan": "Ali C",
+  "alibaba-token-plan": "Ali T",
+  "google-gemini-cli": "Gem",
+  "google-agy": "AGY",
+  "google-agy-acp": "ACP",
+  "minimax-coding-plan": "MM",
+  "minimax-china-coding-plan": "MM CN",
+  "kimi-code-plan-global": "Kimi",
+  "kimi-code-plan-cn": "K CN",
+  deepseek: "DS",
+  xiaomi: "MiMo",
+  "opencode-go": "Go",
+  opencode: "Zen",
+  "ollama-cloud": "Oll",
+  "quota-providers": "Ext",
+};
 function railNames(groups: PickedGroup[]) {
-  const names = groups.map(({ name }) => {
-    let length = 5;
-    while (points(sliceColumns(name, length)) > 44) length--;
-    return sliceColumns(name, length);
-  });
-  return names.map((name, index) => {
+  function fit(base: string, suffix = "") {
+    let length = Math.max(0, 5 - suffix.length);
+    while (length > 0 && points(sliceColumns(base, length) + suffix) > 44) length--;
+    return sliceColumns(base, length) + suffix;
+  }
+  const names = groups.map((group) => fit(railLabels[group.providerId] ?? group.name));
+  const taken = new Set(names);
+  return names.map((name) => {
     if (names.indexOf(name) === names.lastIndexOf(name)) return name;
-    const number = names.slice(0, index + 1).filter((other) => other === name).length;
-    return sliceColumns(name, 4 - String(number).length) + number;
+    let number = 1;
+    while (taken.has(fit(name, String(number)))) number++;
+    const label = fit(name, String(number));
+    taken.add(label);
+    return label;
   });
 }
 

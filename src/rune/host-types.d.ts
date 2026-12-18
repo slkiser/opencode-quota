@@ -58,7 +58,45 @@ export type RuneBox = RuneLayout & {
   align?: "center" | "start";
   onPress?: () => void;
 };
+export type RuneEditor = {
+  Text(): string;
+  SetText(text: string): void;
+  Focused(): boolean;
+  Version(): number;
+  Changed: RuneSignal<string>;
+  Submitted: RuneSignal<string>;
+  FocusChanged: RuneSignal<boolean>;
+};
+export type RuneEntry = { id: string; title: string; description?: string; keywords?: string };
 export type RuneUI = {
+  switch(
+    props: RuneLayout & {
+      checked: boolean;
+      disabled?: boolean;
+      onChange(event: { checked: boolean }): void;
+    },
+  ): RuneNode;
+  select(
+    props: RuneLayout & {
+      value?: string;
+      options: { value: string; label: string }[];
+      placeholder?: string;
+      onChange(event: { value: string }): void;
+    },
+  ): RuneNode;
+  segmented(
+    props: RuneLayout & {
+      value: string;
+      items: { id: string; label: string; icon: string }[];
+      onChange(event: { value: string }): void;
+    },
+  ): RuneNode;
+  pill(props: RuneLayout & { text: string; pressed?: boolean; onPress(): void }): RuneNode;
+  field(
+    props: RuneLayout & { editor: RuneEditor; invalid?: boolean; placeholder?: string },
+  ): RuneNode;
+  settingsRow(props: RuneLayout & RuneEntry, control?: RuneNode): RuneNode;
+  settingsList(props: RuneLayout & { title?: string }, rows: RuneNode[]): RuneNode;
   hex(code: string): RuneColor;
   box(props: RuneBox, children?: RuneNode[]): RuneNode;
   row(props: RuneBox, children: RuneNode[]): RuneNode;
@@ -84,6 +122,7 @@ export type RuneUI = {
       size?: "small";
       variant?: "ghost" | "primary" | "neutral";
       loading?: boolean;
+      disabled?: boolean;
       onPress: () => void;
     },
   ): RuneNode;
@@ -110,7 +149,10 @@ export type RuneServices = {
     RoutedChanged: RuneSignal<RuneSession | undefined>;
     Changed: RuneSignal<RuneSession>;
   };
+  System: { CopyText(text: string): void };
   Layout: {
+    OpenSettings(pageId?: string): void;
+    TogglePanel(id: string): void;
     Narrow(): boolean;
     SetPanelCompact(id: string, compact: boolean): void;
     PanelState(id: string, sessionId?: string): "visible" | "closed" | "selected" | "listed";
@@ -131,6 +173,16 @@ export type RuneServices = {
 export type RuneContext = {
   GetService<K extends keyof RuneServices>(key: K): RuneServices[K];
   Disposing: RuneSignal;
+  CreateEditor(initial?: string): RuneEditor;
+  AddSettingsPage(spec: {
+    id: string;
+    title: string;
+    description: string;
+    icon: string;
+    entries: RuneEntry[];
+    render(view: RuneView, props: { target?: string }): RuneNode | null;
+    renderActions(view: RuneView): RuneNode | null;
+  }): RuneContribution;
   AddPanel(spec: {
     id: string;
     title: string;
