@@ -724,6 +724,16 @@ describe("the Toast page's preview", () => {
     expect(shown()).toEqual([[MESSAGE, SECONDS]]);
   });
 
+  it("tests a toast explicitly even with automatic toasts disabled", async () => {
+    const { toasts, display, shown } = startPreview();
+    display.toast.show = false;
+    toasts.preview("ses_1", "test");
+    await drawn();
+    expect(shown()[0]?.[0]).toBe(MESSAGE);
+    expect(display.toast.show).toBe(false);
+    toasts.closePreview();
+  });
+
   it("closes the open preview when toasts are turned off", async () => {
     const { toasts, display, shown } = startPreview();
     toasts.preview("ses_1");

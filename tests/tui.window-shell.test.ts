@@ -27,6 +27,7 @@ import { createServerSettings } from "../src/tui/server-settings.js";
 import { createSettingsEditor } from "../src/tui/window/settings.tsx";
 import { createQuotaWindow, type QuotaWindow } from "../src/tui/window/shell.tsx";
 import type { UsageChoice } from "../src/tui/window/usage.tsx";
+import { COLOR_ROLES } from "../src/view/presets.js";
 import { providerSnapshot, quotaRow } from "./helpers/fake-answers.js";
 import { createFakeTuiHost, type FakeBox, stubJsx } from "./helpers/fake-tui-host.js";
 import {
@@ -1252,5 +1253,105 @@ describe("quota window: the Usage tab", () => {
     expect(close).toBe("esc");
     expect(title).toMatch(/^● claude-sonnet-4-5-.*…$/u);
     expect([...title].length + " esc".length).toBeLessThanOrEqual(26);
+  });
+});
+
+describe("Customize in the mounted Settings window", () => {
+  async function openStudio() {
+    const host = fakeHost({
+      version: 6,
+      serverId: "studio",
+      revision: 1,
+      generatedAtMs: 0,
+      resetNotices: [],
+      providers: [
+        providerSnapshot("a", "Alpha", [
+          quotaRow("a.day", { label: "Daily", window: "day", percentRemaining: 64 }),
+          quotaRow("a.week", { label: "Weekly", window: "week", percentRemaining: 20 }),
+        ]),
+        providerSnapshot("b", "Beta", [
+          quotaRow("b.day", { label: "Daily", window: "day", percentRemaining: 75 }),
+        ]),
+      ],
+    });
+    stubJsx({ renderables: host });
+    host.quotaWindow.open("settings");
+    await flush();
+    const tree = () => host.quotaWindow.Slot({ sessionID: "ses_1" });
+    const use = (id: string) => settingLine(tree(), id)[0].props.onMouseUp({ button: 0 });
+    const key = (bind: string) => {
+      tree();
+      host.press("tab", bind);
+    };
+    const search = (term: string) => {
+      tree();
+      host.press("window", "/");
+      findAll(tree(), (node) => node.type === "input")[0].props.onInput(term);
+      tree();
+      host.press("typing", "return");
+    };
+    return { host, tree, use, key, search };
+  }
+  it("opens on the production mock and flips with both title keys without writing settings", async () => {
+    const { host, tree, key } = await openStudio();
+    expect(activeLabels(tree())).toContain("Customize");
+    expect(words(tree())).toContain("▼ Quota left");
+    expect(textLines(tree()).join("")).not.toMatch(/\[x\]|├|└/u);
+    key("space");
+    expect(words(tree())).toContain("▶ Quota (2 providers)");
+    expect(host.settings.panelOpen()).toBe(false);
+    key("return");
+    expect(host.settings.panelOpen()).toBe(true);
+    expect(host.display.server.dirty()).toBe(false);
+  });
+  it("edits all 15 live role values, keeps the drawer through typing and resets to the theme", async () => {
+    const { host, tree, use, key } = await openStudio();
+    use("colors");
+    expect(COLOR_ROLES).toHaveLength(15);
+    for (const role of COLOR_ROLES) {
+      use("colors." + role);
+      expect(host.display.shown().colors[role]).toBe("text");
+    }
+    key("e");
+    expect(host.settings.typing()).toBe(true);
+    const input = findAll(tree(), (node) => node.type === "input")[0];
+    input.props.onInput("ab12cd");
+    host.press("typing", "return");
+    expect(host.display.shown().colors.arrows).toBe("#ab12cd");
+    use("themeReset");
+    for (const role of COLOR_ROLES) expect(host.display.shown().colors[role]).toBeUndefined();
+    expect(host.saveCalls).toEqual([]);
+  });
+  it("steps status pills horizontally, hides and restores the same slot, and picks a window", async () => {
+    const { host, use, key, search } = await openStudio();
+    use("tab:statusLine");
+    use("window:day");
+    expect(host.display.shown().statusLine.window).toEqual({ a: "day" });
+    search("statusLine.detail");
+    key("down");
+    key("down");
+    key("right");
+    expect(host.display.shown().statusLine.providerOrder).toEqual(["b", "a"]);
+    key("shift+left");
+    expect(host.display.shown().statusLine.providerOrder).toEqual(["a", "b"]);
+    key("x");
+    expect(host.display.shown().statusLine.hidden).toEqual(["a"]);
+    key("space");
+    expect(host.display.shown().statusLine.hidden).toEqual([]);
+  });
+  it("reveals toast triggers through search, flips layouts and asks before discarding", async () => {
+    const { host, tree, use, search, key } = await openStudio();
+    search("toast.afterQuestion");
+    expect(litSettingLines(tree())).toEqual(["toast.afterQuestion"]);
+    expect(host.display.server.dirty()).toBe(false);
+    key("space");
+    expect(host.display.shown().toast.afterQuestion).toBe(true);
+    use("layout:detailed");
+    expect(host.display.shown().toast.layout).toBe("detailed");
+    host.press("window", "escape");
+    expect(words(tree())).toContain("Keep your changes?");
+    host.press("confirmClose", "d");
+    expect(tree()).toBe("");
+    expect(host.saveCalls).toEqual([]);
   });
 });

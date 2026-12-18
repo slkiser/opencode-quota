@@ -23,6 +23,7 @@ export type SurfaceEditing = {
   /** A sidebar panel is on screen until the returned function runs. */
   sidebarShown(): () => void;
   sidebarOnScreen(): boolean;
+  measureSurface?(surface: "sidebar" | "statusLine", width: number): void;
   /** The Settings tab of `surface` is open. */
   tabOpen(surface: Surface): boolean;
 };
@@ -108,7 +109,11 @@ export function SidebarPanel(props: {
         flexDirection="column"
         onSizeChange={function (this: BoxRenderable) {
           const measured = this.width;
-          if (measured > 0) queueMicrotask(() => setWidth(measured));
+          if (measured > 0)
+            queueMicrotask(() => {
+              setWidth(measured);
+              host.editing.measureSurface?.("sidebar", measured);
+            });
         }}
       >
         <text

@@ -89,7 +89,7 @@ export type Toasts = {
    * The Toast page's preview: the toast a turn would show in `sessionID` now. It replaces the
    * page's earlier preview and stays open until `closePreview` or another toast (see above).
    */
-  preview(sessionID: string): void;
+  preview(sessionID: string, intent?: "test"): void;
   /**
    * The Toast page closed: closes its preview, when that is still the toast on screen. A copy
    * that OpenCode holds back still shows (see above).
@@ -302,10 +302,13 @@ export function createToasts(host: ToastHost): Toasts {
       showNotices();
     },
 
-    preview(sessionID) {
+    preview(sessionID, intent) {
       const snapshot = host.quota.snapshot(sessionID);
       const display = host.display(snapshot);
-      const lines = snapshot && display.toast.show ? toastLines(quotaInput(snapshot, display)) : [];
+      const lines =
+        snapshot && (display.toast.show || intent === "test")
+          ? toastLines(quotaInput(snapshot, display))
+          : [];
       const message = lines.map(lineText).join("\n");
       if (!message) {
         closePreview();

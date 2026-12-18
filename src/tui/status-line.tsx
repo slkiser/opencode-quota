@@ -137,6 +137,7 @@ export function StatusLine(props: {
         const row = this.parent?.width ?? 0;
         queueMicrotask(() => {
           setRoom(width);
+          if (width > 0 && props.sessionID) host.editing.measureSurface?.("statusLine", width);
           setRowWidth(row);
         });
       }}
