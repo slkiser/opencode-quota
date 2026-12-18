@@ -72,6 +72,7 @@ const requiredFiles = new Set([
   "README.md",
   "package.json",
   "dist/data/modelsdev-pricing.min.json",
+  "dist/gui-experimental/init.js",
 ]);
 
 function addManifestPath(value) {
@@ -98,35 +99,22 @@ if (missing.length > 0) {
   process.exit(1);
 }
 
-// The GUI bundle runs in the OpenCode app, which gives it only these modules (the list in
-// `@opencode/plugin/gui/vite`), Electron and Node built-ins; anything else must be bundled.
-const guiBundle = packageJson.exports?.["./gui-experimental"]?.slice(2);
-const guiProvidedModules = new Set([
-  "effect",
-  "@opencode/plugin/gui",
-  "@opencode/plugin/gui/main",
-  "@opencode/plugin/rpc",
-  "@opencode/schema/rpc",
-  "@opencode/client",
-  "@opencode/client/effect",
-  "solid-js",
-  "solid-js/web",
-  "solid-js/store",
-  "@opencode/plugin/gui/file",
-  "@opencode/plugin/gui/review",
-  "@opencode/plugin/gui/browser",
-  "@opencode/client/solid",
-  "electron",
-]);
-if (guiBundle !== "dist/gui-experimental.cjs") {
-  console.error(`package.json ./gui-experimental must be ./dist/gui-experimental.cjs.`);
-  process.exit(1);
+const guiManifest = packageJson.exports?.["./gui-experimental"];
+const guiProvidedModules = new Set(["@opencode/plugin", "@opencode/ui"]);
+if (guiManifest !== "./dist/gui-experimental/plugin.toml") {
+  throw new Error("Expected the Rune plugin.toml export");
 }
+const manifestText = await readFile(path.join(repoRoot, guiManifest), "utf8");
+const template = await readFile(path.join(repoRoot, "src/rune/plugin.toml"), "utf8");
+if (manifestText !== template.replace("__OQ_VERSION__", packageJson.version)) {
+  throw new Error("Stale Rune manifest");
+}
+const guiBundle = "dist/gui-experimental/init.js";
 const guiSource = await readFile(path.join(repoRoot, guiBundle), "utf8");
 const guiRequires = [...guiSource.matchAll(/\brequire\((["'`])([^"'`]+)\1\)/gu)].map(
   (match) => match[2],
 );
-const unprovided = guiRequires.filter((id) => !guiProvidedModules.has(id) && !isBuiltin(id));
+const unprovided = guiRequires.filter((id) => isBuiltin(id) || !guiProvidedModules.has(id));
 if (unprovided.length > 0 || guiSource.includes("import(")) {
   console.error(`${guiBundle} needs modules the OpenCode app does not provide:`);
   for (const id of unprovided) console.error(`- ${id}`);

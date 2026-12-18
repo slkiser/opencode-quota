@@ -9,29 +9,61 @@ import type { Amount, QuotaRow, SessionTokens, Words } from "../core/types.js";
 import type { Settings } from "../settings/schema.js";
 import { columnsOf, padEndColumns, sliceColumns } from "./columns.js";
 
-const USD = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-const COMPACT = new Intl.NumberFormat("en-US", {
-  notation: "compact",
-  minimumSignificantDigits: 3,
-  maximumSignificantDigits: 3,
-});
-const COUNT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+/** Shortest decimal spelling, expanded before rounding (including 1e-7 and 1e+21). */
+function decimalParts(value: number): [string, string] {
+  const [mantissa, exponent] = String(Math.abs(value)).split("e");
+  const [integer, fraction = ""] = mantissa.split(".");
+  if (!exponent) return [integer, fraction];
+  const digits = integer + fraction;
+  const point = integer.length + Number(exponent);
+  return point <= 0
+    ? ["0", "0".repeat(-point) + digits]
+    : [digits.padEnd(point, "0").slice(0, point), digits.slice(point)];
+}
+
+/** Round decimal digits half up, without losing precision to binary multiplication. */
+function roundDigits(digits: string, keep: number): string {
+  const head = digits.slice(0, keep);
+  if ((digits[keep] ?? "0") < "5") return head;
+  let i = head.length - 1;
+  while (head[i] === "9") i--;
+  const next = i < 0 ? "1" : head.slice(0, i) + String(Number(head[i]) + 1);
+  return next + "0".repeat(head.length - i - 1);
+}
+
+function sign(value: number): string {
+  return value < 0 || Object.is(value, -0) ? "-" : "";
+}
 
 /** "$1,234.56", "$0.00", and "<$0.01" for an amount above 0 that would show as $0.00. */
 export function formatUsd(usd: number): string {
-  const text = USD.format(usd);
-  return usd > 0 && text === "$0.00" ? "<$0.01" : text;
+  const prefix = sign(usd) + "$";
+  if (!Number.isFinite(usd)) return prefix + (Number.isNaN(usd) ? "NaN" : "∞");
+  const [integer, fraction] = decimalParts(usd);
+  const cents = roundDigits(integer + fraction.padEnd(2, "0"), integer.length + 2);
+  if (usd > 0 && cents === "000") return "<$0.01";
+  return prefix + groupDigits(cents.slice(0, -2)) + "." + cents.slice(-2);
 }
 
 /** Whole below 1,000, then always three significant digits: "950", "12.3K", "8.00M", "13.4B". */
 export function formatTokens(count: number): string {
   const whole = Math.round(count);
-  return whole < 1000 ? String(whole) : COMPACT.format(whole);
+  if (whole < 1000 || Number.isNaN(whole)) return String(whole);
+  if (!Number.isFinite(whole)) return "∞";
+  const [digits] = decimalParts(whole);
+  const rounded = roundDigits(digits, 3) + "0".repeat(digits.length - 3);
+  const scale = Math.min(4, Math.floor((rounded.length - 1) / 3));
+  const point = rounded.length - scale * 3;
+  const integer = rounded.slice(0, point);
+  const fraction = point < 3 ? "." + rounded.slice(point, 3) : "";
+  return (point >= 5 ? groupDigits(integer) : integer) + fraction + ["", "K", "M", "B", "T"][scale];
 }
 
 /** A request count shown exactly, with grouped digits rather than token-style compact notation. */
 export function formatCount(count: number): string {
-  return COUNT.format(Math.round(count));
+  const whole = Math.round(count);
+  if (Number.isNaN(whole)) return "NaN";
+  return sign(whole) + (Number.isFinite(whole) ? groupDigits(decimalParts(whole)[0]) : "∞");
 }
 
 /** A 0..1 share with one decimal: "92.5%", "5.0%", "100.0%"; "<0.1%" above 0; "0%" for 0. */
@@ -218,10 +250,8 @@ function groupDigits(integer: string): string {
 /** Round the provider's non-negative decimal without converting it to a floating-point number. */
 function codexCreditText(decimal: string): string {
   const [whole = "0", fraction = ""] = decimal.split(".");
-  const hundredths = BigInt(whole + fraction.slice(0, 2).padEnd(2, "0"));
-  const rounded = (fraction[2] ?? "0") >= "5" ? hundredths + 1n : hundredths;
-  if (rounded === 0n && /[1-9]/u.test(fraction)) return "<0.01";
-  const digits = rounded.toString().padStart(3, "0");
+  const digits = roundDigits(whole + fraction.padEnd(2, "0"), whole.length + 2);
+  if (/^0+$/u.test(digits) && /[1-9]/u.test(fraction)) return "<0.01";
   return `${groupDigits(digits.slice(0, -2))}.${digits.slice(-2)}`;
 }
 

@@ -22,7 +22,7 @@
       "types": "./dist/tui.d.ts",
       "default": "./dist/tui.js"
     },
-    "./gui-experimental": "./dist/gui-experimental.cjs"
+    "./gui-experimental": "./dist/gui-experimental/plugin.toml"
   },
   "files": [
     "dist",
@@ -30,7 +30,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "node .github/scripts/clean-dist.mjs && tsc && tsc -p src/gui && node .github/scripts/copy-data.mjs && node .github/scripts/prepare-tui-dist.mjs && node .github/scripts/build-jsonc.mjs && node .github/scripts/build-gui.mjs",
+    "build": "node .github/scripts/clean-dist.mjs && tsc && tsc -p src/gui && tsc -p src/rune && node .github/scripts/copy-data.mjs && node .github/scripts/prepare-tui-dist.mjs && node .github/scripts/build-jsonc.mjs && node .github/scripts/build-gui.mjs",
     "check": "vp check",
     "format": "vp fmt",
     "lint": "vp lint",

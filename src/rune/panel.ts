@@ -1,0 +1,157 @@
+import { en } from "../gui/i18n.js";
+import { panelView, pickedGroups, type PickedGroup } from "../gui/surfaces-model.js";
+import { sliceColumns } from "../view/columns.js";
+import { sidebarTitle } from "../view/text.js";
+import type { RuneNode } from "./host-types.js";
+import { details, grid, points, quotaRow, track } from "./rows.js";
+import type { Desktop, Screen } from "./surfaces.js";
+import { body, ink, ui } from "./theme.js";
+
+function expanded(screen: Screen, width: number) {
+  const { snapshot, settings } = screen;
+  if (!snapshot) return [];
+  const panel = panelView(snapshot, settings, Date.now());
+  const sizes = grid(
+    panel.groups.flatMap((group) => group.rows),
+    width,
+  );
+  const providers = panel.groups.map((group) => {
+    const heading = [
+      ui.text(group.name, { ...body, weight: "semibold", color: ink(settings, "provider") }),
+    ];
+    if (group.account)
+      heading.push(ui.text(group.account, { ...body, color: ink(settings, "account") }));
+    const state = group.error ?? (group.unchecked ? en["panel.notChecked"] : undefined);
+    const extra: RuneNode[] = [];
+    if (state) {
+      const line = group.error && points(group.error) > width / 2 ? extra : heading;
+      line.push(
+        ui.text(state, {
+          ...body,
+          wrap: true,
+          color: ink(settings, group.error ? "error" : "value"),
+        }),
+      );
+    }
+    return ui.col({ w: "full" }, [
+      ui.row({ w: "full", align: "center", wrap: true, gap: 6, pb: 2 }, heading),
+      ...extra,
+      ...group.rows.map((row) => quotaRow(settings, row, sizes)),
+    ]);
+  });
+  const nodes = providers.length
+    ? [ui.col({ gap: 10 * settings.layout.providerGap, w: "full" }, providers)]
+    : [ui.text(en["limits.none"], { color: "text-weak" })];
+  if (panel.session)
+    nodes.push(
+      ui.row({ gap: 6, wrap: true }, [
+        ui.text(en["panel.session"], {
+          ...body,
+          weight: "semibold",
+          color: ink(settings, "label"),
+        }),
+        ui.text(panel.session, { ...body, color: ink(settings, "value") }),
+      ]),
+    );
+  if (panel.lowCache)
+    nodes.push(ui.text(panel.lowCache, { ...body, color: ink(settings, "warning") }));
+  return nodes;
+}
+
+function railNames(groups: PickedGroup[]) {
+  const names = groups.map(({ name }) => {
+    let length = 5;
+    while (points(sliceColumns(name, length)) > 44) length--;
+    return sliceColumns(name, length);
+  });
+  return names.map((name, index) => {
+    if (names.indexOf(name) === names.lastIndexOf(name)) return name;
+    const number = names.slice(0, index + 1).filter((other) => other === name).length;
+    return sliceColumns(name, 4 - String(number).length) + number;
+  });
+}
+
+function rail(screen: Screen, toggle: () => void) {
+  const { snapshot, settings } = screen;
+  const groups =
+    snapshot && settings.collapsed.show
+      ? pickedGroups(snapshot, settings, "collapsed", Date.now(), { percent: "number" })
+      : [];
+  const names = railNames(groups);
+  return ui.col({ gap: 10, px: 4, py: 4, w: "full", align: "center", scrollY: true, h: "full" }, [
+    ui.button({
+      text: "›",
+      label: "Expand quota",
+      size: "small",
+      variant: "ghost",
+      onPress: toggle,
+    }),
+    ...groups.map((group, index) => {
+      const { row, error } = group;
+      const help = details(group);
+      const bar = row && track(settings, row, 40);
+      return ui.col({ w: 44, align: "center", gap: 3, label: help, help }, [
+        ui.text(names[index], { size: 11, noWrap: true, color: ink(settings, "provider") }),
+        ui.text(error ? "⚠" : (row?.value ?? "—"), {
+          size: 11,
+          tabular: true,
+          noWrap: true,
+          maxW: 44,
+          truncate: row?.percent === undefined,
+          color: ink(
+            settings,
+            error ? "error" : row?.percent === undefined ? "value" : "percent",
+            row,
+          ),
+        }),
+        ...(bar ? [bar] : []),
+      ]);
+    }),
+    ...(screen.message
+      ? [ui.text("…", { size: 11, help: screen.message, label: screen.message })]
+      : []),
+  ]);
+}
+
+export function addPanel(desktop: Desktop) {
+  const { ctx, layout, current } = desktop;
+  return ctx.AddPanel({
+    id: "quota",
+    title: en["panel.tab"],
+    icon: "window-analytics",
+    enabled: (sessionId) => current({ sessionId })?.settings.sidebar.show === true,
+    render(view, props) {
+      const screen = current(props);
+      if (!screen?.sessionID || !screen.settings.sidebar.show) return null;
+      const { settings } = screen;
+      const mode = props.compact ? "compact" : "expanded";
+      const width = props.width && props.width > 0 ? Math.floor(props.width) : 320;
+      return view.Memo("quota-panel", screen.version + mode + width, () => {
+        const toggle = view.Handler(() => {
+          if (current(props)?.key === screen.key)
+            layout.SetPanelCompact("quota", mode !== "compact");
+        });
+        if (mode === "compact") return rail(screen, toggle);
+        return ui.col({ gap: 8, px: 12, py: 10, h: "full", w: "full", scrollY: true }, [
+          ui.row({ align: "center", justify: "between", w: "full" }, [
+            ui.row({ align: "center", onPress: toggle, label: "Collapse quota" }, [
+              ui.text(sidebarTitle(settings.words).replace("▼", "▾"), {
+                ...body,
+                weight: "semibold",
+                color: ink(settings, "title"),
+              }),
+            ]),
+            ui.button({
+              text: en["view.limits"],
+              size: "small",
+              variant: "ghost",
+              onPress: view.Handler(screen.open),
+            }),
+          ]),
+          ...(screen.message ? [ui.text(screen.message, { color: "text-weak" })] : []),
+          ...expanded(screen, width - 24),
+        ]);
+      });
+    },
+  });
+}

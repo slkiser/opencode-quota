@@ -42,6 +42,8 @@ const TUI_FILE = /^(?:tui|view)\//u;
  * lib/http.js, lib/atomic-json.js and the runtime folders).
  */
 const TUI_MAY_REACH = [
+  "client/quota-client.js",
+  "client/settings-draft.js",
   "core/errors.js",
   "core/pace.js",
   "core/redact.js",

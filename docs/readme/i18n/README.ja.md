@@ -62,7 +62,7 @@ OpenCode を再起動し、`/quota` と入力して上限を確認します。TU
 ## 主な機能
 
 - **TUI** — サイドバーのパネル、メッセージ入力欄の下のステータス行、通知、`/quota` ウィンドウ。
-- **Desktop** （試験提供、OpenCode `2.2.0+`）— Quota のサイドタブ、バッジ、下部のバー、通知、設定ページ。**Quota** コマンドで使用量と上限を確認できます。
+- **Desktop** （試験提供、OpenCode `2.6.0+`）— Quota のサイドパネル、タイトルバー、メッセージ入力欄、下部のバーで上限を確認できます。Quota の通知は通知設定に従って表示されます。
 - **Web** — `/quota`、`/quota_usage`、`/quota_status` がチャットにレポートを投稿します。AI には表示されません。
 - **ターミナル** — OpenCode を閉じていてもクォータを確認できます。
 
@@ -77,7 +77,7 @@ OpenCode を再起動し、`/quota` と入力して上限を確認します。TU
 | `/quota_status` | Plugin | ログイン状況、プロバイダー、料金、設定に関するお知らせ |
 | `/quota_settings` | Settings | TUI のみ |
 
-**Desktop** — コマンドパレットから **Quota** を開きます。設定を変更するには **Settings → Quota** を開きます。  
+**Desktop** — コマンドパレットから **Quota** を開くと、上限を確認し、プロバイダーに最新情報を問い合わせることができます。パネルと入力欄のバッジには、現在のローカルセッションの情報が表示されます。<br>
 **Web** — チャットへのレポート投稿のみです。Desktop と Web のどちらでも、スラッシュコマンドでレポートを投稿しても AI は応答しません。
 
 **集計範囲** — `today`（既定）、`24h`、`7d`、`30d`、`90d`、`all`、`session`（サブエージェントを含む）または `between YYYY-MM-DD YYYY-MM-DD`。
@@ -99,9 +99,9 @@ npx @slkiser/opencode-quota@latest status
 
 ## 設定
 
-TUI では `/quota_settings`、Desktop では **Settings → Quota** を開きます。変更は起動中のすべての OpenCode に反映されます。
+TUI で `/quota_settings` を開くと、TUI と Desktop の両方で使う Quota の設定を変更できます。変更は起動中のすべての OpenCode に反映されます。
 
-どちらもコメントを残したまま OpenCode の設定フォルダー内の `opencode-quota/settings.jsonc` に保存します。カスタムプロバイダー、Claude CLI のパス、エクスポート先はファイルを直接編集して設定します。
+TUI はコメントを残したまま、OpenCode の設定フォルダー内の `opencode-quota/settings.jsonc` に設定を保存します。カスタムプロバイダー、Claude CLI のパス、エクスポート先はファイルを直接編集して設定します。
 
 [設定、既定値、TUI と Desktop での表示場所](../configuration.md)
 
@@ -192,7 +192,7 @@ OpenCode を再起動します。4.x または 5.x から更新した場合、�
 | Cursor または Google の連携プラグイン | `opencode.json` で `@slkiser/opencode-quota` **より前**に記載します。 |
 | `claude` または `bl` が見つからない | [サービスの実行環境](../troubleshooting.md#service-environment)を確認します。 |
 | `/quota_usage` が空 | まず OpenCode を起動し、モデルを使います。 |
-| Desktop に Quota が表示されない | OpenCode `2.2.0+` を使い、**Settings → Extensions → Plugins** で Quota を有効にします。Web にはプラグイン用の画面がありません。 |
+| Desktop に Quota が表示されない | OpenCode `2.6.0+` を使い、**Settings → Extensions → Plugins** で Quota を有効にします。Web にはプラグイン用の画面がありません。 |
 
 [その他のトラブルシューティング](../troubleshooting.md)
 

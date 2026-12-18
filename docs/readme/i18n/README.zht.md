@@ -62,7 +62,7 @@ opencode plugin add @slkiser/opencode-quota
 ## 功能
 
 - **TUI** — 側邊欄面板、訊息輸入框下方的狀態列、通知和 `/quota` 視窗。
-- **Desktop** （實驗性，OpenCode `2.2.0+`）— Quota 側邊分頁、膠囊標籤、底部狀態列、通知和設定頁面。執行 **Quota** 指令查看用量和限額。
+- **Desktop** （實驗性，OpenCode `2.6.0+`）— 在 Quota 側邊面板、標題列、訊息輸入框和底部狀態列中查看額度上限。Quota 會依照你的通知設定顯示提醒。
 - **Web** — `/quota`、`/quota_usage` 和 `/quota_status` 會在聊天中貼出報告。AI 看不到這些報告。
 - **終端機** — 即使已關閉 OpenCode，也能查看配額。
 
@@ -77,7 +77,7 @@ Quota 也為指令碼和狀態列提供 [JSON 輸出、匯出檔案和指標](..
 | `/quota_status` | Plugin | 登入狀態、供應商、價格和設定提示 |
 | `/quota_settings` | Settings | 僅限 TUI |
 
-**Desktop** — 從指令面板開啟 **Quota**，或前往 **Settings → Quota** 進行設定。  
+**Desktop** — 從指令面板開啟 **Quota**，即可查看額度上限並立即向供應商查詢最新資料。側邊面板和輸入框上方的指示器會顯示目前本機工作階段的資訊。<br>
 **Web** — 僅在聊天中顯示報告。在 Desktop 和 Web 中，斜線指令會貼出報告，不會觸發 AI 回覆。
 
 **用量範圍** — `today`（預設）、`24h`、`7d`、`30d`、`90d`、`all`、`session`（含子代理）或 `between YYYY-MM-DD YYYY-MM-DD`。
@@ -99,9 +99,9 @@ npx @slkiser/opencode-quota@latest status
 
 ## 設定
 
-在 TUI 中執行 `/quota_settings`，或在 Desktop 中開啟 **Settings → Quota**。變更會套用至所有執行中的 OpenCode 執行個體。
+在 TUI 中開啟 `/quota_settings`，即可同時設定 TUI 和 Desktop 中的 Quota。變更會套用至所有執行中的 OpenCode 執行個體。
 
-兩者都會將設定儲存到 OpenCode 設定資料夾中的 `opencode-quota/settings.jsonc`，並保留註解。若要設定自訂供應商、Claude CLI 路徑或匯出路徑，請直接編輯該檔案。
+TUI 會將設定儲存到 OpenCode 設定資料夾中的 `opencode-quota/settings.jsonc`，並保留註解。若要設定自訂供應商、Claude CLI 路徑或匯出路徑，請直接編輯該檔案。
 
 [設定、預設值及其在 TUI 和 Desktop 中的位置](../configuration.md)
 
@@ -192,7 +192,7 @@ opencode plugin update
 | Cursor 或 Google 搭配使用的外掛 | 在 `opencode.json` 中將外掛列在 `@slkiser/opencode-quota` **之前**。 |
 | 找不到 `claude` 或 `bl` | 檢查[服務環境](../troubleshooting.md#service-environment)。 |
 | `/quota_usage` 為空 | 先啟動 OpenCode 並使用一個模型。 |
-| Desktop 中沒有 Quota 介面 | 使用 OpenCode `2.2.0+` 並在 **Settings → Extensions → Plugins** 中啟用 Quota。Web 沒有外掛介面。 |
+| Desktop 中沒有 Quota 介面 | 使用 OpenCode `2.6.0+` 並在 **Settings → Extensions → Plugins** 中啟用 Quota。Web 沒有外掛介面。 |
 
 [更多疑難排解方法](../troubleshooting.md)
 

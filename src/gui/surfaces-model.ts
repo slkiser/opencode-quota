@@ -340,24 +340,28 @@ export function groupTone(group: PickedGroup): "success" | "warning" | "danger" 
   return group.error !== undefined ? "danger" : levelTone(group.row?.level);
 }
 
-type ColorChoice = NonNullable<SurfaceSettings["colors"]["good"]>;
-type NamedColor = Exclude<(typeof ROLE_THEME)[ColorRole], "bar">;
-
 const HEX = /^#[0-9a-f]{6}$/iu;
 
-function namedCss(name: NamedColor): string {
-  return `var(--oq-n-${name})`;
+/** Resolve fixed colors and bar aliases before the host maps a name to its theme. */
+export function surfaceColor(
+  settings: Pick<SurfaceSettings, "colors">,
+  role: ColorRole | "bar",
+  percent = 100,
+  paceLevel?: Level,
+): string {
+  const choice = role === "bar" ? "bar" : (settings.colors[role] ?? ROLE_THEME[role]);
+  if (choice === "bar") {
+    const level = barLevel(settings.colors, percent, paceLevel);
+    const fixed = settings.colors[level];
+    return !fixed || fixed === "bar" || (fixed.startsWith("#") && !HEX.test(fixed))
+      ? ROLE_THEME[level]
+      : fixed;
+  }
+  return choice.startsWith("#") && !HEX.test(choice) ? "text" : choice;
 }
 
-/** A fixed choice ("bar" is not one: the level roles can't follow themselves). */
-function fixedCss(choice: ColorChoice, fallback: NamedColor): string {
-  if (choice === "bar") return namedCss(fallback);
-  if (choice.startsWith("#")) return HEX.test(choice) ? choice : namedCss(fallback);
-  return namedCss(choice as NamedColor);
-}
-
-function choiceFor(settings: Pick<SurfaceSettings, "colors">, role: ColorRole): ColorChoice {
-  return settings.colors[role] ?? ROLE_THEME[role];
+function css(color: string): string {
+  return color.startsWith("#") ? color : `var(--oq-n-${color})`;
 }
 
 /** The bar color for a percent left, by the row's pace when the bar colors follow pace. */
@@ -366,8 +370,7 @@ export function levelCss(
   percent: number,
   paceLevel?: Level,
 ): string {
-  const role = barLevel(settings.colors, percent, paceLevel);
-  return fixedCss(choiceFor(settings, role), ROLE_THEME[role] as NamedColor);
+  return css(surfaceColor(settings, "bar", percent, paceLevel));
 }
 
 /** A role's color. A role set to "bar" takes the level color of the row's percent. */
@@ -377,6 +380,5 @@ export function roleCss(
   percent = 100,
   paceLevel?: Level,
 ): string {
-  const choice = choiceFor(settings, role);
-  return choice === "bar" ? levelCss(settings, percent, paceLevel) : fixedCss(choice, "text");
+  return css(surfaceColor(settings, role, percent, paceLevel));
 }

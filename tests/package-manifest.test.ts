@@ -96,11 +96,24 @@ function expectSinglePack(job: WorkflowJob): void {
 }
 
 describe("package manifest compatibility", () => {
+  it.each(["de", "es", "fr", "ja", "zh", "zht"])(
+    "keeps the %s Desktop requirements and settings instructions current",
+    async (locale) => {
+      const guide = await text(`../docs/readme/i18n/README.${locale}.md`);
+      expect(guide.match(/`2\.6\.0\+`/gu)).toHaveLength(2);
+      expect(guide).not.toContain("Settings → Quota");
+      expect(guide).toMatch(
+        /^.*\/quota_settings.*TUI.*Desktop|^.*TUI.*\/quota_settings.*Desktop/mu,
+      );
+    },
+  );
+
   it("pins the runtime, toolchain, entrypoints and published files in package.json", () => {
     const pnpmMajor = String(pkg.packageManager).match(/^pnpm@(\d+)\.\d+\.\d+(?:[+-].*)?$/)?.[1];
     expect(Number(pnpmMajor)).toBeGreaterThanOrEqual(11);
     expect(pkg.scripts?.build).toContain("node .github/scripts/clean-dist.mjs && tsc");
     expect(pkg.scripts?.build).toContain("tsc -p src/gui");
+    expect(pkg.scripts?.build).toContain("tsc -p src/rune");
     expect(pkg.scripts?.build).toMatch(/&& node \.github\/scripts\/build-gui\.mjs$/);
     expect(pkg.pnpm?.strictPeerDependencies).not.toBe(false);
 
@@ -132,7 +145,7 @@ describe("package manifest compatibility", () => {
       ["pnpm", "peerDependencyRules", undefined],
       // Vite+ is the only formatter, linter and Git hook runner.
       ["devDependencies", "vite-plus", expect.stringMatching(/^1\.\d+\.\d+$/)],
-      // The GUI build: OpenCode's preset needs Vite and vite-plugin-solid; Vite is Vite+'s core.
+      // Keep the legacy Solid GUI toolchain available alongside the Rune build.
       [
         "devDependencies",
         "vite",
@@ -180,7 +193,7 @@ describe("package manifest compatibility", () => {
       ["exports", ".", entry("index")],
       ["exports", "./server", entry("index")],
       ["exports", "./tui", entry("tui")],
-      ["exports", "./gui-experimental", "./dist/gui-experimental.cjs"],
+      ["exports", "./gui-experimental", "./dist/gui-experimental/plugin.toml"],
       ["files", null, ["dist", "README.md", "LICENSE"]],
       ["scripts", "verify:package-contents", "node .github/scripts/verify-package-contents.mjs"],
       ["scripts", "pack:release-package", "node .github/scripts/pack-release-package.mjs"],

@@ -1,0 +1,1059 @@
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { QuotaSnapshot } from "../src/core/types.js";
+import type {
+  RuneSession,
+  RuneEvent,
+  RuneContribution,
+  RuneNode,
+  RuneView,
+  RuneBox,
+  RuneUI,
+  RuneProps,
+  RuneServices,
+  RuneContext,
+} from "../src/rune/host-types.js";
+import { providerSnapshot, quotaRow } from "./helpers/fake-answers.js";
+
+const source = readFileSync(new URL("../dist/gui-experimental/init.js", import.meta.url), "utf8");
+const changed = "rpc.slkiser.opencode-quota.changed";
+const first = { serverId: "local", id: "a", directory: "/one" };
+const props = { sessionId: "a", directory: "/one" };
+const settle = () => vi.advanceTimersByTimeAsync(0);
+
+function answer(label: string, revision = 1, values: Record<string, unknown> = {}): QuotaSnapshot {
+  return {
+    version: 6,
+    serverId: "initial",
+    revision,
+    generatedAtMs: Date.now(),
+    providers: [
+      providerSnapshot(
+        "openai",
+        label,
+        [quotaRow("openai.week", { label: "Weekly", window: "week", percentRemaining: 74 })],
+        { checkedAtMs: Date.now() },
+      ),
+    ],
+    settings: { values, fromFile: [], custom: [], providers: [] },
+    sessionTokens: { input: 1200, cachedInput: 0, output: 3100 },
+    currentModelProviderIds: ["openai"],
+    resetNotices: [],
+  };
+}
+
+function signal<T = void>() {
+  const listeners = new Set<(value: T) => void>();
+  return {
+    Connect(fn: (value: T) => void) {
+      listeners.add(fn);
+      return { Disconnect: () => listeners.delete(fn) };
+    },
+    emit(value: T) {
+      for (const fn of listeners) fn(value);
+    },
+    size: () => listeners.size,
+  };
+}
+type Spec<K extends keyof RuneContext> = RuneContext[K] extends (spec: infer S) => RuneContribution
+  ? S
+  : never;
+type Call = {
+  id: string;
+  method: string;
+  input: unknown;
+  options: unknown;
+  finish(snapshot: QuotaSnapshot): void;
+  fail(message: string): void;
+};
+type Tree = RuneBox & { text?: string; children?: Tree[] };
+function nodes(tree: Tree | null): Tree[] {
+  return tree ? [tree, ...(tree.children ?? []).flatMap(nodes)] : [];
+}
+
+function named(tree: Tree, text: string) {
+  const node = nodes(tree).find((item) => item.text === text);
+  if (!node) throw new Error("Missing " + text);
+  return node;
+}
+
+function tracks(tree: Tree | null, h = 6) {
+  return nodes(tree).filter((node) => node.h === h && node.radius === h / 2 && !node.pin);
+}
+
+function host(initial: RuneSession | null = first, selectedServer: string | null = null) {
+  let session = initial;
+  const routed = signal<RuneSession | undefined>();
+  const updated = signal<RuneSession>();
+  const connected = signal<boolean>();
+  const disposing = signal();
+  const events = new Map<string, ReturnType<typeof signal<RuneEvent>>>();
+  const calls: Call[] = [];
+  const compact = vi.fn();
+  const show = vi.fn((_spec: Parameters<RuneServices["Toast"]["Show"]>[0]) => ({
+    Dismiss: vi.fn(),
+  }));
+  const open = vi.fn();
+  const close = vi.fn();
+  const redraw = vi.fn();
+  const withdrawn = vi.fn();
+  const contribution = { Refresh: redraw, Withdraw: withdrawn };
+  const services: RuneServices = {
+    Servers: { Current: () => session?.serverId ?? selectedServer },
+    Sessions: { Routed: () => session, RoutedChanged: routed, Changed: updated },
+    Server: {
+      Connected: connected,
+      OnEvent(type, options) {
+        expect(options).toEqual({ server: "local" });
+        const next = signal<RuneEvent>();
+        expect(events.has(type)).toBe(false);
+        events.set(type, next);
+        return next;
+      },
+      RpcAsync(id, method, input, options) {
+        return new Promise((resolve, reject) =>
+          calls.push({
+            id,
+            method,
+            input,
+            options,
+            finish: (snapshot) =>
+              resolve({ ok: true, status: 200, json: { output: { snapshot } } }),
+            fail: (message) => reject(new Error(message)),
+          }),
+        );
+      },
+    },
+    Dialog: { Open: open, Close: close, IsOpen: () => open.mock.calls.length > 0 },
+    I18n: { Date: (ms, style) => style + " " + ms },
+    Layout: { Narrow: () => false, SetPanelCompact: compact, PanelState: () => "visible" },
+    Theme: { Current: () => ({ id: "dark" }) },
+    Toast: { Show: show },
+  };
+  let panel!: Spec<"AddPanel">;
+  let title!: Spec<"AddTitlebarItem">;
+  let composer!: Spec<"AddComposerPill">;
+  let bottom!: Spec<"AddSlot">;
+  let dialog!: Spec<"AddDialog">;
+  const commands: Record<string, Spec<"AddCommand">> = {};
+  const ctx: RuneContext = {
+    GetService: (key) => services[key],
+    Disposing: disposing,
+    AddPanel(spec) {
+      panel = spec;
+      return contribution;
+    },
+    AddTitlebarItem(spec) {
+      title = spec;
+      return contribution;
+    },
+    AddComposerPill(spec) {
+      composer = spec;
+      return contribution;
+    },
+    AddSlot(spec) {
+      bottom = spec;
+      return contribution;
+    },
+    AddDialog(spec) {
+      dialog = spec;
+      return contribution;
+    },
+    AddCommand(spec) {
+      commands[spec.id] = spec;
+      return contribution;
+    },
+  };
+  const cache = new Map<string, RuneNode | null>();
+  const view: RuneView = {
+    Handler: (fn) => fn,
+    Memo(key, version, build) {
+      const address = JSON.stringify([key, version]);
+      if (!cache.has(address)) cache.set(address, build());
+      return cache.get(address) ?? null;
+    },
+  };
+  const box = (options: RuneBox, children: RuneNode[]) => ({ ...options, children });
+  const ui: RuneUI = {
+    box: (options, children = []) => box(options, children),
+    row: box,
+    col: box,
+    button: (options) => options,
+    text: (text, options) => ({ text, ...options }),
+    hex: (color) => ({ hex: color }),
+  };
+  const module = {
+    exports: {
+      setup: (_ctx: RuneContext) => {
+        throw new Error("No window half");
+      },
+    },
+  };
+  const limitedSymbol = Object.assign(
+    () => {
+      throw new Error("No arbitrary symbols");
+    },
+    {
+      iterator: Symbol.iterator,
+      asyncIterator: Symbol.asyncIterator,
+      toPrimitive: Symbol.toPrimitive,
+      toStringTag: Symbol.toStringTag,
+    },
+  );
+  runInNewContext(
+    source,
+    {
+      module,
+      Intl: undefined,
+      Symbol: limitedSymbol,
+      Date,
+      AbortController,
+      AbortSignal: undefined,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      require(id: string) {
+        if (id === "@opencode/plugin") return { defineWindow: (setup: unknown) => ({ setup }) };
+        if (id === "@opencode/ui") return ui;
+        throw new Error("Unknown host module " + id);
+      },
+    },
+    { codeGeneration: { strings: false, wasm: false } },
+  );
+  module.exports.setup(ctx);
+  function emit(type: string, data: Record<string, unknown>, overrides: Partial<RuneEvent> = {}) {
+    for (const [prefix, channel] of events) {
+      if (type.startsWith(prefix)) channel.emit({ type, data, serverId: "local", ...overrides });
+    }
+  }
+  return {
+    panel,
+    title,
+    composer,
+    bottom,
+    dialog,
+    commands,
+    open,
+    close,
+    compact,
+    show,
+    calls,
+    redraw,
+    withdrawn,
+    view,
+    emit,
+    connected,
+    render: (input: RuneProps = props) => panel.render(view, input) as Tree | null,
+    status: () => dialog.render(view) as Tree,
+    strip: (input: RuneProps = props) => bottom.render(view, input) as Tree | null,
+    route(next: RuneSession | null) {
+      session = next;
+      routed.emit(next ?? undefined);
+    },
+    listeners: () =>
+      [routed, updated, connected, disposing, ...events.values()].reduce(
+        (n, item) => n + item.size(),
+        0,
+      ),
+    dispose: () => disposing.emit(),
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("shipped Rune window in a restricted VM", () => {
+  it("registers native controls, opens status, and refreshes only the scoped local RPC", async () => {
+    const h = host();
+    expect(h.calls[0]).toMatchObject({
+      id: "slkiser.opencode-quota",
+      method: "snapshot",
+      input: { sessionID: "a" },
+      options: { server: "local", directory: "/one", timeout: 60 },
+    });
+    expect(h.bottom.at).toBe("window.bottom");
+    expect(h.commands.quota.title).toBe("Quota");
+    h.commands.quota.run();
+    expect(h.open).toHaveBeenCalledWith("quota");
+    expect(JSON.stringify(h.status())).toContain("Asking the server");
+    h.calls[0].finish(answer("Orchid", 1, { "colors.good": "#112233" }));
+    await settle();
+    expect(vi.getTimerCount()).toBe(2);
+    expect(JSON.stringify(h.status())).toContain("Orchid");
+    expect(JSON.stringify(h.render())).toContain("#112233");
+    expect(h.title.show()?.label).toContain("Orchid");
+    expect(h.composer.show(props)?.label).toContain("74%");
+    expect(JSON.stringify(h.strip())).toContain("Orchid");
+    named(h.status(), "Refresh").onPress!();
+    h.commands.refresh.run();
+    expect(h.calls).toHaveLength(2);
+    expect(h.calls[1]).toMatchObject({
+      method: "refresh",
+      input: { reason: "manual", sessionID: "a" },
+      options: { server: "local", directory: "/one", timeout: 60 },
+    });
+    h.calls[1].finish(answer("Updated", 2));
+    await settle();
+    expect(JSON.stringify(h.status())).toContain("Updated");
+    h.dispose();
+  });
+
+  it("renders local window.bottom slot keys and rejects remote keys even for matching sessions", async () => {
+    const h = host();
+    h.calls[0].finish(answer("Local"));
+    await settle();
+    for (const server of ["sidecar", "local"]) {
+      expect(JSON.stringify(h.strip({ server, ...props }))).toContain("Local");
+    }
+    for (const server of ["http://remote:4096", "https://remote:4096", "ssh:other"]) {
+      expect(h.strip({ server, ...props })).toBeNull();
+    }
+    expect(h.strip({ server: "sidecar", ...props, directory: "/other" })).toBeNull();
+    h.dispose();
+  });
+
+  it("shows the Home strip for selected projects and drafts without sending their directory", async () => {
+    const h = host(null);
+    h.calls[0].finish(answer("Home", 1, { "statusLine.home": true }));
+    await settle();
+    expect(h.calls[0].options).toEqual({ server: "local", timeout: 60 });
+    expect(JSON.stringify(h.strip({ server: "sidecar", directory: "/selected" }))).toContain(
+      "Home",
+    );
+    expect(h.strip({ server: "http://remote:4096", directory: "/selected" })).toBeNull();
+    expect(h.strip({ server: "sidecar", ...props })).toBeNull();
+    h.dispose();
+  });
+
+  it.each(["session", "draft"])(
+    "keeps local quota active when a remote %s disconnects",
+    async (kind) => {
+      const remote = "http://remote:4096";
+      const h = host(kind === "session" ? { ...first, serverId: remote } : null, remote);
+      h.calls[0].finish(answer("Local"));
+      await settle();
+      h.connected.emit(false);
+      expect(h.title.show()?.label).toContain("Local");
+      h.commands.quota.run();
+      expect(h.open).toHaveBeenCalledWith("quota");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(h.calls[1]).toMatchObject({
+        method: "snapshot",
+        input: {},
+        options: { server: "local", timeout: 60 },
+      });
+      h.connected.emit(true);
+      expect(h.calls).toHaveLength(2);
+      h.dispose();
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
+  it("sends neither remote session nor remote folder to the local server", async () => {
+    const h = host({ ...first, serverId: "ssh:remote", directory: "/private" });
+    h.commands.refresh.run();
+    for (const call of h.calls) {
+      expect(call.options).toEqual({ server: "local", timeout: 60 });
+      expect(call.input).not.toHaveProperty("sessionID");
+    }
+    h.calls[0].finish(answer("Local"));
+    await settle();
+    expect(h.panel.enabled("a")).toBe(false);
+    expect(h.render()).toBeNull();
+    expect(h.composer.show(props)).toBeNull();
+    expect(h.strip({ ...props, server: "ssh:remote" })).toBeNull();
+    h.dispose();
+  });
+
+  it.each(["/one", "/two"])(
+    "drops out-of-order session replies after a switch to %s",
+    async (directory) => {
+      const h = host();
+      const old = h.status();
+      h.route({ ...first, id: "b", directory });
+      named(old, "Refresh").onPress!();
+      expect(h.calls).toHaveLength(2);
+      const next = { sessionId: "b", directory };
+      h.calls[1].finish({ ...answer("Second"), sessionID: "b" });
+      await settle();
+      h.calls[0].finish({ ...answer("Stale", 999), sessionID: "a" });
+      await settle();
+      expect(h.render()).toBeNull();
+      expect(h.composer.show(props)).toBeNull();
+      expect(h.strip()).toBeNull();
+      expect(h.render({ ...next, directory: "/other" })).toBeNull();
+      for (const surface of [
+        h.render(next),
+        h.status(),
+        h.strip(next),
+        h.composer.show(next),
+        h.title.show(),
+      ]) {
+        expect(JSON.stringify(surface)).toContain("Second");
+        expect(JSON.stringify(surface)).not.toContain("Stale");
+      }
+      h.dispose();
+    },
+  );
+
+  it("resets the revision on reconnect and ignores the old connection's failure", async () => {
+    const h = host();
+    h.calls[0].finish(answer("Before", 93));
+    await settle();
+    h.commands.refresh.run();
+    h.connected.emit(false);
+    expect(h.title.show()).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    h.connected.emit(true);
+    h.calls[2].finish({ ...answer("After"), serverId: "restart" });
+    await settle();
+    h.calls[1].fail("expired transport");
+    await settle();
+    expect(JSON.stringify(h.status())).not.toContain("expired transport");
+    expect(h.title.show()?.label).toContain("After");
+    h.dispose();
+  });
+
+  it("drops an old request failure when a new server announces itself before Connected", async () => {
+    const h = host();
+    h.calls[0].finish(answer("Before", 85));
+    await settle();
+    h.commands.refresh.run();
+    h.emit(changed, {
+      snapshot: { ...answer("After"), serverId: "replacement" },
+      eventLocation: { directory: "/one" },
+    });
+    h.calls[1].fail("stale error");
+    await settle();
+    expect(JSON.stringify(h.status())).toContain("After");
+    expect(JSON.stringify(h.status())).not.toContain("stale error");
+    h.dispose();
+  });
+
+  it("filters exact event names, session, server and both directory fields before invalidating memoized views", async () => {
+    const h = host();
+    const loading = h.render();
+    h.calls[0].finish(answer("Before"));
+    await settle();
+    const panel = h.render();
+    expect(panel).not.toBe(loading);
+    expect(h.render()).toBe(panel);
+    const data = { snapshot: answer("Wrong", 99), eventLocation: { directory: "/one" } };
+    h.emit(changed + ".other", data);
+    h.emit(changed, data, { serverId: "remote" });
+    h.emit(changed, data, { directory: "/two" });
+    h.emit(changed, { ...data, eventLocation: { directory: "/two" } }, { directory: "/one" });
+    h.emit(changed, { snapshot: data.snapshot });
+    h.emit(changed, { ...data, snapshot: { ...data.snapshot, sessionID: "b" } });
+    expect(h.render()).toBe(panel);
+    h.emit(changed, { ...data, snapshot: answer("New", 2) });
+    expect(JSON.stringify(h.render())).toContain("New");
+    h.emit(changed, { snapshot: answer("Outer", 3) }, { directory: "/one" });
+    expect(JSON.stringify(h.render())).toContain("Outer");
+    h.emit(changed, { ...data, snapshot: { ...answer("Restart"), serverId: "next" } });
+    h.emit(changed, data);
+    expect(JSON.stringify(h.render())).toContain("Restart");
+    h.dispose();
+  });
+
+  it("uses native compact mode and invalidates the panel memo on each toggle", async () => {
+    const h = host();
+    h.calls[0].finish(answer("Active"));
+    await settle();
+    const full = h.render()!;
+    expect(JSON.stringify(full)).toContain("1.20K");
+    full.children![0].children![0].onPress!();
+    expect(h.compact).toHaveBeenCalledWith("quota", true);
+    const folded = h.render({ ...props, compact: true })!;
+    expect(JSON.stringify(folded)).toContain("Active");
+    expect(JSON.stringify(folded)).not.toContain("1.20K");
+    folded.children![0].onPress!();
+    expect(h.compact).toHaveBeenLastCalledWith("quota", false);
+    h.dispose();
+  });
+
+  it("withdraws contributions, cancels timers and subscriptions, and ignores late results", async () => {
+    const h = host();
+    h.commands.quota.run();
+    h.calls[0].finish(answer("Ready", 1, { "statusLine.autoScrollSeconds": 2 }));
+    await settle();
+    expect(h.listeners()).toBe(11);
+    h.commands.refresh.run();
+    h.dispose();
+    expect(h.listeners()).toBe(0);
+    expect(h.withdrawn).toHaveBeenCalledTimes(7);
+    expect(h.close).toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    const redraws = h.redraw.mock.calls.length;
+    h.calls[1].finish(answer("Late", 2));
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(h.redraw).toHaveBeenCalledTimes(redraws);
+    expect(h.calls).toHaveLength(2);
+    expect(h.show).not.toHaveBeenCalled();
+  });
+
+  it.each(["flat", "nested"])(
+    "shows an actionable reply toast for %s folderless local turns",
+    async (kind) => {
+      const h = host();
+      const options = { "toast.afterReply": "always", "toast.seconds": 3 };
+      h.calls[0].finish(answer("Before", 1, options));
+      await settle();
+      const type = "session.execution.succeeded";
+      const wrong = { directory: "/other" };
+      const turn = { sessionID: "a" };
+      h.emit(type, { sessionID: "b" });
+      h.emit(type, { data: { sessionID: "b" } });
+      h.emit(type, { sessionID: "b", data: turn });
+      h.emit(type, turn, { serverId: "remote" });
+      h.emit(type, { data: turn }, wrong);
+      h.emit(type, { data: turn, eventLocation: wrong });
+      h.emit(type, { data: { ...turn, eventLocation: wrong } }, { directory: "/one" });
+      expect(h.calls).toHaveLength(1);
+      h.emit(type, kind === "flat" ? turn : { data: turn });
+      expect(h.calls).toHaveLength(2);
+      expect(h.calls[1].input).toEqual({ reason: "turn", sessionID: "a" });
+      const reply = answer("Orchid", 2, options);
+      reply.providers[0].rows[0].resetsAt = new Date(Date.now() + 3600000).toISOString();
+      h.calls[1].finish(reply);
+      await settle();
+      expect(h.show).toHaveBeenCalledTimes(1);
+      expect(h.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Quota",
+          description: expect.stringMatching(/Orchid: .*74% left.*1h/),
+          actions: [expect.objectContaining({ label: "Open quota", run: expect.any(Function) })],
+        }),
+      );
+      const [toast] = h.show.mock.calls[0];
+      toast.actions![0].run();
+      expect(h.open).toHaveBeenCalledWith("quota");
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(h.show.mock.results[0].value.Dismiss).toHaveBeenCalledTimes(1);
+      h.dispose();
+      toast.actions![0].run();
+      expect(h.open).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("dismisses a persistent all-provider error after the configured seconds", async () => {
+    const h = host();
+    const snapshot = answer("Offline", 1, { "toast.seconds": 2, "toast.afterReply": "off" });
+    snapshot.providers[0].error = { code: "network" };
+    h.calls[0].finish(snapshot);
+    await settle();
+    h.emit("session.execution.succeeded", { sessionID: "a", eventLocation: { directory: "/one" } });
+    h.calls[1].finish(snapshot);
+    await settle();
+    expect(h.show).toHaveBeenCalledWith(expect.objectContaining({ variant: "error", duration: 2 }));
+    const dismiss = h.show.mock.results[0].value.Dismiss;
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(dismiss).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    h.dispose();
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps queued reset notices and visible toasts across routes without showing stale turns", async () => {
+    const h = host();
+    const values = { "toast.resetNotice": "all", "toast.afterReply": "always" };
+    h.calls[0].finish(answer("First", 1, values));
+    await settle();
+    const eventLocation = { directory: "/one" };
+    h.emit("session.execution.succeeded", { sessionID: "a", eventLocation });
+    const snapshot = answer("First", 2, values);
+    snapshot.resetNotices.push({
+      id: "waiting",
+      atMs: Date.now(),
+      rowId: "openai.week",
+      providerId: "openai",
+      label: "Weekly",
+      window: "week",
+      percentRemaining: 100,
+    });
+    h.emit(changed, { snapshot, eventLocation });
+    expect(h.show).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    h.route({ ...first, id: "b", directory: "/two" });
+    h.calls[2].finish(answer("Second", 1, values));
+    await settle();
+    expect(h.show).toHaveBeenCalledTimes(1);
+    h.calls[1].finish(snapshot);
+    await settle();
+    expect(h.show).toHaveBeenCalledTimes(1);
+    expect(h.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Quota available",
+        description: expect.stringContaining("First"),
+      }),
+    );
+    const dismiss = h.show.mock.results[0].value.Dismiss;
+    h.route(first);
+    h.calls[3].finish(snapshot);
+    await settle();
+    expect(h.show).toHaveBeenCalledTimes(1);
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(h.listeners()).toBe(11);
+    h.dispose();
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("uses shared turn triggers and announces a reset once, after the pending turn", async () => {
+    const h = host();
+    const options = {
+      "toast.afterQuestion": true,
+      "toast.afterReply": "always",
+      "toast.resetNotice": "all",
+    };
+    h.calls[0].finish(answer("QuotaTest", 1, options));
+    await settle();
+    const turn = {
+      sessionID: "a",
+      eventLocation: { directory: "/one" },
+      id: "question",
+      name: "question",
+    };
+    h.emit("session.execution.succeeded", { ...turn, sessionID: "b" });
+    h.emit("session.compaction.ended", { ...turn, eventLocation: { directory: "/two" } });
+    h.emit("session.tool.input.started", turn);
+    h.emit("session.tool.failed", turn);
+    h.emit("session.tool.success", turn);
+    expect(h.calls).toHaveLength(1);
+    h.emit("session.step.ended", turn);
+    h.calls[1].finish(answer("QuotaTest", 2, options));
+    await settle();
+    expect(h.show).not.toHaveBeenCalled();
+    h.emit("session.tool.input.started", turn);
+    h.emit("session.tool.success", turn);
+    const snapshot = answer("QuotaTest", 3, options);
+    snapshot.resetNotices.push({
+      id: "reset",
+      atMs: Date.now(),
+      rowId: "openai.week",
+      providerId: "openai",
+      label: "Weekly",
+      window: "week",
+      percentRemaining: 100,
+    });
+    h.emit(changed, { snapshot, eventLocation: turn.eventLocation });
+    expect(h.show).not.toHaveBeenCalled();
+    h.calls[2].finish(snapshot);
+    await settle();
+    expect(h.show).toHaveBeenCalledTimes(2);
+    expect(h.show).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        title: "Quota available",
+        description: expect.stringContaining("100%"),
+      }),
+    );
+    h.emit(changed, { snapshot, eventLocation: turn.eventLocation });
+    expect(h.show).toHaveBeenCalledTimes(2);
+    for (const type of ["session.execution.succeeded", "session.compaction.ended"]) {
+      h.emit(type, turn);
+      expect(h.calls.at(-1)?.input).toEqual({ reason: "turn", sessionID: "a" });
+      h.calls.at(-1)!.finish(snapshot);
+      await settle();
+    }
+    expect(h.show).toHaveBeenCalledTimes(4);
+    h.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+function comparison(values: Record<string, unknown> = {}) {
+  const snapshot = answer("OpenAI/Codex", 1, values);
+  const hour = 3600000;
+  const at = (hours: number) => new Date(Date.now() + hours * hour).toISOString();
+  snapshot.providers[0].okAtMs = Date.now() - 120000;
+  snapshot.providers[0].rows = [
+    quotaRow("openai.short", {
+      label: "Five hours",
+      account: "work",
+      window: "five_hour",
+      percentRemaining: 38,
+      windowStartedAt: at(-2),
+      resetsAt: at(3),
+    }),
+    quotaRow("openai.week", {
+      label: "Weekly",
+      account: "work",
+      window: "week",
+      percentRemaining: 82,
+      windowStartedAt: at(-126),
+      resetsAt: at(42),
+    }),
+  ];
+  snapshot.providers.push(
+    providerSnapshot("other", "Orchid", [
+      quotaRow("other.week", {
+        label: "Weekly",
+        window: "week",
+        percentRemaining: 12,
+      }),
+    ]),
+  );
+  return snapshot;
+}
+
+async function loaded(snapshot: QuotaSnapshot) {
+  const h = host();
+  h.calls[0].finish(snapshot);
+  await settle();
+  return h;
+}
+
+describe("native Rune quota layouts", () => {
+  it("resizes the shared inline grid without a refresh and preserves independent fills and ticks", async () => {
+    const h = await loaded(comparison({ "colors.empty": "#123456", "colors.label": "#abcdef" }));
+    const widths = [];
+    for (const width of [320, 420, 320]) {
+      const tree = h.render({ ...props, width })!;
+      expect(tree).toMatchObject({ px: 12, py: 10, gap: 8, scrollY: true });
+      expect(named(tree, "▾ Quota left")).toMatchObject({
+        weight: "semibold",
+        color: "text-strong",
+      });
+      expect(named(tree, "Limits")).toMatchObject({ variant: "ghost" });
+      expect(named(tree, "OpenAI/Codex")).toMatchObject({
+        size: 12,
+        weight: "semibold",
+        color: "text-strong",
+      });
+      expect(named(tree, "work")).toMatchObject({ color: "text-weak" });
+      expect(named(tree, "Session")).toMatchObject({ weight: "semibold" });
+      const bars = tracks(tree);
+      expect(bars).toHaveLength(3);
+      const w = Number(bars[0].w);
+      widths.push(w);
+      const label = Number(named(tree, "5h").w);
+      expect(label).toBeLessThanOrEqual(20);
+      expect(named(tree, "7d").w).toBe(label);
+      const value = named(tree, "38%");
+      const reset = named(tree, "3h");
+      expect(reset).toMatchObject({
+        tabular: true,
+        textAlign: "end",
+        noWrap: true,
+        color: "text-weak",
+      });
+      expect(named(tree, "1.8d").w).toBe(reset.w);
+      expect(label + w + Number(value.w) + Number(reset.w) + 18 + 24).toBe(width);
+      const rows = nodes(tree).filter((node) => node.py === 2 && node.gap === 6);
+      expect(rows).toHaveLength(3);
+      for (const [index, pct] of [38, 82, 12].entries()) {
+        expect(tracks(rows[index])).toEqual([bars[index]]);
+        expect(named(rows[index], pct + "%")).toMatchObject({
+          w: value.w,
+          tabular: true,
+          noWrap: true,
+          textAlign: "end",
+        });
+        expect(bars[index]).toMatchObject({ w, fill: { hex: "#123456" } });
+        expect(bars[index].clip).toBeFalsy();
+        expect(bars[index].children![0]).toMatchObject({
+          w: Math.round((w * pct) / 100),
+          radius: 3,
+        });
+        const even = [60, 25][index];
+        if (even === undefined) expect(bars[index].children).toHaveLength(1);
+        else
+          expect(bars[index].children![1]).toMatchObject({
+            w: 2,
+            h: 10,
+            radius: 1,
+            pin: { top: -2, left: Math.round((w * even) / 100) - 1 },
+            fill: { hex: "#abcdef" },
+          });
+      }
+      expect(nodes(tree).find((node) => node.pl === label + 6)?.children?.[0].text).toContain(
+        "runs out",
+      );
+    }
+    expect(widths).toEqual([widths[0], widths[0] + 100, widths[0]]);
+    expect(tracks(h.render({ ...props, width: 0 }))[0].w).toBe(widths[0]);
+    expect(h.calls).toHaveLength(1);
+    h.dispose();
+  });
+
+  it.each(["left", "used"])(
+    "keeps %s edge ticks visible, skips zero fills and colors by remaining quota",
+    async (percent) => {
+      const snapshot = comparison({
+        "words.percent": percent,
+        "colors.low": "#cc1111",
+        "colors.good": "#11cc11",
+      });
+      const [empty, full] = snapshot.providers[0].rows;
+      empty.percentRemaining = 0;
+      full.percentRemaining = 100;
+      empty.windowStartedAt = full.windowStartedAt = new Date(Date.now()).toISOString();
+      const h = await loaded(snapshot);
+      const [first, second, third] = tracks(h.render());
+      const used = percent === "used";
+      const w = Number(first.w);
+      const tick = { pin: { top: -2, left: used ? 1 : w - 3 }, w: 2 };
+      expect((used ? second : first).children).toEqual([expect.objectContaining(tick)]);
+      expect((used ? first : second).children).toMatchObject([
+        { w, fill: { hex: used ? "#cc1111" : "#11cc11" } },
+        tick,
+      ]);
+      expect(third.children).toMatchObject([
+        { w: Math.round(w * (used ? 0.88 : 0.12)), fill: { hex: "#cc1111" } },
+      ]);
+      expect(named(h.render()!, used ? "88%" : "12%")).toBeDefined();
+      h.dispose();
+    },
+  );
+
+  it("caps labels and fixed columns, joins reset shares and retains plain and stale rows", async () => {
+    const label = "Five hour rolling provider allowance with a long custom name";
+    const snapshot = comparison({
+      "sidebar.names": { "openai.short": label },
+      "words.reset": "percent",
+      "layout.barWidth": 5,
+      "layout.providerGap": 2,
+    });
+    snapshot.providers[1].error = { code: "network" };
+    snapshot.providers[1].rows.push(
+      quotaRow("other.balance", { type: "usage", text: "Unlimited" }),
+    );
+    const h = await loaded(snapshot);
+    const tree = h.render({ ...props, width: 420 })!;
+    expect(named(tree, label)).toMatchObject({
+      w: Math.floor(396 * 0.4),
+      truncate: true,
+      help: label,
+    });
+    expect(nodes(tree).some((node) => node.gap === 20)).toBe(true);
+    expect(tracks(tree).map((bar) => bar.w)).toEqual([40, 40, 40]);
+    expect(
+      nodes(tree).some((node) => node.gap === 0 && node.children?.[1].text === "/60% 3h"),
+    ).toBe(true);
+    expect(named(tree, "Unlimited")).toMatchObject({ grow: 1 });
+    expect(named(tree, "Can't reach Orchid")).toMatchObject({ color: "status-danger-strong" });
+    expect(named(tree, "12%")).toBeDefined();
+    h.dispose();
+  });
+
+  it("disables graphical bars on every surface without hiding numbers", async () => {
+    const h = await loaded(comparison({ "layout.bar": "none" }));
+    for (const tree of [h.render(), h.render({ ...props, compact: true }), h.strip(), h.status()]) {
+      expect(tracks(tree)).toHaveLength(0);
+      expect(tracks(tree, 8)).toHaveLength(0);
+      expect(JSON.stringify(tree)).toContain("12%");
+    }
+    h.dispose();
+  });
+
+  it("distinguishes accounts on a 52pt rail with unsplit percentages, full help and a single expand press", async () => {
+    const snapshot = comparison();
+    snapshot.providers[0].rows[1].account = "personal";
+    snapshot.providers[0].rows[1].percentRemaining = 100;
+    snapshot.providers[1].error = { code: "network" };
+    const h = await loaded(snapshot);
+    const rail = h.render({ ...props, width: 52, compact: true })!;
+    expect(rail).toMatchObject({ px: 4, scrollY: true, align: "center" });
+    const groups = rail.children!.slice(1);
+    expect(groups).toHaveLength(3);
+    expect(new Set(groups.map((group) => group.children![0].text)).size).toBe(3);
+    for (const group of groups) {
+      expect(group.w).toBe(44);
+      expect(group.label).toEqual(group.help);
+      expect(group.children![0].text!.length).toBeLessThanOrEqual(5);
+      expect(group.children![1]).toMatchObject({ size: 11, tabular: true, noWrap: true });
+    }
+    expect(groups[0].help).toMatch(/OpenAI\/Codex.*work.*5h.*38%.*3h/u);
+    expect(groups[1].help).toContain("personal");
+    expect(named(rail, "100%")).toMatchObject({ truncate: false });
+    expect(named(rail, "⚠")).toBeDefined();
+    expect(tracks(rail)[0].w).toBe(40);
+    named(rail, "›").onPress!();
+    expect(h.compact).toHaveBeenCalledWith("quota", false);
+    h.dispose();
+  });
+
+  it("right-aligns complete status groups, reduces detail, and reserves both manual and automatic paging controls", async () => {
+    const snapshot = comparison({ "layout.separator": " | ", "statusLine.autoScrollSeconds": 2 });
+    snapshot.providers.push(
+      providerSnapshot("last", "Third", [quotaRow("last.week", { percentRemaining: 92 })]),
+    );
+    const h = await loaded(snapshot);
+    const strip = (width: number) => h.strip({ ...props, width })!;
+    const wide = strip(1000);
+    expect(wide).toMatchObject({
+      w: "full",
+      h: 26,
+      px: 12,
+      gap: 6,
+      justify: "end",
+      align: "center",
+    });
+    expect(wide.children!.map((item) => item.text)).toEqual([
+      undefined,
+      " | ",
+      undefined,
+      " | ",
+      undefined,
+    ]);
+    expect(named(wide, " | ")).toMatchObject({ color: "text-weak" });
+    expect(tracks(wide).map((bar) => bar.w)).toEqual([40, 40, 40]);
+    expect(tracks(wide)[0].children).toMatchObject([{ w: 15 }, { pin: { left: 23, top: -2 } }]);
+    for (const field of nodes(wide).filter((node) => node.text)) {
+      expect(field).toMatchObject({ size: 12, tabular: true, noWrap: true });
+      expect(field).not.toHaveProperty("mono");
+    }
+    wide.children![0].onPress!();
+    expect(h.open).toHaveBeenCalledWith("quota");
+    expect(tracks(strip(345))).toHaveLength(0);
+    const firstPage = strip(210);
+    expect(firstPage.children).toHaveLength(2);
+    expect(named(firstPage.children![0], "OpenAI/Codex")).toBeDefined();
+    expect(named(firstPage.children![0], "38%")).toBeDefined();
+    expect(named(firstPage.children![1], "+2 ›")).toBeDefined();
+    firstPage.children![1].onPress!();
+    const middle = strip(210);
+    expect(middle.children!.map((node) => node.label)).toEqual([
+      "Previous providers",
+      expect.stringContaining("Orchid"),
+      "More providers",
+    ]);
+    expect(named(middle, "12%")).toBeDefined();
+    await vi.advanceTimersByTimeAsync(2000);
+    const last = strip(210);
+    expect(last.children).toHaveLength(2);
+    expect(named(last, "Third")).toBeDefined();
+    expect(named(last, "92%")).toBeDefined();
+    last.children![0].onPress!();
+    expect(named(strip(210), "Orchid")).toBeDefined();
+    h.dispose();
+  });
+
+  it("auto-pages after returning to a previously memoized narrow strip width", async () => {
+    const h = await loaded(comparison({ "statusLine.autoScrollSeconds": 2 }));
+    const narrow = { ...props, width: 190 };
+    expect(named(h.strip(narrow)!, "+1 ›")).toBeDefined();
+    expect(named(h.strip({ ...props, width: 900 })!, "Orchid")).toBeDefined();
+    expect(named(h.strip(narrow)!, "+1 ›")).toBeDefined();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(named(h.strip(narrow)!, "Orchid")).toBeDefined();
+    h.dispose();
+  });
+
+  it("honors status width in columns, the one-provider bar, and panel visibility", async () => {
+    const h = await loaded(comparison({ "statusLine.detail": "one" }));
+    const tree = h.strip()!;
+    expect(tracks(tree).map((bar) => bar.w)).toEqual([80]);
+    expect(named(tree, "38% left")).toBeDefined();
+    expect(named(tree, "5h")).toBeDefined();
+    expect(named(tree, "3h")).toBeDefined();
+    expect(JSON.stringify(tree)).not.toContain("Orchid");
+    const update = (values: Record<string, unknown>, revision: number) =>
+      h.emit(changed, { snapshot: { ...comparison(values), revision } }, { directory: "/one" });
+    update({ "statusLine.width": 24 }, 2);
+    expect(named(h.strip({ ...props, width: 1200 })!, "+1 ›")).toBeDefined();
+    update({ "statusLine.withSidePanel": false }, 3);
+    expect(h.strip()).toBeNull();
+    h.dispose();
+  });
+
+  it("keeps pill selections and warnings with longer accessible summaries", async () => {
+    const snapshot = comparison();
+    snapshot.providers.push(
+      providerSnapshot("last", "Third", [quotaRow("last.week", { percentRemaining: 92 })]),
+    );
+    const h = await loaded(snapshot);
+    expect(h.title.show()).toMatchObject({
+      label: "OpenAI/Codex 38% · Orchid 12% +1",
+      icon: "warning",
+    });
+    expect(h.title.show()?.title).toContain("Third");
+    expect(h.composer.show(props)).toMatchObject({
+      label: "OpenAI/Codex 5h 38% left",
+      tone: "warning",
+    });
+    expect(h.composer.show(props)?.title).toMatch(/work.*runs out in/u);
+    h.composer.run(props);
+    h.title.run();
+    expect(h.open).toHaveBeenCalledTimes(2);
+    const updated = comparison({ "words.percent": "used" });
+    updated.providers[0].rows[0].percentRemaining = 4;
+    updated.providers[0].rows[1].account = "other";
+    h.emit(changed, { snapshot: { ...updated, revision: 2 } }, { directory: "/one" });
+    expect(h.composer.show(props)).toMatchObject({
+      icon: "warning",
+      tone: "danger",
+      label: expect.stringMatching(/work.*5h 96% used$/u),
+    });
+    h.dispose();
+  });
+
+  it("fits two Limits cards or stacks them, with totals, checked ages, native dates, a key and refresh progress", async () => {
+    const snapshot = comparison({ "colors.warningBelow": 44, "colors.lowBelow": 15 });
+    const h = await loaded(snapshot);
+    expect(h.dialog.size).toBe("x-large");
+    const cardRows = (tree: Tree) => nodes(tree).filter((node) => node.children?.[0]?.pt === 12);
+    expect(cardRows(h.status())).toHaveLength(2);
+    h.strip({ ...props, width: 1280 });
+    const tree = h.status();
+    expect(tree.h).toBe("full");
+    expect(tree.children![1]).toMatchObject({ scrollY: true, shrink: true, grow: 1, minH: 0 });
+    expect(named(tree, "Limits")).toMatchObject({ weight: "semibold" });
+    expect(tree.children![1].children![0]).toMatchObject({ w: "full", py: 8 });
+    for (const text of ["Input 1.20K", "Cached 0", "Output 3.10K"])
+      expect(named(tree, text)).toMatchObject({ tabular: true });
+    const rows = cardRows(tree);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].children).toHaveLength(2);
+    const card = rows[0].children![0];
+    expect(card).toMatchObject({
+      w: 418,
+      px: 14,
+      pt: 12,
+      pb: 8,
+      gap: 12,
+      borderWidth: 1,
+      radius: 12,
+      fill: "surface-1",
+    });
+    expect(named(card, "OpenAI/Codex")).toMatchObject({ size: 14, weight: "semibold" });
+    expect(named(card, "checked 2 min ago")).toMatchObject({ color: "text-weak" });
+    expect(named(card, "Current")).toBeDefined();
+    expect(nodes(card).some((node) => node.h === 1 && node.fill === "border-weak")).toBe(true);
+    expect(nodes(card).some((node) => node.text?.includes("resets in 3h · monthDayTime"))).toBe(
+      true,
+    );
+    expect(named(rows[0].children![1], "no reset time")).toBeDefined();
+    const [first, second] = tracks(card, 8);
+    expect(first.w).toEqual(second.w);
+    expect(first.children![1]).toMatchObject({
+      outline: "surface-1",
+      outlineWidth: 1,
+      pin: { top: -3 },
+      h: 14,
+    });
+    const labels = nodes(tree)
+      .map((node) => node.text)
+      .join(" ");
+    expect(labels).toMatch(/below 44% left.*below 15% left.*┃ where even use/u);
+    expect(labels).not.toMatch(/Cost|Tokens/u);
+    h.strip({ ...props, width: 640 });
+    expect(cardRows(h.status())).toHaveLength(2);
+    const refresh = named(tree, "Refresh");
+    expect(refresh).toMatchObject({ size: "small", variant: "neutral", loading: false });
+    refresh.onPress!();
+    expect(named(h.status(), "Refresh")).toMatchObject({ loading: true });
+    h.calls[1].fail("disconnected");
+    await settle();
+    expect(JSON.stringify(h.status())).toContain("disconnected");
+    expect(named(h.status(), "OpenAI/Codex")).toBeDefined();
+    h.dispose();
+  });
+});

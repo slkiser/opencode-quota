@@ -1,0 +1,269 @@
+import type { GuiQuota } from "../client/gui-bridge.js";
+import type { QuotaSnapshot } from "../core/types.js";
+import { en } from "../gui/i18n.js";
+import { surfaceSettings } from "../gui/surface-settings.js";
+import {
+  composerPillShows,
+  currentModelPick,
+  groupTone,
+  pickedGroups,
+  pickedText,
+  type PickedGroup,
+  statusStripShows,
+} from "../gui/surfaces-model.js";
+import type { SurfaceSettings } from "../settings/display.js";
+import { createToasts } from "../tui/toasts.js";
+import { listenForTurns } from "../tui/turn-events.js";
+import { truncateColumns } from "../view/columns.js";
+import { toastSentences } from "../view/text.js";
+import type { RuneProps, RuneServices, RuneContext } from "./host-types.js";
+import { limits } from "./limits.js";
+import { addPanel } from "./panel.js";
+import { details } from "./rows.js";
+import type { Scope, localEvents } from "./rpc-transport.js";
+import { strip } from "./strip.js";
+
+export type Screen = Scope & {
+  key: string;
+  version: string;
+  settings: SurfaceSettings;
+  page: number;
+  paged(next: number): void;
+  move(page: number): void;
+  open(): void;
+  refresh(): void;
+  activity: "idle" | "refreshing";
+} & (
+    | { state: "loading"; message: string; snapshot?: undefined }
+    | { state: "error"; message: string; snapshot?: QuotaSnapshot }
+    | { state: "ready"; message?: undefined; snapshot: QuotaSnapshot }
+  );
+
+export type Desktop = {
+  ctx: RuneContext;
+  layout: RuneServices["Layout"];
+  current(props?: RuneProps): Screen | undefined;
+};
+
+// Keep a selected window and its complete number in the capsule. The title
+// carries the full name, account, reset and forecast even for a long label.
+function pillLabel(group: PickedGroup, composer = false) {
+  const { row } = group;
+  if (row?.percent === undefined)
+    return truncateColumns(pickedText(group, en["panel.notChecked"]), composer ? 26 : 18);
+  const name = composer ? truncateColumns(row.name, 7) : row.name;
+  const budget = Math.max(4, composer ? 26 - name.length - row.value.length : 14);
+  const title =
+    group.account && group.title !== group.name && group.title.length > budget
+      ? truncateColumns(group.name, Math.max(3, budget - 8)) +
+        " (" +
+        truncateColumns(group.account, 5) +
+        ")"
+      : truncateColumns(group.title, budget);
+  return pickedText(
+    { ...group, title, row: { ...row, name, pace: undefined } },
+    en["panel.notChecked"],
+    composer,
+  );
+}
+
+export function addSurfaces(desktop: Desktop) {
+  const { ctx, current, layout } = desktop;
+  const open = () => current()?.open();
+  const i18n = ctx.GetService("I18n");
+  // DialogProps carries only data. The full-width bottom slot supplies the window
+  // measurement even when the quota strip itself is hidden.
+  let windowWidth: number | undefined;
+  let resize = 0;
+  return [
+    addPanel(desktop),
+    ctx.AddTitlebarItem({
+      id: "quota",
+      run: open,
+      show() {
+        const screen = current();
+        if (!screen?.snapshot || !screen.settings.collapsed.show) return null;
+        const groups = pickedGroups(screen.snapshot, screen.settings, "collapsed", Date.now());
+        if (!groups.length) return null;
+        const text = groups
+          .slice(0, 2)
+          .map((group) => pillLabel(group))
+          .join(" · ");
+        const label =
+          groups.length > 2
+            ? en["titlebar.more"]
+                .replace("{{text}}", text)
+                .replace("{{count}}", String(groups.length - 2))
+            : text;
+        const alert = groups.some((group) => group.error || group.row?.level === "low");
+        const title = en["window.title"] + " · " + groups.map(details).join(" · ");
+        return { label, title, icon: alert ? "warning" : "window-analytics" };
+      },
+    }),
+    ctx.AddComposerPill({
+      id: "quota",
+      show(props) {
+        const screen = current(props);
+        if (!screen?.sessionID || !screen.snapshot || !composerPillShows(screen.settings))
+          return null;
+        const group = currentModelPick(screen.snapshot, screen.settings, Date.now());
+        return group
+          ? {
+              label: pillLabel(group, true),
+              title: details(group),
+              icon: group.error || group.row?.level === "low" ? "warning" : "status",
+              tone: groupTone(group),
+            }
+          : null;
+      },
+      run: (props) => current(props)?.open(),
+    }),
+    ctx.AddSlot({
+      id: "quota",
+      at: "window.bottom",
+      render(view, props) {
+        const width = props.width && props.width > 0 ? Math.floor(props.width) : undefined;
+        if (windowWidth !== width) {
+          windowWidth = width;
+          // Rebuild even on a return to a cached width to restore the auto-page target.
+          resize++;
+        }
+        const screen = current(props);
+        if (!screen) return null;
+        const panelOnScreen =
+          !!screen.sessionID && layout.PanelState("quota", screen.sessionID) === "visible";
+        if (!statusStripShows(screen.settings, { home: !screen.sessionID, panelOnScreen }))
+          return null;
+        return view.Memo("quota-strip", screen.version + ":" + resize, () =>
+          strip(screen, view, width ?? 800),
+        );
+      },
+    }),
+    ctx.AddCommand({ id: "quota", title: en["command.quota"], run: open }),
+    ctx.AddCommand({
+      id: "refresh",
+      title: "Quota · " + en["window.refresh"],
+      run: () => current()?.refresh(),
+    }),
+    ctx.AddDialog({
+      id: "quota",
+      title: en["window.title"],
+      size: "x-large",
+      render(view) {
+        const screen = current();
+        if (!screen) return null;
+        // Desktop clamps x-large to min(880, window width - 32). Until a slot
+        // measurement arrives use a conservative single column.
+        const width = windowWidth
+          ? Math.max(160, Math.min(880, windowWidth - 32))
+          : layout.Narrow()
+            ? 320
+            : 480;
+        return view.Memo("quota-status", screen.version + ":" + width, () =>
+          limits(screen, view, width, i18n),
+        );
+      },
+    }),
+  ];
+}
+
+/** Turn listeners follow the route. Visible toasts and reset history belong to the local connection. */
+export function createWindowToasts(ctx: RuneContext) {
+  const toast = ctx.GetService("Toast");
+  const sessions = ctx.GetService("Sessions");
+  type Route = { scope: Scope; quota: GuiQuota; active(): boolean };
+  let route: Route | undefined;
+  const snapshot = () => route?.quota.snapshot(route.scope.directory, route.scope.sessionID);
+  const pending = new Set<() => void>();
+  const waiting = new Set<() => void>();
+  const toasts = createToasts({
+    quota: {
+      snapshot,
+      async refresh(reason, id) {
+        const started = route;
+        if (!started || !started.active() || id !== started.scope.sessionID) return;
+        const { scope, quota } = started;
+        // Release queued reset notices on navigation even if the old request is still pending.
+        let release!: () => void;
+        const detached = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        waiting.add(release);
+        try {
+          await Promise.race([quota.refresh(scope.directory, id, reason), detached]);
+          if (started === route && started.active() && !quota.failure(scope.directory))
+            return snapshot();
+        } finally {
+          waiting.delete(release);
+        }
+      },
+    },
+    display: (value) => surfaceSettings(value ?? snapshot()),
+    terminalWidth: () => 66,
+    isChildSession: () => !!sessions.Routed()?.parentId,
+    allFailKey: () => route?.scope.directory ?? "",
+    show({ title, message, variant, duration }, _lines, input) {
+      if (!route) return;
+      const handle = toast.Show({
+        title: title ?? en["toast.title"],
+        description: input ? toastSentences(input).join("\n") : message,
+        actions: [
+          {
+            label: "Open quota",
+            run() {
+              if (pending.has(dismiss) && route?.active()) ctx.GetService("Dialog").Open("quota");
+            },
+          },
+        ],
+        duration: duration / 1000,
+        variant: variant === "success" ? "success" : variant === "info" ? "default" : "error",
+      });
+      // Desktop ignores duration and keeps error toasts until explicitly dismissed.
+      const dismiss = () => {
+        pending.delete(dismiss);
+        clearTimeout(timer);
+        handle.Dismiss();
+      };
+      const timer = setTimeout(dismiss, duration);
+      pending.add(dismiss);
+    },
+  });
+
+  return {
+    notices: toasts.showResetNotices,
+    watch(
+      scope: Scope,
+      quota: GuiQuota,
+      listen: ReturnType<typeof localEvents>,
+      active: () => boolean,
+    ) {
+      route = { scope, quota, active };
+      const { directory } = scope;
+      const stop = listenForTurns(
+        (type, handler) =>
+          listen(type, scope, (data) => {
+            if (active()) handler({ data, location: { directory } });
+          }),
+        {
+          afterTurn: (trigger, id) => {
+            void toasts.afterTurn(trigger, id);
+          },
+          stepEnded: (id) => {
+            void quota.refresh(directory, id, "turn");
+          },
+        },
+      );
+      return () => {
+        route = undefined;
+        stop();
+        for (const release of waiting) release();
+        waiting.clear();
+      };
+    },
+    dispose() {
+      toasts.cancel();
+      for (const dismiss of pending) dismiss();
+      pending.clear();
+    },
+  };
+}

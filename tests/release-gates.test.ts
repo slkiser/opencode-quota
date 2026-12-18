@@ -51,6 +51,7 @@ function requiredPackageFiles(): string[] {
     "README.md",
     "package.json",
     "dist/data/modelsdev-pricing.min.json",
+    "dist/gui-experimental/init.js",
   ]);
   const add = (value: string) => paths.add(value.replace(/^\.\//, ""));
 
@@ -546,6 +547,18 @@ describe("v4 release gates", () => {
     const result = run(packageScript, [manifestPath]);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("dist/tui.js");
+  });
+
+  it("rejects the Rune manifest without its window entry", async () => {
+    const manifestPath = path.join(tempDir, "missing-rune.json");
+    const entry = "dist/gui-experimental/init.js";
+    const files = requiredPackageFiles()
+      .filter((file) => file !== entry)
+      .map((path) => ({ path }));
+    await writeFile(manifestPath, JSON.stringify({ files }), "utf8");
+    const result = run(packageScript, [manifestPath]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(entry);
   });
 
   it("verifies one exact release tarball and rejects content tampering", async () => {

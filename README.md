@@ -62,7 +62,7 @@ One entry loads both the server and the TUI.
 ## What you get
 
 - **TUI** — A sidebar panel, a status line under the message box, notifications and the `/quota` window.
-- **Desktop** (experimental, OpenCode `2.2.0+`) — A Quota side tab, pills, a bottom strip, notifications and a settings page. Open the **Quota** command for usage and limits.
+- **Desktop** (experimental, OpenCode `2.6.0+`) — Check limits in the Quota side panel, titlebar, composer and bottom strip. Quota toasts follow your notification settings.
 - **Web** — `/quota`, `/quota_usage` and `/quota_status` post reports in the chat. The AI never sees them.
 - **Terminal** — Check your quota even when OpenCode is closed.
 
@@ -77,7 +77,7 @@ For scripts and status bars, Quota also provides [JSON output, an export file an
 | `/quota_status` | Plugin | Logins, providers, pricing and setup notices |
 | `/quota_settings` | Settings | TUI only |
 
-**Desktop** — Open **Quota** from the command palette or **Settings → Quota** to configure it.  
+**Desktop** — Open **Quota** from the command palette to see limits and check providers now. The panel and composer pill follow the current local session.<br>
 **Web** — Chat reports only. On both Desktop and Web, slash commands post reports without triggering an AI reply.
 
 **Usage ranges** — `today` (default), `24h`, `7d`, `30d`, `90d`, `all`, `session` (including subagents) or `between YYYY-MM-DD YYYY-MM-DD`.
@@ -99,9 +99,9 @@ See [how terminal commands differ](docs/readme/troubleshooting.md#terminal-comma
 
 ## Settings
 
-Open `/quota_settings` in the TUI or **Settings → Quota** in Desktop. Changes apply to every open OpenCode instance.
+Open `/quota_settings` in the TUI to configure Quota for both TUI and Desktop. Changes apply to every open OpenCode instance.
 
-Both save to `opencode-quota/settings.jsonc` in OpenCode's config folder and preserve your comments. Edit the file directly for custom providers, the Claude CLI path or the export path.
+The TUI saves to `opencode-quota/settings.jsonc` in OpenCode's config folder and preserves your comments. Edit the file directly for custom providers, the Claude CLI path or the export path.
 
 [Settings, defaults and where they appear in TUI and Desktop](docs/readme/configuration.md)
 
@@ -192,7 +192,7 @@ Run `/quota_status` to check your logins, providers and pricing. With OpenCode c
 | Cursor or Google companion plugin | List it **before** `@slkiser/opencode-quota` in `opencode.json`. |
 | `claude` or `bl` not found | Check the [service environment](docs/readme/troubleshooting.md#service-environment). |
 | Empty `/quota_usage` | Start OpenCode and use a model first. |
-| Missing Desktop interface | Use OpenCode `2.2.0+` and enable Quota in **Settings → Extensions → Plugins**. Web has no plugin interface. |
+| Missing Desktop interface | Use OpenCode `2.6.0+` and enable Quota in **Settings → Extensions → Plugins**. Web has no plugin interface. |
 
 [More troubleshooting](docs/readme/troubleshooting.md)
 
