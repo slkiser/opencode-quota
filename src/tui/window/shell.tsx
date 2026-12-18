@@ -333,7 +333,10 @@ export function createQuotaWindow(
       windowBox?.focus();
       return;
     }
-    if (settings.askBeforeClose()) return;
+    if (settings.askBeforeClose()) {
+      if (tab() === "studio") scroll?.scrollTo(0);
+      return;
+    }
     settings.setTab(undefined);
     setTab(undefined);
     keyboardWanted = false;
@@ -341,7 +344,7 @@ export function createQuotaWindow(
     focusBefore = null;
   }
 
-  // The studio has its own keyboard-list shortcuts. Keep direct access from the report tabs.
+  // Keep direct access to the optional keyboard lists from the report tabs.
   function visibleTabs() {
     const current = barTabOf(tab());
     return current?.pages.includes("studio") || current?.pages.includes("providers")
@@ -589,9 +592,11 @@ export function createQuotaWindow(
         }}
         focusable
         height={roomHeight()}
-        // Reserve the top-right corner for OpenCode's 60-column persistent toast.
+        // Leave the top-right corner free for an active OpenCode preview toast.
         maxWidth={
-          settings.tabOpen("toast") && terminalWidth() >= 120 ? terminalWidth() - 66 : undefined
+          settings.tabOpen("toast") && host.previewOpen?.() && terminalWidth() >= 120
+            ? terminalWidth() - 66
+            : undefined
         }
         border
         borderStyle="rounded"
@@ -672,6 +677,7 @@ export function createQuotaWindow(
                     <settings.Body
                       tab={shown()}
                       showPage={showTab}
+                      close={close}
                       host={host}
                       sessionID={props.sessionID}
                       box={() => windowBox}
@@ -709,15 +715,17 @@ export function createQuotaWindow(
         </Show>
         <box flexDirection="column" marginTop={1} flexShrink={0}>
           <Show when={!settings.searching()}>
-            <box flexDirection="row" gap={2}>
-              <settings.Buttons
-                tab={tab() ?? ""}
-                host={host}
-                sessionID={props.sessionID}
-                box={() => windowBox}
-                close={close}
-              />
-            </box>
+            <Show when={tab() !== "studio"}>
+              <box flexDirection="row" gap={2}>
+                <settings.Buttons
+                  tab={tab() ?? ""}
+                  host={host}
+                  sessionID={props.sessionID}
+                  box={() => windowBox}
+                  close={close}
+                />
+              </box>
+            </Show>
           </Show>
           <Show
             when={usageHints()}

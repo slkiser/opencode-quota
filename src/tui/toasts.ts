@@ -66,6 +66,8 @@ export type ToastHost = {
   display: (snapshot?: QuotaSnapshot) => SurfaceSettings;
   /** The terminal's columns, which a toast's width follows. */
   terminalWidth: () => number;
+  /** Let the settings window make room for a preview while OpenCode draws it. */
+  previewVisible?: (visible: boolean) => void;
   quota: Pick<QuotaClient, "refresh" | "snapshot">;
   /** Subagent (child) sessions never show quota toasts. */
   isChildSession: (sessionID: string) => boolean;
@@ -231,8 +233,10 @@ export function createToasts(host: ToastHost): Toasts {
       open.shown = open.next;
       open.next = undefined;
     }
+    const visible = open.shown?.onScreen() ?? false;
+    host.previewVisible?.(visible);
     if (open.next === undefined) {
-      if (!open.shown?.onScreen()) return;
+      if (!visible) return;
       open.next = host.show({ ...open.toast, duration: PREVIEW_COPY_MS }, open.lines);
     }
     open.timer = setTimeout(() => keepPreview(open), PREVIEW_STEP_MS);
@@ -244,6 +248,7 @@ export function createToasts(host: ToastHost): Toasts {
     preview = undefined;
     if (!open) return;
     clearTimeout(open.timer);
+    host.previewVisible?.(false);
     if (!open.shown?.onScreen() && !open.next?.onScreen()) return;
     host.show({ ...open.toast, duration: PREVIEW_CLOSE_MS }, open.lines);
   }

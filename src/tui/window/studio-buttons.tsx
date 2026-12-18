@@ -1,5 +1,5 @@
 /** @jsxImportSource @opentui/solid */
-/** Compact controls wrap between actions. Each field keeps its name, arrows and value together. */
+/** Plain text navigation and aligned inspector fields share the same keyboard and mouse actions. */
 import type { MouseEvent } from "@opentui/core";
 import type { JSX } from "@opentui/solid";
 import { For, Show } from "solid-js";
@@ -16,6 +16,8 @@ export type Action = {
   muted?: boolean;
   option?: OptionLine;
   value?: string;
+  toggle?: boolean;
+  choices?: Action[];
   run?: () => void;
   cycle?: (delta: number) => void;
 };
@@ -34,87 +36,132 @@ export function studioButtons(props: {
   width: () => number;
 }) {
   const { theme, selected, select, mode } = props;
-  function Button(input: { button: Action }) {
-    const button = input.button;
-    const lit = () => selected() === button.id;
-    const fg = () =>
-      lit()
-        ? theme().text.action.primary.focused
+  const accent = () => theme().text.action.primary.selected;
+  const background = (button: Action) =>
+    selected() === button.id ? theme().background.action.primary.focused : undefined;
+  const color = (button: Action) =>
+    selected() === button.id
+      ? theme().text.action.primary.focused
+      : button.active
+        ? accent()
         : button.muted
           ? theme().text.muted
-          : button.active
-            ? theme().text.action.primary.selected
-            : theme().text.base;
-    const swatch = () => {
-      const colors = button.option?.swatches?.();
-      return colors?.length === 1 ? colors[0] : undefined;
-    };
+          : theme().text.base;
+  function press(button: Action, event: MouseEvent) {
+    if (event.button !== 0 || !props.ready()) return;
+    select(button.id);
+    if (button.option?.typed && props.double(button.id)) props.type(button.id);
+  }
+  function release(button: Action, event: MouseEvent, delta?: number) {
+    if (!props.clickAllowed() || (event && event.button !== 0)) return;
+    select(button.id);
+    props.action(button.id, delta);
+  }
+
+  function Links(input: { actions: Action[]; separator?: string }) {
+    return (
+      <For each={input.actions}>
+        {(button: Action, index: () => number) => (
+          <>
+            <Show when={index() > 0 && input.separator}>
+              <text fg={theme().text.muted} selectable={false}>
+                {input.separator}
+              </text>
+            </Show>
+            <text
+              id={"quota-settings." + button.id}
+              fg={color(button)}
+              bg={background(button)}
+              selectable={false}
+              onMouseDown={(event: MouseEvent) => {
+                press(button, event);
+              }}
+              onMouseUp={(event: MouseEvent) => {
+                event?.stopPropagation?.();
+                release(button, event);
+              }}
+            >
+              {button.label}
+            </text>
+          </>
+        )}
+      </For>
+    );
+  }
+
+  function Field(input: { button: Action }) {
+    const button = input.button;
     const editing = () => {
       const state = mode();
       return state.state === "rename" && state.input.id === button.id;
     };
+    const swatch = () => (button.option?.run ? undefined : button.option?.swatches?.()[0]);
+    const arrows = !!button.cycle && button.toggle === undefined && !button.choices;
     const value = button.value ?? "";
-    const padding = button.value === undefined ? 2 : button.option?.run ? 5 : 7;
-    const room = () => Math.max(1, props.width() - (swatch() ? 3 : 0) - padding);
-    const labelWidth = () =>
-      Math.min(
-        columnsOf(button.label),
-        Math.max(1, room() - Math.min(columnsOf(value), Math.floor(room() / 2))),
-      );
+    const room = () => Math.max(1, props.width() - (swatch() ? 2 : 0) - (arrows ? 5 : 1));
+    const labelRoom = () =>
+      Math.max(1, room() - Math.min(columnsOf(value), Math.floor(room() / 2)));
+    const labelWidth = () => Math.min(columnsOf(button.label), labelRoom());
     const arrow = (delta: number) => (event: MouseEvent) => {
-      event?.stopPropagation();
-      if (!props.clickAllowed()) return;
-      select(button.id);
-      props.action(button.id, delta);
+      event.stopPropagation();
+      release(button, event, delta);
     };
     return (
       <box
         id={"quota-settings." + button.id}
         flexDirection="row"
+        flexWrap="wrap"
+        justifyContent="space-between"
         flexShrink={0}
-        backgroundColor={
-          lit() ? theme().background.action.primary.focused : theme().background.raised.high
-        }
-        onMouseDown={(event: MouseEvent) => {
-          if (event.button !== 0 || !props.ready()) return;
-          select(button.id);
-          if (button.option?.typed && props.double(button.id)) props.type(button.id);
-        }}
-        onMouseUp={(event: MouseEvent) => {
-          if (!props.clickAllowed() || (event && event.button !== 0)) return;
-          select(button.id);
-          props.action(button.id);
-        }}
+        columnGap={1}
+        backgroundColor={background(button)}
+        onMouseDown={(event: MouseEvent) => press(button, event)}
+        onMouseUp={(event: MouseEvent) => release(button, event)}
       >
+        <text fg={color(button)} selectable={false} wrapMode="none">
+          <Show when={swatch()}>
+            <span style={{ fg: swatch() }}>{"■ "}</span>
+          </Show>
+          {fit(button.label, labelWidth())}
+        </text>
         <Show
           when={editing()}
           fallback={
-            <>
-              <text fg={fg()} selectable={false} wrapMode="none">
-                {" "}
-                <Show when={swatch()}>
-                  <span style={{ fg: swatch() }}>{"██ "}</span>
-                </Show>
-                {fit(button.label, labelWidth()) + " "}
-              </text>
-              <Show when={button.value !== undefined}>
-                <Show when={button.cycle}>
-                  <text fg={fg()} selectable={false} onMouseUp={arrow(-1)}>
-                    ‹{" "}
-                  </text>
-                </Show>
-                <text fg={fg()} selectable={false} wrapMode="none">
-                  {fit(value, Math.max(1, Math.min(columnsOf(value), room() - labelWidth())))}
-                  {button.option?.run ? " ▸ " : ""}
-                </text>
-                <Show when={button.cycle}>
-                  <text fg={fg()} selectable={false} onMouseUp={arrow(1)}>
-                    {" "}
-                    ›{" "}
-                  </text>
-                </Show>
+            <box flexDirection="row" flexShrink={0}>
+              <Show
+                when={button.choices}
+                fallback={
+                  <>
+                    <Show when={arrows}>
+                      <text fg={accent()} selectable={false} onMouseUp={arrow(-1)}>
+                        ‹{" "}
+                      </text>
+                    </Show>
+                    <text
+                      fg={
+                        button.toggle
+                          ? accent()
+                          : button.toggle === false
+                            ? theme().text.muted
+                            : color(button)
+                      }
+                      selectable={false}
+                      wrapMode="none"
+                    >
+                      {fit(value, Math.max(0, Math.min(columnsOf(value), room() - labelWidth())))}
+                    </text>
+                    <Show when={arrows}>
+                      <text fg={accent()} selectable={false} onMouseUp={arrow(1)}>
+                        {" "}
+                        ›
+                      </text>
+                    </Show>
+                  </>
+                }
+              >
+                {(choices: () => Action[]) => <Links actions={choices()} separator="  ·  " />}
               </Show>
-            </>
+            </box>
           }
         >
           {(_editing: () => boolean) => props.input(16, button.option?.typed?.placeholder ?? "")}
@@ -122,16 +169,12 @@ export function studioButtons(props: {
       </box>
     );
   }
-  return function Buttons(input: { actions: Action[]; label?: string }) {
+  function Fields(input: { actions: Action[]; compact?: boolean }) {
     return (
-      <box flexDirection="row" flexWrap="wrap" columnGap={1} flexShrink={1} maxWidth="100%">
-        <Show when={input.label}>
-          <text fg={theme().text.muted} selectable={false}>
-            {input.label}
-          </text>
-        </Show>
-        <For each={input.actions}>{(button: Action) => <Button button={button} />}</For>
+      <box flexDirection="column" rowGap={input.compact ? 0 : 1} flexShrink={0}>
+        <For each={input.actions}>{(button: Action) => <Field button={button} />}</For>
       </box>
     );
-  };
+  }
+  return { Links, Fields };
 }

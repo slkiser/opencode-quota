@@ -24,6 +24,8 @@ import type {
 } from "../src/rpc.js";
 import { createFileDisplay, setIn } from "../src/tui/display.js";
 import { createServerSettings } from "../src/tui/server-settings.js";
+import { SidebarPanel, type SurfaceHost } from "../src/tui/sidebar.js";
+import { StatusLine } from "../src/tui/status-line.js";
 import { createSettingsEditor } from "../src/tui/window/settings.tsx";
 import { createQuotaWindow, type QuotaWindow } from "../src/tui/window/shell.tsx";
 import type { UsageChoice } from "../src/tui/window/usage.tsx";
@@ -159,10 +161,8 @@ function fakeHost(snapshot?: QuotaSnapshot, answers: Record<string, unknown> = {
       },
     }),
   );
-  const settings = createSettingsEditor(api as never, display, {
-    preview: () => {},
-    closePreview: () => {},
-  });
+  const toasts = { preview: vi.fn(), closePreview: vi.fn() };
+  const settings = createSettingsEditor(api as never, display, toasts);
   const surface = {
     theme: () => THEME,
     display: display.shown,
@@ -176,6 +176,8 @@ function fakeHost(snapshot?: QuotaSnapshot, answers: Record<string, unknown> = {
   const quotaWindow = createQuotaWindow(api as never, surface as never, settings);
   return {
     ...tui,
+    surface,
+    toasts,
     quotaWindow,
     settings,
     display,
@@ -1355,8 +1357,9 @@ describe("Customize in the mounted Settings window", () => {
     expect(host.saveCalls).toEqual([]);
   });
   it("steps status pills horizontally, hides and restores the same slot, and picks a window", async () => {
-    const { host, use, key, search } = await openStudio();
+    const { host, use, key, search, clickCanvas } = await openStudio();
     use("tab:statusLine");
+    clickCanvas("Alpha");
     use("window:day");
     expect(host.display.shown().statusLine.window).toEqual({ a: "day" });
     search("statusLine.detail");
@@ -1416,17 +1419,22 @@ describe("Customize in the mounted Settings window", () => {
   it("uses an action indicator and padding instead of a single theme swatch", async () => {
     const { tree, use } = await openStudio();
     use("colors");
-    expect(textLines(settingLine(tree(), "theme")).join("")).toBe(" Theme open the theme list ▸ ");
-    expect(textLines(settingLine(tree(), "colors.label")).join("")).toContain("██");
+    expect(textLines(settingLine(tree(), "theme"))).toEqual([
+      "OpenCode theme",
+      "Open theme list ▸ ",
+    ]);
+    expect(textLines(settingLine(tree(), "colors.label")).join("")).toContain("■ Row labels");
   });
   it("accents enabled preview switches even after the focus moves away", async () => {
     const { tree, use, focus } = await openStudio();
     use("panel");
-    expect(activeLabels(tree())).toContain("[─●] Provider lines");
+    expect(words(settingLine(tree(), "collapsed.show"))).toEqual(["Provider lines", "[─●]"]);
+    expect(activeLabels(settingLine(tree(), "collapsed.show"))).toContain("[─●]");
     use("tab:statusLine");
     use("overflow");
     focus("statusLine.width");
-    expect(activeLabels(tree())).toContain("[─●] Overflow");
+    expect(words(settingLine(tree(), "overflow"))).toEqual(["Overflow preview", "[─●]"]);
+    expect(activeLabels(settingLine(tree(), "overflow"))).toContain("[─●]");
   });
   it("only removes at the right edge after the row has a visible handle", async () => {
     const { host, clickCanvas } = await openStudio();
@@ -1438,12 +1446,16 @@ describe("Customize in the mounted Settings window", () => {
   it("inspects extras on click, then hides with the handle or Delete", async () => {
     const { host, tree, clickCanvas, key } = await openStudio(true);
     clickCanvas("runs out in");
-    expect(words(tree())).toContain("Runs out All places");
+    expect(words(tree())).toEqual(
+      expect.arrayContaining(["Runs out", "← Overview", "Applies to all places"]),
+    );
     expect(host.display.shown().sidebar.runsOut).toBe(true);
     clickCanvas("runs out in", "edge");
     expect(host.display.shown().sidebar.runsOut).toBe(false);
     clickCanvas("Session", 2);
-    expect(words(tree())).toContain("Session All places");
+    expect(words(tree())).toEqual(
+      expect.arrayContaining(["Session", "← Overview", "Applies to all places"]),
+    );
     expect(host.display.shown().sidebar.sessionTokens).toBe(true);
     key("delete");
     expect(host.display.shown().sidebar.sessionTokens).toBe(false);
@@ -1505,5 +1517,88 @@ describe("Customize in the mounted Settings window", () => {
     key("return");
     expect(page()).not.toContain("Alpha");
     expect(page()).toContain("Beta");
+  });
+
+  it("opens a split preview and overview, then scopes the inspector to the selected element", async () => {
+    const { tree, clickCanvas, use, key } = await openStudio();
+    const frame = () => findAll(tree(), (node) => node.props?.id === "quota-studio-preview")[0]!;
+    expect(frame().props.border).toEqual(["left", "right", "bottom"]);
+    expect(textLines(tree())).toContain("╭─ Sidebar · click to edit · drag to reorder ╮");
+    expect(frame().props.width).toBe(46);
+    expect(
+      findAll(tree(), (node) => node.props?.id === "quota-studio-columns")[0].props.flexDirection,
+    ).toBe("row");
+    expect(words(tree())).toEqual(
+      expect.arrayContaining(["Quick guide", "Sidebar options", "Show [─●]"]),
+    );
+    expect(words(tree())).not.toContain("Keyboard lists");
+    expect(textLines(tree()).join("")).not.toContain("Saved while offline:");
+    expect(settingLine(tree(), "sidebar.show")).toHaveLength(1);
+    expect(settingLine(tree(), "statusLine.show")).toHaveLength(0);
+    expect(settingLine(tree(), "layout.bar")).toHaveLength(0);
+    clickCanvas("64%", 10);
+    expect(words(tree())).toEqual(
+      expect.arrayContaining(["Progress bar", "Even-use mark (┃)", "← Overview"]),
+    );
+    expect(settingLine(tree(), "sidebar.sessionTokens")).toHaveLength(0);
+    use("overview");
+    expect(words(tree())).toContain("Quick guide");
+    key("left");
+    expect(words(tree())).toContain("Quick guide");
+  });
+  it("toggles a single color table with working theme controls and a return to Overview", async () => {
+    const { host, tree, use, key, focus } = await openStudio();
+    use("colors");
+    expect(words(tree())).toContain("← Overview");
+    expect(words(tree())).not.toContain("Quick guide");
+    for (const role of COLOR_ROLES) {
+      const rows = settingLine(tree(), "colors." + role);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].props.justifyContent).toBe("space-between");
+    }
+    use("theme");
+    expect(host.dispatch).toHaveBeenCalledWith("theme.switch");
+    use("themeMode");
+    expect(host.dispatch).toHaveBeenCalledWith("theme.switch_mode");
+    use("preset:grey");
+    expect(words(settingLine(tree(), "preset.colors"))).toContain("grey");
+    focus("overview");
+    key("right");
+    expect(settingLine(tree(), "theme")).toHaveLength(1);
+    key("space");
+    expect(words(tree())).toContain("Quick guide");
+    use("colors");
+    use("colors");
+    expect(words(tree())).toContain("Quick guide");
+  });
+  it("quiets only the surface in Customize, including the collapsed sidebar, and restores it on close", async () => {
+    const { host, use } = await openStudio();
+    const surface = host.surface as unknown as SurfaceHost;
+    const sidebar = () =>
+      words(
+        SidebarPanel({ host: surface, sessionID: "ses_1", open: () => true, setOpen: () => {} }),
+      );
+    const status = () => words(StatusLine({ host: surface, sessionID: "ses_1" }));
+    const note = "Quota · editing in Customize Studio";
+    expect(sidebar()).toEqual([note]);
+    expect(status()).not.toContain(note);
+    use("panel");
+    expect(sidebar()).toEqual([note]);
+    use("tab:statusLine");
+    expect(sidebar()).toContain("▼ Quota left");
+    expect(status()).toEqual([note]);
+    host.press("window", "escape");
+    expect(status()).not.toContain(note);
+    expect(sidebar()).toContain("▼ Quota left");
+  });
+  it("only previews a Studio toast on request and dismisses it when leaving", async () => {
+    const { host, use } = await openStudio();
+    use("tab:toast");
+    use("layout:detailed");
+    expect(host.toasts.preview).not.toHaveBeenCalled();
+    use("test");
+    expect(host.toasts.preview).toHaveBeenCalledExactlyOnceWith("ses_1", "test");
+    host.settings.setTab(undefined);
+    expect(host.toasts.closePreview).toHaveBeenCalled();
   });
 });

@@ -447,6 +447,16 @@ export function createSettingsEditor(
 
   function Button(props: { label: string; primary?: boolean; run: () => void }): JSX.Element {
     const { text, background } = theme();
+    if (tab() === "studio")
+      return (
+        <text
+          fg={props.primary ? text.action.primary.selected : text.muted}
+          selectable={false}
+          onMouseUp={click(props.run)}
+        >
+          {props.label}
+        </text>
+      );
     return (
       <box
         paddingLeft={2}
@@ -553,6 +563,7 @@ export function createSettingsEditor(
   function Body(props: {
     tab: SettingsTab;
     showPage: (tab: SettingsTab) => void;
+    close?: () => void;
     host: SurfaceHost;
     sessionID: string;
     box: () => BoxRenderable | undefined;
@@ -588,7 +599,15 @@ export function createSettingsEditor(
             measured,
             now: () => props.nowMs,
             testToast: () => toasts.preview(props.sessionID, "test"),
-            showPage: props.showPage,
+            commands: () => (
+              <Buttons
+                tab={props.tab}
+                host={props.host}
+                sessionID={props.sessionID}
+                box={props.box}
+                close={props.close ?? (() => {})}
+              />
+            ),
             double: isDoubleClick,
             type: (id, typed: Typed) => setTyping({ id, value: "", ...typed }),
             input: (width, placeholder) => <TypingInput width={width} placeholder={placeholder} />,
@@ -692,13 +711,11 @@ export function createSettingsEditor(
       } else page().step(selected(), delta);
     }
 
-    // On the Toast page the real toast stays open until another toast replaces it, and shows
-    // again after every change of what it shows. Another page or tab, or closing the window,
-    // closes it (`toasts.ts`).
+    // Only the legacy list auto-previews. Studio starts a host toast on explicit request.
     createEffect(
       on(
         () => {
-          if (!toastOpen()) return false;
+          if (props.tab !== "toast") return false;
           const { toast, layout, words, colors } = shown();
           return JSON.stringify({ toast, layout, words, colors });
         },
@@ -1180,6 +1197,7 @@ export function createSettingsEditor(
     },
     sidebarOnScreen: (): boolean => sidebars() > 0,
     tabOpen: (surface: Surface): boolean => currentSurface() === surface,
+    studioSurface: () => (tab() === "studio" ? studio().surface : undefined),
     measureSurface(surface: "sidebar" | "statusLine", width: number) {
       setMeasured((old) => (old[surface] === width ? old : { ...old, [surface]: width }));
     },
@@ -1206,6 +1224,8 @@ export function createSettingsEditor(
      * change stops typing, so the window gets its keys back.
      */
     setTab(next: string | undefined): void {
+      if (tab() === "studio" && next !== "studio" && studio().surface === "toast")
+        toasts.closePreview();
       stopSearch();
       setRevealed(undefined);
       enter({ state: "browse" });
@@ -1243,7 +1263,7 @@ export function createSettingsEditor(
       const reset = `ctrl+r ${resetLabel(windowTab).toLowerCase()}`;
       const end = `↑↓ select · tab next tab · ctrl+s save · ${reset} · esc close`;
       if (windowTab === "studio")
-        return "↑↓ select · ←→ change · drag or shift+arrows move · x hide · e edit · ctrl+s save · esc close";
+        return "↑↓ select · ←→ change · drag / shift+arrows move · x/del hide · e edit · ctrl+s save · esc close";
       if ((tab() === windowTab ? selected() : firstLine(windowTab)) === PAGES_ID) {
         return `↑↓ page · → or enter the page's lines · tab next tab · ctrl+s save · ${reset} · esc close`;
       }

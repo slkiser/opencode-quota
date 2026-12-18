@@ -497,6 +497,18 @@ describe("v6 surfaces on the quota snapshot", () => {
     // tab expands the panel collapsed above); Save writes settings.jsonc and closes.
     const windowTree = () => tui.render("session.composer.top", { sessionID: "ses_1" });
     clickable(windowTree(), "Sidebar").props.onMouseUp();
+    expect(words(sidebar())).toEqual(["Quota · editing in Customize Studio"]);
+    expect(words(windowTree())).toContain("Session 1.20K (300) in · 45 out");
+    const studioTokens = () => settingLine(windowTree(), "sidebar.sessionTokens")[0]!;
+    expect(words(studioTokens())).toEqual(["Session tokens line", "[─●]"]);
+    studioTokens().props.onMouseUp({ button: 0 });
+    expect(words(windowTree())).not.toContain("Session 1.20K (300) in · 45 out");
+    expect(words(studioTokens())).toEqual(["Session tokens line", "[○─]"]);
+    studioTokens().props.onMouseUp({ button: 0 });
+    // The keyboard list still previews its edits directly in the live panel.
+    clickable(windowTree(), "Limits").props.onMouseUp();
+    clickable(windowTree(), "Layout").props.onMouseUp();
+    clickable(windowTree(), "Sidebar").props.onMouseUp();
     expect(words(sidebar())).toContain("Session 1.20K (300) in · 45 out");
     const sessionTokens = settingLine(windowTree(), "sidebar.sessionTokens");
     expect(words(sessionTokens)).toEqual(["Session tokens line", "‹", "shown", "›"]);
@@ -660,6 +672,15 @@ describe("v6 surfaces on the quota snapshot", () => {
         }
         clickable(windowTree(), "Status line").props.onMouseUp();
         await vi.waitFor(() => expect(words(windowTree())).not.toContain("Loading settings…"));
+        expect(footer()).toBe("Quota · editing in Customize Studio");
+        expect(words(windowTree()).join(" ")).toContain("81% left");
+        expect(words(settingLine(windowTree(), "statusLine.withSidebar"))).toEqual([
+          "Next to sidebar",
+          "[○─]",
+        ]);
+        clickable(windowTree(), "Limits").props.onMouseUp();
+        clickable(windowTree(), "Layout").props.onMouseUp();
+        clickable(windowTree(), "Status line").props.onMouseUp();
         expect(words(settingLine(windowTree(), "statusLine.withSidebar")).join(" ")).toContain(
           "Next to the sidebar ‹ hide the line ›",
         );

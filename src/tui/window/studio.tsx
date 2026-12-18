@@ -2,10 +2,12 @@
 /** The Customize tab. The same actions drive mouse and keyboard edits of the window's draft. */
 import type { BoxRenderable, MouseEvent, ScrollBoxRenderable } from "@opentui/core";
 import type { JSX } from "@opentui/solid";
-import { batch, createMemo, For, Show } from "solid-js";
+import { batch, createMemo, createSignal, For, Show } from "solid-js";
 import type { QuotaSnapshot } from "../../core/types.js";
 import { ALL_PROVIDERS } from "../../core/windows.js";
 import { SIDEBAR_DIVIDER_ID } from "../../settings/display.js";
+import { columnsOf } from "../../view/columns.js";
+import { fit } from "../../view/format.js";
 import { COLOR_ROLES, PRESET_CHOICES } from "../../view/presets.js";
 import type { Surface } from "../../view/select.js";
 import type { Segment } from "../../view/text.js";
@@ -17,6 +19,7 @@ import { resetPage, type SettingsPage, windowTitle } from "./settings-page.js";
 import type { WindowHost } from "./shell.js";
 import { studioButtons, type Action } from "./studio-buttons.js";
 import { regionAt, regionId, studioCanvas, type Region } from "./studio-canvas.js";
+import { FIELD_NAMES, GUIDES, studioColumns } from "./studio-layout.js";
 import {
   flipPanel,
   hideItem,
@@ -74,7 +77,7 @@ export function createStudio(props: {
   measured: () => { sidebar: number; statusLine: number };
   now: () => number;
   testToast: () => void;
-  showPage: (tab: SettingsTab) => void;
+  commands: () => JSX.Element;
   double: (id: string) => boolean;
   type: (id: string, typed: Typed) => void;
   input: (width: number, placeholder: string) => JSX.Element;
@@ -94,20 +97,19 @@ export function createStudio(props: {
       ? current.back.state
       : current.state;
   });
-  const room = () => {
-    const available = Math.max(1, props.width() - 5);
-    if (surface() === "toast")
-      return Math.min(available, toastRoom(props.api.renderer.width || props.width()));
-    if (!status()) return Math.min(available, props.measured().sidebar);
+  const columns = createMemo(() => {
+    const available = Math.max(1, props.width() - 6);
     const limit = settings().statusLine.width;
-    return Math.min(
-      available,
-      props.measured().statusLine || available,
-      limit ? limit - 1 : available,
-    );
-  };
+    const content =
+      surface() === "toast"
+        ? toastRoom(props.api.renderer.width || props.width())
+        : status()
+          ? Math.min(props.measured().statusLine || 44, limit ? limit - 1 : available, 60)
+          : props.measured().sidebar;
+    return studioColumns(props.width(), content);
+  });
   const canvas = createMemo(() =>
-    studioCanvas(props.snapshot() ?? EMPTY, settings(), studio(), room(), props.now()),
+    studioCanvas(props.snapshot() ?? EMPTY, settings(), studio(), columns().canvas, props.now()),
   );
   const regions = createMemo(() => canvas().rows.flatMap((row) => row.regions));
   const focus = () => regions().find((region) => regionId(region) === selected());
@@ -168,7 +170,7 @@ export function createStudio(props: {
   function hide(item: Item) {
     display.edit(hideItem(surface(), item));
     browse(item.kind === "divider" ? "insert" : "restore:" + item.id);
-    update({ ...studio(), target: { part: "bar" } });
+    update({ ...studio(), target: { part: "overview" } });
   }
   function toggle(path: string) {
     display.server.set(path, !display.server.value(path));
@@ -195,46 +197,63 @@ export function createStudio(props: {
       });
   }
 
+  const mainSurface = () => (surface() === "collapsed" ? "sidebar" : surface());
+  const overview = () =>
+    target().part === "overview" && drawer() !== "colors" && drawer() !== "presets";
+  function toOverview() {
+    update({ ...studio(), target: { part: "overview" } });
+    browse(mainSurface() + ".show");
+    props.scroll()?.scrollTo(0);
+  }
   const tabs = createMemo(() =>
-    (["sidebar", "statusLine", "toast"] as const).flatMap((key): Action[] => [
-      {
-        id: "tab:" + key,
-        label: TITLES[key],
-        active: key === surface() || (key === "sidebar" && surface() === "collapsed"),
-        run: () => show(key),
-      },
-      {
-        id: key + ".show",
-        label: SWITCH(settings()[key].show),
-        active: settings()[key].show,
-        run: () => toggle(key + ".show"),
-      },
-    ]),
+    (["sidebar", "statusLine", "toast"] as const).map((key): Action => ({
+      id: "tab:" + key,
+      label: TITLES[key],
+      muted: true,
+      active: mainSurface() === key,
+      run: () => show(key),
+    })),
   );
   const toolbar = createMemo((): Action[] => [
-    {
-      id: "presets",
-      label: `Layout preset: ${option("preset.layout")?.value() ?? "…"} ▾`,
-      active: drawer() === "presets",
-      run: () => enter({ state: drawer() === "presets" ? "browse" : "presets" }),
-      cycle: (delta) => option("preset.layout")?.cycle?.(delta),
-    },
     {
       id: "colors",
       label: "All colors",
       active: drawer() === "colors",
-      run: () => enter({ state: drawer() === "colors" ? "browse" : "colors" }),
+      run: () => {
+        if (drawer() === "colors") return toOverview();
+        enter({ state: "colors" });
+        props.scroll()?.scrollTo(0);
+      },
     },
     {
       id: "reset",
-      label: "Reset " + TITLES[surface()],
-      run: () => resetPage(display.server, surface()),
+      label: "Reset " + TITLES[mainSurface()],
+      muted: true,
+      run: () => {
+        resetPage(display.server, surface());
+        toOverview();
+      },
     },
   ]);
-  const simulations = createMemo(() =>
+  const heading = createMemo((): Action[] => {
+    if (!overview())
+      return [{ id: "overview", label: "← Overview", active: true, run: toOverview }];
+    const key = mainSurface();
+    const on = settings()[key].show;
+    return [
+      {
+        id: key + ".show",
+        label: "Show  " + SWITCH(on),
+        active: on,
+        run: () => toggle(key + ".show"),
+      },
+    ];
+  });
+  const simulations = createMemo((): Action[] =>
     PREVIEWS.map((preview) => ({
       id: "preview:" + preview,
       label: preview,
+      muted: true,
       active: studio().preview === preview,
       run: () => update({ ...studio(), preview }),
     })),
@@ -243,57 +262,91 @@ export function createStudio(props: {
     return ids.flatMap((id) => {
       const line = option(id);
       if (!line) return [];
-      const label =
-        id === "statusLine.detail"
-          ? "Detail"
-          : id === "colors.statusName"
-            ? "Status names"
-            : line.title;
-      return [{ id, label, value: line.value(), option: line, cycle: line.cycle }];
+      const current = display.server.value(id);
+      const toggle =
+        typeof current === "boolean" && id !== "layout.evenUse" && id !== "words.onlyCurrentModel"
+          ? current
+          : undefined;
+      const value =
+        toggle !== undefined
+          ? SWITCH(toggle)
+          : id === "theme"
+            ? "Open theme list ▸ "
+            : id === "layout.evenUse"
+              ? current
+                ? "On"
+                : "Off"
+              : line.value();
+      return [
+        {
+          id,
+          label:
+            id === "layout.providerGap" && columns().right < 42
+              ? "Provider gap"
+              : (FIELD_NAMES[id] ?? line.title),
+          value,
+          toggle,
+          option: line,
+          cycle: line.cycle,
+        },
+      ];
     });
   }
+  const panel = createMemo((): Action[] =>
+    !overview() || mainSurface() !== "sidebar"
+      ? []
+      : [
+          {
+            id: "panel",
+            muted: true,
+            run: flip,
+            label:
+              surface() === "sidebar"
+                ? "Click ▼ Quota left to switch Expanded / Collapsed"
+                : "Click ▶ Quota to expand the sidebar",
+          },
+        ],
+  );
   const switches = createMemo((): Action[] => {
-    if (status())
+    if (!overview()) return [];
+    if (status()) {
+      const on = studio().overflow === "simulate";
       return [
         {
           id: "overflow",
-          label: SWITCH(studio().overflow === "simulate") + " Overflow",
-          active: studio().overflow === "simulate",
-          run: () =>
-            update({
-              ...studio(),
-              start: 0,
-              overflow: studio().overflow === "simulate" ? "natural" : "simulate",
-              target: { part: "arrows" },
-            }),
+          label: "Overflow preview",
+          value: SWITCH(on),
+          toggle: on,
+          run: () => update({ ...studio(), start: 0, overflow: on ? "natural" : "simulate" }),
         },
         ...fields(["statusLine.detail", "statusLine.width"]),
       ];
-    if (surface() === "toast")
+    }
+    if (surface() === "collapsed") {
+      const on = settings().collapsed.show;
       return [
-        ...(["grouped", "detailed"] as const).map((layout) => ({
+        {
+          id: "collapsed.show",
+          label: "Provider lines",
+          value: SWITCH(on),
+          toggle: on,
+          run: () => toggle("collapsed.show"),
+        },
+      ];
+    }
+    if (surface() !== "toast") return [];
+    return [
+      {
+        ...fields(["toast.layout"])[0]!,
+        choices: (["grouped", "detailed"] as const).map((layout) => ({
           id: "layout:" + layout,
           label: layout === "grouped" ? "Grouped" : "Detailed",
           active: settings().toast.layout === layout,
           run: () => display.server.set("toast.layout", layout),
         })),
-        { id: "test", label: "Test toast", run: props.testToast },
-      ];
-    return [
-      { id: "panel", label: surface() === "sidebar" ? "Expanded ▾" : "Collapsed ▸", run: flip },
-      ...(surface() === "collapsed"
-        ? [
-            {
-              id: "collapsed.show",
-              label: SWITCH(settings().collapsed.show) + " Provider lines",
-              active: settings().collapsed.show,
-              run: () => toggle("collapsed.show"),
-            },
-          ]
-        : []),
+      },
     ];
   });
-
   const tray = createMemo((): Action[] => {
     const hidden = settings()[surface()].hidden;
     const result: Action[] = [];
@@ -304,7 +357,12 @@ export function createStudio(props: {
         run: () => display.server.reset("layout.bar"),
       });
     if (surface() === "sidebar")
-      result.push({ id: "insert", label: "+ Divider", run: () => place({ kind: "insert" }, 1) });
+      result.push({
+        id: "insert",
+        label: "+ Divider",
+        active: true,
+        run: () => place({ kind: "insert" }, 1),
+      });
     for (const id of hidden) {
       const line = lines().find((item) => item.id === id);
       const owner = line?.row
@@ -332,19 +390,44 @@ export function createStudio(props: {
     }
     return result;
   });
-  const offline = createMemo(() => offlineIds(settings(), surface(), props.snapshot()));
+  const offline = createMemo(() => {
+    const snapshot = props.snapshot();
+    if (!snapshot) return [];
+    const saved = settings()[surface()];
+    return offlineIds(settings(), surface(), snapshot).filter(
+      (id) =>
+        saved.providerOrder.includes(id) ||
+        Object.hasOwn(saved.rowOrder, id) ||
+        (saved.hidden.includes(id) && !id.includes(".")),
+    );
+  });
   const windows = createMemo((): Action[] => {
-    if (!compact() || drawer() === "colors" || drawer() === "presets") return [];
+    if (
+      !compact() ||
+      !["provider", "statusName"].includes(target().part) ||
+      drawer() === "colors" ||
+      drawer() === "presets"
+    )
+      return [];
     const id = provider();
     const line = lines().find((item) => item.id === id);
     if (!id || !line) return [];
     const choices = editor().windowChoices(id, settings());
-    const result: Action[] = choices.map((choice) => ({
+    const picks: Action[] = choices.map((choice) => ({
       id: "window:" + choice,
       label: windowTitle(choice),
       active: choice === line.window,
       run: () => display.edit(editor().pickWindow(id, choice)),
     }));
+    const result: Action[] = [];
+    if (picks.length)
+      result.push({
+        id: "window",
+        label: "Shown window",
+        choices: picks,
+        cycle: (delta) => display.edit(editor().cycleWindow(id, delta)),
+        run: () => display.edit(editor().cycleWindow(id, 1)),
+      });
     if (surface() === "collapsed") {
       const rows = canvas().placement.rows.get(id) ?? [];
       const own = props.snapshot()?.providers.find((p) => p.providerId === id);
@@ -353,7 +436,8 @@ export function createStudio(props: {
           const cycle = (delta: number) => place({ kind: "row", owner: id, id: key }, delta);
           result.push({
             id: "row:" + key,
-            label: `${index + 1}. ${own?.rows.find((row) => row.id === key)?.label ?? key}`,
+            label: "Row " + (index + 1),
+            value: own?.rows.find((row) => row.id === key)?.label ?? key,
             cycle,
             run: () => cycle(index ? -1 : 1),
           });
@@ -362,101 +446,126 @@ export function createStudio(props: {
     return result;
   });
 
-  function presets(group: "layout" | "colors"): Action[] {
-    return Object.entries(PRESET_CHOICES[group]).map(([name, values]) => ({
-      id: "preset:" + name,
-      label: name === "theme colors" ? "Theme" : name === "grey" ? "Grey" : name,
-      active: option("preset." + group)?.value() === name,
-      run: () =>
-        batch(() => {
-          for (const [path, value] of Object.entries(values)) display.server.set(path, value);
-        }),
-    }));
-  }
+  const overviewFields = createMemo((): Action[] => {
+    if (!overview()) return [];
+    if (status())
+      return [
+        ...switches().slice(1),
+        switches()[0]!,
+        ...fields([
+          "statusLine.withSidebar",
+          "statusLine.home",
+          "statusLine.autoScrollSeconds",
+          "statusLine.runsOut",
+          "statusLine.window." + ALL_PROVIDERS,
+          "words.onlyCurrentModel",
+        ]),
+      ];
+    if (surface() === "toast") {
+      const open = studio().triggers === "open";
+      return [
+        ...switches(),
+        ...fields(["preset.toast"]),
+        {
+          id: "triggers",
+          label: "Triggers",
+          value: open ? "Collapse ▾" : "Expand ▸",
+          run: () => update({ ...studio(), triggers: open ? "closed" : "open" }),
+        },
+        ...fields([
+          ...(open ? TRIGGERS : []),
+          "toast.seconds",
+          "toast.sessionTokens",
+          "toast.runsOut",
+        ]),
+        {
+          id: "test",
+          label: "Test toast",
+          value: "Show in OpenCode ↗",
+          active: true,
+          run: props.testToast,
+        },
+      ];
+    }
+    if (surface() === "collapsed")
+      return [...switches(), ...fields(["collapsed.window." + ALL_PROVIDERS, "collapsed.runsOut"])];
+    return fields([
+      "sidebar.sessionTokens",
+      "sidebar.runsOut",
+      "layout.providerGap",
+      "preset.layout",
+      ...(["words.onlyCurrentModel", "words.detail"].includes(selected()) ? [selected()] : []),
+    ]);
+  });
   const context = createMemo((): Action[] => {
     if (drawer() === "colors")
       return [
-        ...fields(["preset.colors"]),
-        ...presets("colors"),
+        ...fields(["theme", "themeMode"]),
+        {
+          ...fields(["preset.colors"])[0]!,
+          choices: Object.entries(PRESET_CHOICES.colors).map(([name, values]) => ({
+            id: "preset:" + name,
+            label: name,
+            active: option("preset.colors")?.value() === name,
+            run: () =>
+              batch(() => {
+                for (const [path, value] of Object.entries(values)) display.server.set(path, value);
+              }),
+          })),
+        },
         {
           id: "themeReset",
           label: "Reset to OpenCode theme",
-          run: () => {
+          value: "›",
+          active: true,
+          run: () =>
             batch(() => {
               for (const role of COLOR_ROLES) display.server.reset("colors." + role);
-            });
-          },
+            }),
         },
-        ...fields([
-          "theme",
-          "themeMode",
-          ...COLOR_ROLES.map((role) => "colors." + role),
-          "colors.levelBy",
-          "colors.warningBelow",
-          "colors.lowBelow",
-        ]),
+        ...fields(COLOR_ROLES.map((role) => "colors." + role)),
       ];
-    if (drawer() === "presets")
-      return [...presets("layout"), ...fields(["preset.layout", "preset.words"])];
-    const paths = inspector(target().part, surface()).filter(
+    if (drawer() === "presets") return fields(["preset.layout", "preset.words"]);
+    const { part, item } = target();
+    if (part === "overview") return overviewFields();
+    const paths = inspector(part, surface()).filter(
       (id) =>
         id !== "words.resetDecimals" || settings().words.reset === "decimal" || selected() === id,
     );
-    return fields(paths);
-  });
-  const below = createMemo((): Action[] => {
-    if (status())
-      return fields([
-        "statusLine.withSidebar",
-        "statusLine.home",
-        "statusLine.autoScrollSeconds",
-        "statusLine.runsOut",
-        "statusLine.window." + ALL_PROVIDERS,
-      ]);
-    if (surface() === "toast")
-      return [
-        ...fields(["preset.toast", "toast.seconds"]),
-        {
-          id: "triggers",
-          label: studio().triggers === "open" ? "▾ Triggers" : "▸ Triggers",
-          run: () =>
-            update({ ...studio(), triggers: studio().triggers === "open" ? "closed" : "open" }),
+    const result = [...windows(), ...fields(paths)];
+    if (part === "label" && item?.kind === "row")
+      result.unshift({
+        id: "rename",
+        label: "Custom name",
+        value: "Rename ›",
+        run: () => {
+          browse("line:" + item.id);
+          type();
         },
-        ...fields([
-          ...(studio().triggers === "open" ? TRIGGERS : []),
-          "toast.runsOut",
-          "toast.sessionTokens",
-        ]),
-      ];
-    if (surface() === "collapsed")
-      return fields(["collapsed.window." + ALL_PROVIDERS, "collapsed.runsOut"]);
-    return fields(["sidebar.sessionTokens", "sidebar.runsOut"]);
+      });
+    if (
+      item?.kind === "divider" ||
+      (item?.kind === "provider" && (part === "provider" || part === "statusName"))
+    )
+      result.push({
+        id: "hide",
+        label: item.kind === "divider" ? "Remove divider" : "Hide provider",
+        value: "×",
+        run: () => hide(item),
+      });
+    return result;
   });
-  const shared = createMemo(() =>
-    fields(
-      status()
-        ? ["words.onlyCurrentModel"]
-        : surface() === "sidebar"
-          ? ["layout.providerGap", "words.detail", "words.onlyCurrentModel"]
-          : [],
-    ),
+  const controls = createMemo(() =>
+    [
+      ...tabs(),
+      ...toolbar(),
+      ...simulations(),
+      ...heading(),
+      ...panel(),
+      ...tray(),
+      ...context(),
+    ].flatMap((button) => [button, ...(button.choices ?? [])]),
   );
-  const lists: Action[] = [
-    { id: "list:layout", label: "Layout", run: () => props.showPage("layout") },
-    { id: "list:colors", label: "Colors", run: () => props.showPage("colors") },
-  ];
-  const controls = createMemo<Action[]>(() => [
-    ...tabs(),
-    ...toolbar(),
-    ...simulations(),
-    ...switches(),
-    ...tray(),
-    ...windows(),
-    ...context(),
-    ...below(),
-    ...shared(),
-    ...lists,
-  ]);
   function action(id: string, delta?: number) {
     const button = controls().find((item) => item.id === id);
     if (button) {
@@ -496,22 +605,25 @@ export function createStudio(props: {
         .find((r) => r.part !== target().part);
       inspect((delta > 0 ? (next ?? parts[0]) : (prev ?? parts.at(-1))) ?? region);
     } else {
-      const first = windows()[0] ?? context()[0];
+      const first = context()[0];
       if (first) select(first.id);
     }
   }
   function step(delta: number) {
+    const before = [
+      ...tabs(),
+      ...toolbar(),
+      ...simulations(),
+      ...heading(),
+      ...panel(),
+      ...switches(),
+    ];
     const keys = [
-      ...new Set(
-        [...tabs(), ...toolbar(), ...simulations(), ...switches()]
-          .map((a) => a.id)
-          .concat(
-            regions().map(regionId),
-            ...[tray(), context(), shared(), windows(), below(), lists].map((actions) =>
-              actions.map((a) => a.id),
-            ),
-          ),
-      ),
+      ...new Set([
+        ...before.map((a) => a.id),
+        ...regions().map(regionId),
+        ...controls().map((a) => a.id),
+      ]),
     ];
     const index = keys.indexOf(selected());
     const id = keys[index + delta];
@@ -579,7 +691,7 @@ export function createStudio(props: {
   function clickAllowed() {
     return ready() && mode().state !== "drag" && mode().state !== "dropped";
   }
-  const Buttons = studioButtons({
+  const { Links, Fields } = studioButtons({
     theme,
     selected,
     select,
@@ -590,7 +702,7 @@ export function createStudio(props: {
     type,
     double: props.double,
     input: props.input,
-    width: props.width,
+    width: () => columns().right,
   });
   function previewColor(segment: Segment) {
     const preview = studio().preview;
@@ -605,6 +717,7 @@ export function createStudio(props: {
     );
   }
   function Row(input: { index: number }) {
+    const [over, setOver] = createSignal(false);
     const row = () => canvas().rows[input.index]!;
     const first = () => row().regions[0];
     const active = () => row().regions.some((r) => regionId(r) === selected());
@@ -639,8 +752,14 @@ export function createStudio(props: {
         flexShrink={0}
         id={id() ? "quota-settings." + selected() : "quota-canvas-" + input.index}
         backgroundColor={
-          hovering() ? theme().background.action.primary.focused : theme().background.raised.high
+          hovering()
+            ? theme().background.action.primary.focused
+            : over() || (active() && !!focus()?.item)
+              ? theme().background.raised.high
+              : undefined
         }
+        onMouseOver={() => setOver(true)}
+        onMouseOut={() => setOver(false)}
         onMouseDown={(event: MouseEvent) => {
           if (event.button !== 0 || !ready()) return;
           pressedHandle = atHandle(event) && canHide() ? selected() : undefined;
@@ -663,7 +782,11 @@ export function createStudio(props: {
         }}
       >
         <text fg={accent()} selectable={false}>
-          {handle() ? "⠿ " : active() ? "› " : "  "}
+          {handle() || (over() && !status() && first()?.item)
+            ? "⠿ "
+            : active() && !overview()
+              ? "› "
+              : "  "}
         </text>
         <Show
           when={rename()}
@@ -697,29 +820,220 @@ export function createStudio(props: {
   }
   const title = () => {
     if (drawer() === "colors") return "All colors";
-    if (drawer() === "presets") return "Layout presets";
+    if (drawer() === "presets") return "Presets";
+    if (overview()) return TITLES[mainSurface()];
+    if (target().item?.kind === "divider") return "Divider";
     const part = target().part;
     const name =
       part in PARTS ? PARTS[part as keyof typeof PARTS] : part[0]!.toUpperCase() + part.slice(1);
     return name;
   };
-  const uniqueShared = () =>
-    shared().filter((line) => !context().some((item) => item.id === line.id));
-  const sharedContext = () => context().filter((line) => !line.id.startsWith(surface() + "."));
-  const localContext = () => context().filter((line) => line.id.startsWith(surface() + "."));
-  const uniqueBelow = () => [
-    ...localContext(),
-    ...below().filter((line) => !context().some((item) => item.id === line.id)),
-  ];
-  const providerName = () => lines().find((line) => line.id === provider())?.label ?? "";
-  const supplementary = () => {
-    if (!status() || !focus()?.item) return "";
-    return "   x hide " + providerName();
-  };
+  const muted = () => theme().text.muted;
+  const rule = (width: number) => (
+    <text fg={theme().border.base} wrapMode="none" selectable={false}>
+      {"─".repeat(Math.max(0, width))}
+    </text>
+  );
+  // A native box title disappears entirely near the frame width. Draw just the top edge here.
+  function Legend() {
+    const name = () => (surface() === "collapsed" ? "Collapsed sidebar" : TITLES[surface()]);
+    const label = () => {
+      const width = columns().left - 5;
+      const hint = [
+        "click to edit · drag to reorder",
+        "click · drag to reorder",
+        "click · drag to move",
+        "click to edit",
+      ].find((text) => columnsOf(name() + " · " + text) <= width);
+      return hint ? name() + " · " + hint : fit(name(), width).trimEnd();
+    };
+    return (
+      <text fg={muted()} wrapMode="none" selectable={false}>
+        {"╭─ "}
+        <span style={{ fg: theme().text.base, bold: true }}>{label().slice(0, name().length)}</span>
+        {label().slice(name().length) +
+          " " +
+          "─".repeat(Math.max(0, columns().left - columnsOf(label()) - 5)) +
+          "╮"}
+      </text>
+    );
+  }
   const draggingToTray = () => {
     const current = mode();
     return current.state === "drag" && current.over === -1;
   };
+  function Preview(): JSX.Element {
+    return (
+      <box width={columns().left} flexShrink={0}>
+        <Legend />
+        <box
+          id="quota-studio-preview"
+          border={["left", "right", "bottom"]}
+          borderStyle="rounded"
+          borderColor={muted()}
+          width={columns().left}
+          paddingBottom={1}
+          alignItems="center"
+          flexShrink={0}
+        >
+          <box
+            ref={(element: BoxRenderable) => {
+              grid = element;
+            }}
+            marginTop={1}
+            width={canvas().width + 4}
+            flexShrink={0}
+          >
+            <For each={canvas().rows.map((_, index) => index)}>
+              {(index: number) => <Row index={index} />}
+            </For>
+          </box>
+          <Show when={!props.snapshot() || !canvas().placement.providers.length}>
+            <text fg={muted()}>{props.snapshot() ? "No visible providers" : "Loading quota…"}</text>
+          </Show>
+        </box>
+        <box flexDirection="row" flexWrap="wrap" marginTop={1} columnGap={1}>
+          <text fg={muted()}>Simulate:</text>
+          <Links actions={simulations()} separator="·" />
+        </box>
+        <box
+          ref={(element: BoxRenderable) => {
+            hidden = element;
+          }}
+          marginTop={1}
+          flexShrink={0}
+        >
+          {rule(columns().left)}
+          <box flexDirection="row" flexWrap="wrap" columnGap={2} marginTop={1}>
+            <Links actions={tray().filter((button) => button.id === "insert")} />
+            <text fg={draggingToTray() ? accent() : muted()}>
+              {draggingToTray() ? "Hidden: release to hide" : "Hidden:"}
+            </text>
+            <Links actions={tray().filter((button) => button.id !== "insert")} />
+            <Show when={!tray().some((button) => button.id !== "insert")}>
+              <text fg={muted()}>Drop here</text>
+            </Show>
+          </box>
+          <Show when={offline().length}>
+            <box marginTop={1}>
+              <text fg={muted()} wrapMode="word">
+                {"Saved while offline: " + offline().join(", ")}
+              </text>
+              <text fg={muted()}>(keeps its spot when back)</text>
+            </box>
+          </Show>
+        </box>
+      </box>
+    );
+  }
+
+  function Guide(): JSX.Element {
+    return (
+      <box flexShrink={0} marginTop={1}>
+        <text fg={theme().text.base}>
+          <b>Quick guide</b>
+        </text>
+        <box marginTop={1} rowGap={1} flexShrink={0}>
+          <For each={GUIDES[surface()]}>
+            {(hint: string) => (
+              <box flexDirection="row">
+                <text fg={accent()}>{"• "}</text>
+                <text fg={muted()} flexShrink={1} wrapMode="word">
+                  {hint}
+                </text>
+              </box>
+            )}
+          </For>
+          <Show when={panel().length}>
+            <box flexDirection="row">
+              <text fg={accent()}>{"• "}</text>
+              <Links actions={panel()} />
+            </box>
+          </Show>
+        </box>
+        <box marginTop={1}>{rule(columns().right)}</box>
+        <box marginTop={1}>
+          <text fg={theme().text.base}>
+            <b>{TITLES[surface()] + " options"}</b>
+          </text>
+        </box>
+      </box>
+    );
+  }
+
+  function Inspector(): JSX.Element {
+    const colors = () => drawer() === "colors";
+    const local = createMemo(() =>
+      context().filter(
+        (field) =>
+          field.id.startsWith(surface() + ".") ||
+          field.id.startsWith("row:") ||
+          ["hide", "window", "rename"].includes(field.id),
+      ),
+    );
+    const shared = () => context().filter((field) => !local().includes(field));
+    return (
+      <box width={columns().right} flexShrink={0}>
+        <box
+          flexDirection="row"
+          justifyContent={overview() ? "space-between" : "flex-start"}
+          columnGap={3}
+          flexWrap="wrap"
+        >
+          <text fg={theme().text.base}>
+            <b>{title()}</b>
+          </text>
+          <Links actions={heading()} />
+        </box>
+        {rule(columns().right)}
+        <Show
+          when={overview()}
+          fallback={
+            <box flexShrink={0}>
+              <text fg={muted()}>Applies to all places</text>
+              <Show
+                when={colors()}
+                fallback={
+                  <box marginTop={1} flexShrink={0}>
+                    <Fields actions={shared()} />
+                    <Show when={target().part === "bar"}>
+                      <box marginTop={1}>
+                        <text fg={muted()} wrapMode="word">
+                          Rounded bars need a Nerd Font or Powerline font. ┃ marks steady use.
+                        </text>
+                      </box>
+                    </Show>
+                    <Show when={local().length}>
+                      <box marginTop={1}>
+                        {rule(columns().right)}
+                        <text fg={muted()}>{TITLES[surface()] + " only"}</text>
+                        <box marginTop={1}>
+                          <Fields actions={local()} />
+                        </box>
+                      </box>
+                    </Show>
+                  </box>
+                }
+              >
+                <box marginTop={1} flexShrink={0}>
+                  <Fields actions={context().slice(0, 4)} />
+                  <box marginTop={1}>{rule(columns().right)}</box>
+                  <box marginTop={1}>
+                    <Fields actions={context().slice(4)} compact />
+                  </box>
+                </box>
+              </Show>
+            </box>
+          }
+        >
+          <Guide />
+          <box marginTop={1} flexShrink={0}>
+            <Fields actions={overviewFields()} />
+          </box>
+        </Show>
+      </box>
+    );
+  }
   function View(): JSX.Element {
     return (
       <box
@@ -729,85 +1043,29 @@ export function createStudio(props: {
         onMouseDrag={drag}
         onMouseDragEnd={drop}
       >
-        <box flexDirection="row" flexWrap="wrap" columnGap={3} rowGap={1}>
-          <Buttons actions={tabs()} />
-          <Buttons actions={toolbar()} />
-        </box>
-        <box flexDirection="row" flexWrap="wrap" columnGap={3} marginTop={1}>
-          <Buttons actions={simulations()} label="Preview state:" />
-          <Buttons actions={switches()} />
-        </box>
-        <box
-          ref={(element: BoxRenderable) => {
-            grid = element;
-          }}
-          marginTop={1}
-          width={canvas().width + 4}
-          flexShrink={0}
-        >
-          <For each={canvas().rows.map((_, index) => index)}>
-            {(index: number) => <Row index={index} />}
-          </For>
-        </box>
-        <Show when={!props.snapshot() || !canvas().placement.providers.length}>
-          <text fg={theme().text.muted}>
-            {props.snapshot() ? "  No visible providers" : "  Loading quota…"}
-          </text>
-        </Show>
-        <box
-          ref={(element: BoxRenderable) => {
-            hidden = element;
-          }}
-          marginTop={1}
-          flexShrink={0}
-        >
-          <Buttons
-            label={
-              draggingToTray()
-                ? "Hidden · Release to hide"
-                : tray().length
-                  ? "Hidden"
-                  : "Hidden   Drop here"
-            }
-            actions={tray()}
-          />
-          <Show when={offline().length}>
-            <text fg={theme().text.muted} wrapMode="word">
-              {"Offline   " + offline().join("  ·  ")}
-            </text>
-          </Show>
-        </box>
-        <box marginTop={1} flexShrink={0}>
-          <text fg={accent()} selectable={false}>
-            <b>{title()}</b>
-            <span style={{ fg: theme().text.muted }}>{"   All places" + supplementary()}</span>
-          </text>
-          <Buttons actions={sharedContext()} />
-          <Show when={context().some((button) => button.id === "layout.bar")}>
-            <text fg={theme().text.muted} wrapMode="word">
-              Rounded bars need a Nerd Font or Powerline font. ┃ marks steady use.
-            </text>
-          </Show>
-        </box>
-        <Show when={uniqueShared().length}>
-          <box marginTop={1}>
-            <Buttons actions={uniqueShared()} label="All places" />
+        <box flexDirection="row" justifyContent="space-between" flexWrap="wrap" columnGap={2}>
+          <box flexDirection="row" columnGap={1} flexWrap="wrap">
+            <Links actions={tabs()} separator="·" />
           </box>
-        </Show>
-        <box marginTop={1} flexShrink={0}>
-          <text fg={accent()} selectable={false}>
-            <b>{TITLES[surface()] + " only"}</b>
-          </text>
-          <Show when={windows().length}>
-            <Buttons
-              actions={windows()}
-              label={providerName() + (status() ? " · Window" : " · Window / row order")}
-            />
-          </Show>
-          <Buttons actions={uniqueBelow()} />
+          <box flexDirection="row" columnGap={2} flexWrap="wrap">
+            <Links actions={toolbar()} separator="·" />
+            {props.commands()}
+          </box>
         </box>
-        <box marginTop={1}>
-          <Buttons label="Keyboard lists" actions={lists} />
+        {rule(props.width())}
+        <box
+          id="quota-studio-columns"
+          flexDirection={columns().split ? "row" : "column"}
+          flexShrink={0}
+          columnGap={columns().gap}
+          rowGap={1}
+          marginTop={1}
+        >
+          <Preview />
+          <Show when={columns().split} fallback={rule(props.width())}>
+            <box width={1} flexShrink={0} border={["left"]} borderColor={theme().border.base} />
+          </Show>
+          <Inspector />
         </box>
       </box>
     );

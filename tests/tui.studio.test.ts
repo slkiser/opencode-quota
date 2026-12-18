@@ -3,6 +3,7 @@ import type { QuotaSnapshot } from "../src/core/types.js";
 import { SIDEBAR_DIVIDER_ID } from "../src/settings/display.js";
 import { defaultSettings } from "../src/settings/schema.js";
 import { previewSnapshot, regionAt, studioCanvas } from "../src/tui/window/studio-canvas.js";
+import { studioColumns } from "../src/tui/window/studio-layout.js";
 import {
   flipPanel,
   hideItem,
@@ -67,6 +68,14 @@ function model(studio: Studio = studioFor(), settings = defaultSettings(), width
 }
 
 describe("Customize studio", () => {
+  it("splits at 92 terminal columns, stacking the inspector below the mock on narrower terminals", () => {
+    const wide = studioColumns(92 - 10, 36);
+    expect(wide.split).toBe(true);
+    expect(wide.left + 2 * wide.gap + 1 + wide.right).toBe(82);
+    expect(wide.canvas).toBe(36);
+    expect(studioColumns(91 - 10, 36)).toMatchObject({ split: false, canvas: 36, right: 81 });
+    expect(studioColumns(33, 36)).toMatchObject({ split: false, canvas: 27, left: 33, right: 33 });
+  });
   it("flips the mock in place without changing the surface show settings", () => {
     const studio = studioFor();
     const collapsed = flipPanel(studio);

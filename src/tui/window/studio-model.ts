@@ -30,7 +30,7 @@ export type Interaction =
 export type Studio = {
   surface: Surface;
   preview: Preview;
-  target: Target;
+  target: Target | { part: "overview"; item?: never };
   overflow: "natural" | "simulate";
   start: number;
   triggers: "open" | "closed";
@@ -43,9 +43,7 @@ export function studioFor(surface: Surface = "sidebar"): Studio {
     overflow: "natural",
     start: 0,
     triggers: "closed",
-    target: {
-      part: surface === "statusLine" ? "statusName" : surface === "collapsed" ? "provider" : "bar",
-    },
+    target: { part: "overview" },
   };
 }
 
@@ -290,7 +288,7 @@ export function searchStudio(studio: Studio, tab: string, id: string, snapshot?:
     "arrows",
   ];
   const part = parts.find((key) => inspector(key, next.surface).includes(id));
-  if (part) next.target = { part };
+  if (part && !id.startsWith(next.surface + ".")) next.target = { part };
   if (id.startsWith("line:")) {
     const key = id.slice(5);
     const owner = snapshot?.providers.find((p) => p.rows.some((row) => row.id === key));
@@ -302,7 +300,7 @@ export function searchStudio(studio: Studio, tab: string, id: string, snapshot?:
         };
   }
   const state: Interaction =
-    tab === "colors"
+    tab === "colors" && !["colors.levelBy", "colors.warningBelow", "colors.lowBelow"].includes(id)
       ? { state: "colors" }
       : id === "preset.layout" || id === "preset.words"
         ? { state: "presets" }

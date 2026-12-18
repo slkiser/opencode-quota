@@ -508,12 +508,14 @@ describe("the Toast page's preview", () => {
     vi.useFakeTimers({ now: NOW, toFake: ["Date", "setTimeout", "clearTimeout"] });
     const display = defaultSettings();
     const opencode = fakeOpenCodeToast();
+    const previewVisible = vi.fn();
     const show = vi.fn((toast: ToastOptions) => {
       opencode.show(toast);
       return drawn ? { onScreen: () => opencode.current() === toast } : undefined;
     });
     const toasts = createToasts({
       show,
+      previewVisible,
       display: () => display,
       terminalWidth: () => 120,
       quota: { snapshot: () => OK } as unknown as QuotaClient,
@@ -523,7 +525,7 @@ describe("the Toast page's preview", () => {
     const shown = () => show.mock.calls.map(([toast]) => [toast.message, toast.duration]);
     /** The message on screen, if any. */
     const onScreen = () => opencode.current()?.message;
-    return { toasts, display, opencode, shown, onScreen };
+    return { toasts, display, opencode, shown, onScreen, previewVisible };
   }
 
   /** OpenCode draws the toast; the preview's microtask runs first. */
@@ -594,11 +596,14 @@ describe("the Toast page's preview", () => {
   });
 
   it("leaves a titled toast that replaced the preview alone, and stops showing copies", async () => {
-    const { toasts, opencode, shown, onScreen } = startPreview();
+    const { toasts, opencode, shown, onScreen, previewVisible } = startPreview();
+    expect(previewVisible).not.toHaveBeenCalled();
     toasts.preview("ses_1");
     await drawn();
+    expect(previewVisible).toHaveBeenLastCalledWith(true);
     opencode.show(NOTICE);
     vi.advanceTimersByTime(1000);
+    expect(previewVisible).toHaveBeenLastCalledWith(false);
     expect(onScreen()).toBe(NOTICE.message);
     toasts.closePreview();
     expect(onScreen()).toBe(NOTICE.message);
