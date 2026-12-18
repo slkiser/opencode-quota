@@ -39,6 +39,12 @@ describe("Rune Desktop bundle", () => {
       expect(source.match(pattern)?.[0], String(pattern)).toBeUndefined();
   });
 
+  it("uses contract 1.21 nodes throughout the shipped UI", () => {
+    expect(source).not.toMatch(/\bui\.(?:tabs|slider|collapsible|input|scroll|stack|card)\s*\(/u);
+    for (const node of ["segmented", "settingsList", "settingsRow", "select", "field", "pill"])
+      expect(source).toContain("ui." + node + "(");
+  });
+
   it("leaves out server provider, credential, redaction and settings validation code", () => {
     for (const marker of [
       "unknown provider id(s):",

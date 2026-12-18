@@ -1,6 +1,5 @@
 import { isTicked, PROVIDERS_KEY, withTick, type SettingsDraft } from "../client/settings-draft.js";
-import { en } from "../gui/i18n.js";
-import { t } from "../gui/i18n.js";
+import { en, t } from "../gui/i18n.js";
 import {
   controlFor,
   desktopSettingsIndex,
@@ -423,11 +422,19 @@ export function registerSettings(desktop: Desktop, editors: Editors): RuneContri
   const { ctx, current } = desktop;
   let contribution: RuneContribution | undefined;
   let signature = "";
+  let previousRules: Record<string, SettingRule> | undefined;
+  let previousSettings: ReturnType<SettingsDraft["saved"]>;
   function register() {
     const screen = current();
     const page = screen?.preferences.page();
     const saved = screen?.preferences.draft()?.saved() ?? screen?.snapshot?.settings;
     const rules = page?.state === "ready" ? page.schema.rules : SETTINGS_SCHEMA;
+    if (contribution && previousRules === rules && previousSettings === saved) {
+      contribution.Refresh();
+      return;
+    }
+    previousSettings = saved;
+    previousRules = rules;
     const providers = saved?.providers ?? [];
     const custom = saved?.custom ?? [];
     const next = JSON.stringify([rules, providers, custom.map(({ id, label }) => [id, label])]);

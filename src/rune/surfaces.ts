@@ -219,7 +219,12 @@ export function addSurfaces(desktop: Desktop) {
 export function createWindowToasts(ctx: RuneContext) {
   const toast = ctx.GetService("Toast");
   const sessions = ctx.GetService("Sessions");
-  type Route = { scope: Scope; quota: GuiQuota; active(): boolean };
+  type Route = {
+    scope: Scope;
+    quota: GuiQuota;
+    active(): boolean;
+    preview: SettingsState["preview"];
+  };
   let route: Route | undefined;
   const snapshot = () => route?.quota.snapshot(route.scope.directory, route.scope.sessionID);
   const pending = new Set<() => void>();
@@ -246,7 +251,7 @@ export function createWindowToasts(ctx: RuneContext) {
         }
       },
     },
-    display: (value) => surfaceSettings(value ?? snapshot()),
+    display: (value) => surfaceSettings(value ?? snapshot(), route?.preview()),
     terminalWidth: () => 66,
     isChildSession: () => !!sessions.Routed()?.parentId,
     allFailKey: () => route?.scope.directory ?? "",
@@ -284,8 +289,9 @@ export function createWindowToasts(ctx: RuneContext) {
       quota: GuiQuota,
       listen: ReturnType<typeof localEvents>,
       active: () => boolean,
+      preview: SettingsState["preview"],
     ) {
-      route = { scope, quota, active };
+      route = { scope, quota, active, preview };
       const { directory } = scope;
       const stop = listenForTurns(
         (type, handler) =>

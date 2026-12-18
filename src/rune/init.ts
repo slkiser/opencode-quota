@@ -93,21 +93,33 @@ export default plugin.defineWindow((ctx) => {
           if (!active()) return;
           if (snapshot.settings) preferences.receive(snapshot.settings);
           if (sessionID && !sessions.Routed()?.parentId) toasts.notices(snapshot);
-          const seconds = surfaceSettings(snapshot).statusLine.autoScrollSeconds;
-          if (seconds === scroll?.seconds) return;
-          if (scroll) clearInterval(scroll.timer);
-          scroll = seconds
-            ? { seconds, timer: setInterval(() => move(nextPage), seconds * 1000) }
-            : undefined;
+          syncScroll(surfaceSettings(snapshot, preferences.preview()).statusLine.autoScrollSeconds);
         },
       },
     );
-    const preferences = createSettingsPageState(quota, invalidate, active, sessionID);
+    const preferences = createSettingsPageState(
+      quota,
+      () => {
+        const draft = preferences.draft();
+        if (draft?.saved()) syncScroll(Number(draft.value("statusLine.autoScrollSeconds")) || 0);
+        invalidate();
+      },
+      active,
+      sessionID,
+    );
     const quotaDialog = createDialog(quota, scope, editors, active, invalidate);
-    const stopTurns = toasts.watch(scope, quota, listen, active);
+    const stopTurns = toasts.watch(scope, quota, listen, active, preferences.preview);
     let scroll: { timer: ReturnType<typeof setInterval>; seconds: number } | undefined;
     let page = 0;
     let nextPage = 0;
+    function syncScroll(seconds: number) {
+      if (seconds === (scroll?.seconds ?? 0)) return;
+      if (scroll) clearInterval(scroll.timer);
+      scroll =
+        seconds > 0
+          ? { seconds, timer: setInterval(() => move(nextPage), seconds * 1000) }
+          : undefined;
+    }
     function move(to: number) {
       if (!active() || page === to) return;
       page = to;
@@ -171,6 +183,7 @@ export default plugin.defineWindow((ctx) => {
       stop() {
         unwatch();
         stopTurns();
+        editors.detach();
         if (scroll) clearInterval(scroll.timer);
       },
     };

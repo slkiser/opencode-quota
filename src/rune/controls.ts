@@ -49,6 +49,11 @@ export function createEditors(ctx: RuneContext, refresh: () => void) {
       });
     },
     version: () => Array.from(fields.values(), (field) => field.editor.Version()).join(","),
+    // A provider may disappear on navigation. Release the previous route and its snapshot
+    // even if the host never asks for that editor again.
+    detach() {
+      for (const field of fields.values()) field.change = () => {};
+    },
     dispose() {
       for (const field of fields.values())
         for (const connection of field.connections) connection.Disconnect();

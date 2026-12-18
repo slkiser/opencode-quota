@@ -260,6 +260,64 @@ describe("Rune settings", () => {
     expect(JSON.stringify(bad.page())).not.toContain("Copy path");
     bad.dispose();
   });
+  it("previews scroll timing and turn notifications, then reverts both on discard", async () => {
+    const h = await loaded();
+    const timers = vi.getTimerCount();
+    h.control("statusLine.autoScrollSeconds").editor!.type("4");
+    expect(vi.getTimerCount()).toBe(timers + 1);
+    h.control("toast.afterReply").onChange!({ value: "always" });
+    h.emit("session.execution.succeeded", { sessionID: "a" });
+    h.call("refresh").finish({ ...answer("OpenAI", 2), settings: h.saved });
+    await settle();
+    expect(h.show).toHaveBeenCalledTimes(1);
+    named(h.actions(), "Discard").onPress!();
+    named(h.actions(), "Discard").onPress!();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(vi.getTimerCount()).toBe(timers);
+    h.emit("session.execution.succeeded", { sessionID: "a" });
+    h.call("refresh").finish({ ...answer("OpenAI", 3), settings: h.saved });
+    await settle();
+    expect(h.show).toHaveBeenCalledTimes(1);
+    h.dispose();
+  });
+  it("sends the nested provider and pricing controls through one typed patch", async () => {
+    const h = await loaded();
+    h.control("providers.cursor.plan").onChange!({ value: "pro-plus" });
+    h.control("providers.cursor.includedApiUsd").editor!.type("$12.50");
+    h.control("providers.opencode.monthlyLimitUsd").editor!.type("40");
+    h.control("providers.openai.codexCliSource").onChange!({ checked: true });
+    h.control("providers.pricing.source").onChange!({ value: "runtime" });
+    h.control("providers.pricing.autoRefreshDays").editor!.type("3");
+    h.control("providers.pricing.refreshConnectedProviders").onChange!({ checked: true });
+    h.control("provider.copilot").onChange!({ checked: false });
+    h.save();
+    expect(h.patch()).toEqual({
+      patch: {
+        providers: {
+          cursor: { plan: "pro-plus", includedApiUsd: 12.5 },
+          opencode: { monthlyLimitUsd: 40 },
+          openai: { codexCliSource: true },
+          pricing: { source: "runtime", autoRefreshDays: 3, refreshConnectedProviders: true },
+          off: ["copilot"],
+        },
+      },
+    });
+    h.dispose();
+  });
+  it("rejects an event from a superseded custom provider disclosure", async () => {
+    const h = await loaded();
+    const old = h.control("custom.sample");
+    const saved = { ...h.saved, custom: [{ ...h.saved.custom[0], fingerprint: "updated" }] };
+    h.emit(
+      changed,
+      { snapshot: { ...answer("OpenAI", 2), settings: saved } },
+      { directory: "/one" },
+    );
+    old.onChange!({ checked: true });
+    expect(h.control("custom.sample").checked).toBe(false);
+    expect(named(h.actions(), "Save").disabled).toBe(true);
+    h.dispose();
+  });
   it("drops stale schema requests across routes and retries failures", async () => {
     const h = host();
     h.page();

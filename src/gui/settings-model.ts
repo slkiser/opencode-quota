@@ -146,14 +146,8 @@ export const SECTIONS: readonly Section[] = [
   { id: "opencode", keys: [] },
 ];
 
-/** Settings only the terminal draws: the GUI's bars and columns size themselves. */
-export const TUI_ONLY: ReadonlySet<string> = new Set([
-  "statusLine.width",
-  "layout.bar",
-  "layout.barWidth",
-  "layout.indent",
-  "layout.labelWidth",
-]);
+/** Rune uses the strip width and bar cap but lays out its own name column. */
+export const TUI_ONLY: ReadonlySet<string> = new Set(["layout.indent", "layout.labelWidth"]);
 
 /** A heading above a row, by the row's key: the groups of the Colors section. */
 export const SUBHEADINGS: Readonly<Record<string, string>> = {
