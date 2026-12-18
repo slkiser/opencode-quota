@@ -444,3 +444,4 @@ export const en = {
 } as const;
 
 export type GuiWord = keyof typeof en;
+export { zhHans } from "./i18n.zh-Hans.js";
