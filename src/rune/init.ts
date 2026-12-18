@@ -2,8 +2,11 @@ import { createGuiQuota } from "../client/gui-bridge.js";
 import { en } from "../gui/i18n.js";
 import { surfaceSettings } from "../gui/surface-settings.js";
 import { createHostSignalFactory } from "../lib/signal.js";
+import { createEditors } from "./controls.js";
 import type { RuneSession, RuneContribution, RuneProps, RuneContext } from "./host-types.js";
 import { localClient, localEvents, type Scope } from "./rpc-transport.js";
+import { createSettingsPageState } from "./settings-state.js";
+import { registerSettings } from "./settings.js";
 import { addSurfaces, type Screen, createWindowToasts } from "./surfaces.js";
 
 const plugin: {
@@ -45,6 +48,7 @@ export default plugin.defineWindow((ctx) => {
     for (const item of contributions) item.Refresh();
   }
 
+  const editors = createEditors(ctx, invalidate);
   function current(props?: RuneProps) {
     if (windowState.state !== "watching") return;
     const session = sessions.Routed();
@@ -82,6 +86,7 @@ export default plugin.defineWindow((ctx) => {
         directory: () => directory,
         onSnapshot(snapshot) {
           if (!active()) return;
+          if (snapshot.settings) preferences.receive(snapshot.settings);
           if (sessionID && !sessions.Routed()?.parentId) toasts.notices(snapshot);
           const seconds = surfaceSettings(snapshot).statusLine.autoScrollSeconds;
           if (seconds === scroll?.seconds) return;
@@ -92,6 +97,7 @@ export default plugin.defineWindow((ctx) => {
         },
       },
     );
+    const preferences = createSettingsPageState(quota, invalidate, active, sessionID);
     const stopTurns = toasts.watch(scope, quota, listen, active);
     let scroll: { timer: ReturnType<typeof setInterval>; seconds: number } | undefined;
     let page = 0;
@@ -120,7 +126,8 @@ export default plugin.defineWindow((ctx) => {
       const common = {
         ...scope,
         key,
-        settings: surfaceSettings(snapshot),
+        preferences,
+        settings: surfaceSettings(snapshot, preferences.preview()),
         page,
         move,
         refresh,
@@ -189,11 +196,13 @@ export default plugin.defineWindow((ctx) => {
         previous.stop();
         previous.toasts.dispose();
       }
+      editors.dispose();
       for (const connection of connections) connection.Disconnect();
       if (dialog.IsOpen("quota")) dialog.Close();
       for (const item of contributions) item.Withdraw();
     }),
   ];
   connect();
-  contributions.push(...addSurfaces({ ctx, layout, current }));
+  const desktop = { ctx, layout, current };
+  contributions.push(...addSurfaces(desktop), registerSettings(desktop, editors));
 });

@@ -444,3 +444,8 @@ export const en = {
 } as const;
 
 export type GuiWord = keyof typeof en;
+
+export function t(key: string, params?: Record<string, string | number>) {
+  const message = Object.hasOwn(en, key) ? en[key as GuiWord] : key;
+  return message.replace(/\{\{(\w+)\}\}/gu, (_, name: string) => String(params?.[name] ?? ""));
+}

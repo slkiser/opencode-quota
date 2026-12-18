@@ -65,13 +65,16 @@ export type SessionStrip = {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The settings the window reads: the snapshot's words and settings values, else the defaults. */
-export function displayOf(snapshot: QuotaSnapshot | undefined): GuiDisplay {
-  const settings = settingsFromValues(snapshot?.settings?.values ?? {});
+export function displayOf(
+  snapshot: QuotaSnapshot | undefined,
+  preview?: ReturnType<typeof settingsFromValues>,
+): GuiDisplay {
+  const settings = preview ?? settingsFromValues(snapshot?.settings?.values ?? {});
   const { levelBy, warningBelow, lowBelow } = settings.colors;
   const { hidden, providerOrder, rowOrder, names } = settings.sidebar;
   const empty: SurfaceRows = { hidden: [], providerOrder: [], rowOrder: {} };
   return {
-    words: snapshot?.words ?? DEFAULT_WORDS,
+    words: preview?.words ?? snapshot?.words ?? DEFAULT_WORDS,
     colors: {
       levelBy,
       // "Getting low" is never below "almost out", as the server keeps it.

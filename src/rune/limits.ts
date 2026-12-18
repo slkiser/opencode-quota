@@ -107,7 +107,7 @@ export function limits(screen: Screen, view: RuneView, width: number, i18n: Rune
       }),
     );
   if (snapshot) {
-    const display = displayOf(snapshot);
+    const display = displayOf(snapshot, screen.preferences.draft()?.saved() ? settings : undefined);
     const totals = sessionStrip(snapshot, display.words);
     if (totals)
       content.push(

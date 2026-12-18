@@ -240,7 +240,7 @@ describe("shipped Rune window in a restricted VM", () => {
     h.commands.refresh.run();
     h.dispose();
     expect(h.listeners()).toBe(0);
-    expect(h.withdrawn).toHaveBeenCalledTimes(7);
+    expect(h.withdrawn).toHaveBeenCalledTimes(9);
     expect(h.close).toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
     const redraws = h.redraw.mock.calls.length;

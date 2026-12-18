@@ -26,6 +26,7 @@ import type { UsageQuery, UsageReport } from "../core/usage.js";
 import type { SignalFactory } from "../lib/signal.js";
 import {
   type Notice,
+  type QuotaRpcDownloadPricesOutput,
   QuotaRpc,
   type QuotaRpcRefreshReason,
   type QuotaRpcSaveSettingsInput,
@@ -99,6 +100,7 @@ export type GuiQuota = {
   status(sessionID?: string): Promise<string>;
   /** The active maintainer notices. */
   notices(): Promise<Notice[]>;
+  downloadPrices(): Promise<QuotaRpcDownloadPricesOutput>;
 };
 
 type Folder = {
@@ -237,6 +239,7 @@ export function createGuiQuota(createSignal: SignalFactory, host: GuiQuotaHost):
 
     usage: async (query, directory) =>
       (await call((options) => rpc().usage(query, options), hostFor(directory))).report,
+    downloadPrices: () => call((options) => rpc().downloadPrices({}, options)),
     settings: () => call((options) => rpc().settings({}, options)),
     saveSettings: (input) => call((options) => rpc().saveSettings(input, options)),
     settingsSchema: () => call((options) => rpc().settingsSchema({}, options)),

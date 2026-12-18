@@ -21,12 +21,14 @@ import { limits } from "./limits.js";
 import { addPanel } from "./panel.js";
 import { details } from "./rows.js";
 import type { Scope, localEvents } from "./rpc-transport.js";
+import type { SettingsState } from "./settings-state.js";
 import { strip } from "./strip.js";
 
 export type Screen = Scope & {
   key: string;
   version: string;
   settings: SurfaceSettings;
+  preferences: SettingsState;
   page: number;
   paged(next: number): void;
   move(page: number): void;
@@ -188,6 +190,11 @@ export function addSurfaces(desktop: Desktop) {
           strip(screen, view, width ?? 800),
         );
       },
+    }),
+    ctx.AddCommand({
+      id: "settings",
+      title: "Quota Settings",
+      run: () => layout.OpenSettings("quota"),
     }),
     ctx.AddCommand({ id: "quota", title: en["command.quota"], run: open }),
     ctx.AddCommand({
