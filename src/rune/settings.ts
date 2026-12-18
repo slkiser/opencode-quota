@@ -460,9 +460,11 @@ export function registerSettings(desktop: Desktop, editors: Editors): RuneContri
       entries,
       render(_view, props) {
         const shown = current();
-        return shown
-          ? renderPage(desktop, shown, editors, props.target)
-          : note(t("settings.unavailable"), true);
+        return editors.render(() =>
+          shown
+            ? renderPage(desktop, shown, editors, props.target)
+            : note(t("settings.unavailable"), true),
+        );
       },
       renderActions() {
         const state = current()?.preferences;

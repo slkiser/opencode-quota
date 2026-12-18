@@ -3,14 +3,28 @@ import { ui } from "./theme.js";
 
 type Field = { editor: RuneEditor; change(text: string): void; connections: RuneConnection[] };
 
-// Desktop owns the editors for the window lifetime. Keep one per control, including
-// across navigation. SetText can fire Changed, so disconnect the edit during sync.
+// Desktop owns editors for the window lifetime. Reuse disconnected editors when
+// rows change, leaving every field still on screen (and its focus) intact.
 export function createEditors(ctx: RuneContext, refresh: () => void) {
   const fields = new Map<string, Field>();
+  const spare: RuneEditor[] = [];
+  const rendered = new Set<string>();
+  function release(key: string, field: Field) {
+    for (const connection of field.connections) connection.Disconnect();
+    fields.delete(key);
+    spare.push(field.editor);
+  }
+  function detach() {
+    for (const [key, field] of fields) release(key, field);
+    rendered.clear();
+  }
   function bind(key: string, initial: string, change: (text: string) => void) {
+    rendered.add(key);
     let field = fields.get(key);
     if (!field) {
-      const editor = ctx.CreateEditor(initial);
+      const reused = spare.pop();
+      if (reused?.Focused()) reused.Blur();
+      const editor = reused ?? ctx.CreateEditor(initial);
       const created: Field = { editor, change, connections: [] };
       created.connections.push(
         editor.Changed.Connect((text) => created.change(text)),
@@ -49,15 +63,16 @@ export function createEditors(ctx: RuneContext, refresh: () => void) {
       });
     },
     version: () => Array.from(fields.values(), (field) => field.editor.Version()).join(","),
-    // A provider may disappear on navigation. Release the previous route and its snapshot
-    // even if the host never asks for that editor again.
-    detach() {
-      for (const field of fields.values()) field.change = () => {};
+    render<T>(build: () => T) {
+      rendered.clear();
+      const page = build();
+      for (const [key, field] of fields) if (!rendered.has(key)) release(key, field);
+      return page;
     },
+    detach,
     dispose() {
-      for (const field of fields.values())
-        for (const connection of field.connections) connection.Disconnect();
-      fields.clear();
+      detach();
+      spare.length = 0;
     },
   };
 }

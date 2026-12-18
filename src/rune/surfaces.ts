@@ -14,7 +14,7 @@ import {
 import type { SurfaceSettings } from "../settings/display.js";
 import { createToasts } from "../tui/toasts.js";
 import { listenForTurns } from "../tui/turn-events.js";
-import { sliceColumns, truncateColumns } from "../view/columns.js";
+import { columnsOf, sliceColumns, truncateColumns } from "../view/columns.js";
 import { toastSentences } from "../view/text.js";
 import type { QuotaDialog } from "./dialog.js";
 import type { RuneProps, RuneServices, RuneContext } from "./host-types.js";
@@ -33,7 +33,7 @@ export type Screen = Scope & {
   page: number;
   paged(next: number): void;
   move(page: number): void;
-  open(tab?: "limits" | "cost"): void;
+  open(tab?: "limits" | "cost" | "tokens"): void;
   refresh(): void;
   activity: "idle" | "refreshing";
 } & (
@@ -51,34 +51,33 @@ export type Desktop = {
 // Keep a selected window and its complete number in the capsule. The title
 // carries the full name, account, reset and forecast even for a long label.
 function accountLabel(group: PickedGroup, groups: PickedGroup[]) {
-  const account = group.account ?? "";
-  const siblings = groups
-    .filter((g) => g.providerId === group.providerId && g.account)
-    .map((g) => g.account!);
-  const at = siblings.indexOf(account);
-  for (const label of [
-    truncateColumns(account, 5),
-    ...account
-      .split(/[-_.@ ]+/u)
-      .reverse()
-      .map((part) => sliceColumns(part, 5)),
-    Array.from(account).slice(-5).join(""),
-  ]) {
-    if (
-      label &&
-      siblings.every((other) => other === account || !other.includes(label.replace(/…$/u, "")))
-    )
-      return truncateColumns(label, 5);
+  function candidates(account: string) {
+    return [
+      account,
+      ...account
+        .split(/[-_.@ ]+/u)
+        .reverse()
+        .map((part) => sliceColumns(part, 5)),
+      Array.from(account).slice(-5).join(""),
+    ].map((part) => truncateColumns(part, 5));
   }
-  return "#" + (at + 1);
+  const siblings = groups.filter((g) => g.providerId === group.providerId && g.account);
+  const taken = new Set(
+    siblings.filter((g) => g.id !== group.id).flatMap((g) => candidates(g.account!)),
+  );
+  for (const label of candidates(group.account ?? "")) {
+    if (label && !taken.has(label) && !/^#\d+$/u.test(label)) return label;
+  }
+  const number = siblings.findIndex((g) => g.id === group.id) + 1;
+  return number <= 9999 ? "#" + number : number.toString(36).padStart(5, "0");
 }
 
 function pillLabel(group: PickedGroup, groups: PickedGroup[], composer = false) {
   const { row } = group;
   const name = composer ? truncateColumns(row?.name ?? "", 7) : (row?.name ?? "");
-  const budget = Math.max(11, composer ? 26 - name.length - (row?.value.length ?? 0) : 14);
+  const budget = Math.max(11, composer ? 26 - columnsOf(name) - columnsOf(row?.value ?? "") : 14);
   const title =
-    group.account && group.title !== group.name && group.title.length > budget
+    group.account && group.title !== group.name && columnsOf(group.title) > budget
       ? truncateColumns(group.name, Math.max(3, budget - 8)) +
         " (" +
         accountLabel(group, groups) +
@@ -219,7 +218,9 @@ export function addSurfaces(desktop: Desktop) {
 export function createWindowToasts(ctx: RuneContext) {
   const toast = ctx.GetService("Toast");
   const sessions = ctx.GetService("Sessions");
+  type Folder = { directory?: string; latest?: QuotaSnapshot };
   type Route = {
+    folder: Folder;
     scope: Scope;
     quota: GuiQuota;
     active(): boolean;
@@ -251,7 +252,13 @@ export function createWindowToasts(ctx: RuneContext) {
         }
       },
     },
-    display: (value) => surfaceSettings(value ?? snapshot(), route?.preview()),
+    display(value?: QuotaSnapshot & { noticeFolder?: Folder }) {
+      // A pending turn can outlive its route. Never apply another folder's settings.
+      const folder = value?.noticeFolder;
+      if (!folder) return surfaceSettings(value ?? snapshot(), route?.preview());
+      if (folder.directory !== route?.scope.directory) return surfaceSettings(folder.latest);
+      return surfaceSettings(snapshot() ?? folder.latest, route?.preview());
+    },
     terminalWidth: () => 66,
     isChildSession: () => !!sessions.Routed()?.parentId,
     allFailKey: () => route?.scope.directory ?? "",
@@ -283,7 +290,13 @@ export function createWindowToasts(ctx: RuneContext) {
   });
 
   return {
-    notices: toasts.showResetNotices,
+    notices(value: QuotaSnapshot) {
+      if (!route) return;
+      route.folder.latest = value;
+      if (!value.resetNotices.length) return;
+      const queued = { ...value, noticeFolder: route.folder };
+      toasts.showResetNotices(queued);
+    },
     watch(
       scope: Scope,
       quota: GuiQuota,
@@ -291,7 +304,7 @@ export function createWindowToasts(ctx: RuneContext) {
       active: () => boolean,
       preview: SettingsState["preview"],
     ) {
-      route = { scope, quota, active, preview };
+      route = { folder: { directory: scope.directory }, scope, quota, active, preview };
       const { directory } = scope;
       const stop = listenForTurns(
         (type, handler) =>

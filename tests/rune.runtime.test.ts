@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { QuotaSnapshot } from "../src/core/types.js";
+import { columnsOf } from "../src/view/columns.js";
 import { providerSnapshot, quotaRow } from "./helpers/fake-answers.js";
 import {
   answer,
   changed,
   first,
   host,
+  keyed,
   named,
   nodes,
   props,
@@ -54,6 +56,28 @@ describe("shipped Rune window in a restricted VM", () => {
     h.calls[1].finish(answer("Updated", 2));
     await settle();
     expect(JSON.stringify(h.status())).toContain("Updated");
+    h.dispose();
+  });
+
+  it("opens Limits from strip, panel and pills without treating a press event as a usage tab", async () => {
+    const h = await loaded(answer("Orchid"));
+    const event = { type: "press", ...props };
+    const strip = nodes(h.strip()).find((node) => node.help?.includes("Orchid"))!;
+    const actions: ((press: typeof event) => void)[] = [
+      strip.onPress!,
+      named(h.render()!, "Limits").onPress!,
+      h.title.run,
+      h.composer.run,
+      h.commands.quota.run,
+    ];
+    for (const run of actions) {
+      run(event);
+      const dialog = h.status();
+      expect(keyed(dialog, "views").value).toBe("limits");
+      expect(JSON.stringify(dialog)).not.toContain("[object Object]");
+      expect(h.calls.map((call) => call.method)).toEqual(["snapshot"]);
+    }
+    expect(h.open).toHaveBeenCalledTimes(actions.length);
     h.dispose();
   });
 
@@ -314,6 +338,31 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(dismiss).toHaveBeenCalledTimes(1);
   });
 
+  it("honors reset notices being turned off in the same folder while a turn is pending", async () => {
+    const values = { "toast.resetNotice": "all", "toast.afterReply": "off" };
+    const h = await loaded(answer("First", 1, values));
+    const eventLocation = { directory: "/one" };
+    h.emit("session.execution.succeeded", { sessionID: "a", eventLocation });
+    const snapshot = answer("First", 2, values);
+    snapshot.resetNotices.push({
+      id: "waiting",
+      atMs: Date.now(),
+      rowId: "openai.week",
+      providerId: "openai",
+      label: "Weekly",
+      window: "week",
+      percentRemaining: 100,
+    });
+    h.emit(changed, { snapshot, eventLocation });
+    expect(h.show).not.toHaveBeenCalled();
+    const latest = answer("First", 3, { ...values, "toast.resetNotice": "off" });
+    h.emit(changed, { snapshot: latest, eventLocation });
+    h.call("refresh").finish(latest);
+    await settle();
+    expect(h.show).not.toHaveBeenCalled();
+    h.dispose();
+  });
+
   it("keeps queued reset notices and visible toasts across routes without showing stale turns", async () => {
     const h = host();
     const values = { "toast.resetNotice": "all", "toast.afterReply": "always" };
@@ -335,7 +384,7 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(h.show).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(100);
     h.route({ ...first, id: "b", directory: "/two" });
-    h.calls[2].finish(answer("Second", 1, values));
+    h.calls[2].finish(answer("Second", 1, { ...values, "toast.resetNotice": "off" }));
     await settle();
     expect(h.show).toHaveBeenCalledTimes(1);
     h.calls[1].finish(snapshot);
@@ -836,6 +885,21 @@ it("distinguishes shared account prefixes in both pills and retains full tooltip
   expect(h.composer.show(props)?.title).toContain("work-alpha");
   h.dispose();
 });
+it("numbers wide account names that collide after trimming to five columns", async () => {
+  const snapshot = comparison();
+  snapshot.providers[0].rows[0].account = "中文共同甲";
+  snapshot.providers[0].rows[1].account = "中文共同乙";
+  const h = await loaded(snapshot);
+  const title = h.title.show()!;
+  const labels = Array.from(title.label.matchAll(/\(([^)]+)\)/gu), (match) => match[1]);
+  expect(labels).toEqual(["#1", "#2"]);
+  for (const label of labels) expect(columnsOf(label)).toBeLessThanOrEqual(5);
+  expect(title.title).toMatch(/中文共同甲.*中文共同乙/u);
+  expect(h.composer.show(props)?.label).toContain("(#1)");
+  expect(h.composer.show(props)?.title).toContain("中文共同甲");
+  h.dispose();
+});
+
 it("uses semantic rail names and reserves space for numbered custom collisions", async () => {
   const snapshot = answer("OpenAI");
   for (const [id, label] of [

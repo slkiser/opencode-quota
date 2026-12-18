@@ -144,6 +144,34 @@ describe("Rune settings", () => {
     for (const editor of h.editors)
       expect(editor.Changed.size() + editor.Submitted.size() + editor.FocusChanged.size()).toBe(0);
   });
+  it("bounds editor allocations and subscriptions when quota rows are replaced", async () => {
+    const h = await loaded();
+    const focused = h.control("colors.good.hex").editor!;
+    focused.type("#123456");
+    const count = h.editors.length;
+    const subscriptions = () =>
+      h.editors.reduce(
+        (sum, editor) =>
+          sum + editor.Changed.size() + editor.Submitted.size() + editor.FocusChanged.size(),
+        0,
+      );
+    for (let revision = 2; revision <= 11; revision++) {
+      const snapshot = answer("OpenAI", revision);
+      snapshot.settings = h.saved;
+      const id = "openai.row" + revision;
+      snapshot.providers[0].rows[0].id = id;
+      h.emit(changed, { snapshot }, { directory: "/one" });
+      const page = h.page();
+      expect(keyed(page, "editor.sidebar." + id + ".name").editor).toBeDefined();
+      expect(keyed(page, "colors.good.hex").editor).toBe(focused);
+      expect(focused.Focused()).toBe(true);
+      expect(focused.Text()).toBe("#123456");
+      expect(h.editors.length).toBeLessThanOrEqual(count + 2);
+      expect(subscriptions()).toBe(nodes(page).filter((node) => node.editor).length * 3);
+    }
+    h.dispose();
+    expect(subscriptions()).toBe(0);
+  });
   it("distinguishes inherited timeouts from explicit defaults and retains custom intervals", async () => {
     const h = await loaded({
       "providers.checking.minIntervalMs": 91000,

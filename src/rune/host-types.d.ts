@@ -63,6 +63,7 @@ export type RuneEditor = {
   Text(): string;
   SetText(text: string): void;
   Focused(): boolean;
+  Blur(): void;
   Version(): number;
   Changed: RuneSignal<string>;
   Submitted: RuneSignal<string>;

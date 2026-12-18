@@ -126,9 +126,12 @@ function editor(initial = "") {
       text = next;
       Changed.emit(text);
     },
-    blur() {
+    Blur() {
       focused = false;
       FocusChanged.emit(false);
+    },
+    blur() {
+      this.Blur();
     },
   };
 }

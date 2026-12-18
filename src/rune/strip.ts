@@ -131,7 +131,7 @@ export function strip(screen: Screen, view: RuneView, width: number) {
           align: "center",
           label: help,
           help,
-          onPress: view.Handler(screen.open),
+          onPress: view.Handler(() => screen.open()),
         },
         fields,
       ),

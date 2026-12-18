@@ -49,7 +49,8 @@ export default plugin.defineWindow((ctx) => {
     for (const item of contributions) item.Refresh();
   }
 
-  const editors = createEditors(ctx, invalidate);
+  const dialogEditors = createEditors(ctx, invalidate);
+  const settingsEditors = createEditors(ctx, invalidate);
   function current(props?: RuneProps) {
     if (windowState.state !== "watching") return;
     const session = sessions.Routed();
@@ -107,7 +108,7 @@ export default plugin.defineWindow((ctx) => {
       active,
       sessionID,
     );
-    const quotaDialog = createDialog(quota, scope, editors, active, invalidate);
+    const quotaDialog = createDialog(quota, scope, dialogEditors, active, invalidate);
     const stopTurns = toasts.watch(scope, quota, listen, active, preferences.preview);
     let scroll: { timer: ReturnType<typeof setInterval>; seconds: number } | undefined;
     let page = 0;
@@ -152,9 +153,9 @@ export default plugin.defineWindow((ctx) => {
         refresh,
         activity,
         version: JSON.stringify([key, version, theme.Current().id]),
-        open(tab: "limits" | "cost" = "limits") {
+        open(tab?: "limits" | "cost" | "tokens") {
           if (!active()) return;
-          quotaDialog.ask(tab);
+          quotaDialog.ask(tab === "cost" || tab === "tokens" ? tab : "limits");
           dialog.Open("quota");
         },
         paged(next: number) {
@@ -183,7 +184,8 @@ export default plugin.defineWindow((ctx) => {
       stop() {
         unwatch();
         stopTurns();
-        editors.detach();
+        dialogEditors.detach();
+        settingsEditors.detach();
         if (scroll) clearInterval(scroll.timer);
       },
     };
@@ -219,7 +221,8 @@ export default plugin.defineWindow((ctx) => {
         previous.stop();
         previous.toasts.dispose();
       }
-      editors.dispose();
+      dialogEditors.dispose();
+      settingsEditors.dispose();
       for (const connection of connections) connection.Disconnect();
       if (dialog.IsOpen("quota")) dialog.Close();
       for (const item of contributions) item.Withdraw();
@@ -227,5 +230,5 @@ export default plugin.defineWindow((ctx) => {
   ];
   connect();
   const desktop = { ctx, layout, current };
-  contributions.push(...addSurfaces(desktop), registerSettings(desktop, editors));
+  contributions.push(...addSurfaces(desktop), registerSettings(desktop, settingsEditors));
 });
