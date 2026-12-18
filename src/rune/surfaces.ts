@@ -1,7 +1,6 @@
 import type { GuiQuota } from "../client/gui-bridge.js";
 import type { QuotaSnapshot } from "../core/types.js";
 import { en } from "../gui/i18n.js";
-import { displayOf, limitCards } from "../gui/limits-model.js";
 import { surfaceSettings } from "../gui/surface-settings.js";
 import {
   composerPillShows,
@@ -9,22 +8,20 @@ import {
   groupTone,
   pickedGroups,
   pickedText,
+  type PickedGroup,
   statusStripShows,
 } from "../gui/surfaces-model.js";
 import type { SurfaceSettings } from "../settings/display.js";
 import { createToasts } from "../tui/toasts.js";
 import { listenForTurns } from "../tui/turn-events.js";
-import {
-  bigStatusLine,
-  statusLayout,
-  statusLineInput,
-  statusMarkers,
-  toastSentences,
-} from "../view/text.js";
-import type { RuneNode, RuneView, RuneProps, RuneServices, RuneContext } from "./host-types.js";
-import { addPanel, rowView } from "./panel.js";
+import { truncateColumns } from "../view/columns.js";
+import { toastSentences } from "../view/text.js";
+import type { RuneProps, RuneServices, RuneContext } from "./host-types.js";
+import { limits } from "./limits.js";
+import { addPanel } from "./panel.js";
+import { details } from "./rows.js";
 import type { Scope, localEvents } from "./rpc-transport.js";
-import { ink, spans, ui } from "./theme.js";
+import { strip } from "./strip.js";
 
 export type Screen = Scope & {
   key: string;
@@ -48,63 +45,36 @@ export type Desktop = {
   current(props?: RuneProps): Screen | undefined;
 };
 
-function strip(screen: Screen, view: RuneView, width: number) {
-  const { snapshot, settings } = screen;
-  if (!snapshot) return null;
-  const input = statusLineInput(snapshot, settings, Date.now());
-  const { detail, width: limit } = settings.statusLine;
-  const room = Math.max(1, Math.floor((width - 24) / 8));
-  const available = limit ? Math.min(limit, room) : room;
-  const children: RuneNode[] = [];
-  if (detail === "one") {
-    const line = bigStatusLine(input, available);
-    if (!line) return null;
-    children.push(...spans(settings, line.segments));
-  } else {
-    const page = statusLayout(input, available, screen.page, detail);
-    const { before, after } = statusMarkers(page);
-    screen.paged(page.hiddenAfter ? page.start + Math.max(1, page.shown.length) : 0);
-    const arrow = (text: string, to: number) =>
-      ui.row({ onPress: view.Handler(() => screen.move(to)) }, [
-        ui.text(text, { color: ink(settings, "arrows"), size: 12, mono: true }),
-      ]);
-    if (before) children.push(arrow(before, page.start - 1));
-    const content: RuneNode[] = [];
-    for (const line of page.shown) {
-      if (content.length)
-        content.push(
-          ui.text(settings.layout.separator, {
-            size: 12,
-            mono: true,
-            color: ink(settings, "separator"),
-          }),
-        );
-      content.push(...spans(settings, line.segments));
-    }
-    if (content.length)
-      children.push(
-        ui.row({ clip: true, shrink: true, onPress: view.Handler(screen.open) }, content),
-      );
-    if (after) children.push(arrow(after, page.start + Math.max(1, page.shown.length)));
-  }
-  return children.length
-    ? ui.row(
-        {
-          w: "full",
-          px: 12,
-          py: 4,
-          align: "center",
-          clip: true,
-          ...(detail === "one" ? { onPress: view.Handler(screen.open) } : {}),
-        },
-        children,
-      )
-    : null;
+// Keep a selected window and its complete number in the capsule. The title
+// carries the full name, account, reset and forecast even for a long label.
+function pillLabel(group: PickedGroup, composer = false) {
+  const { row } = group;
+  if (row?.percent === undefined)
+    return truncateColumns(pickedText(group, en["panel.notChecked"]), composer ? 26 : 18);
+  const name = composer ? truncateColumns(row.name, 7) : row.name;
+  const budget = Math.max(4, composer ? 26 - name.length - row.value.length : 14);
+  const title =
+    group.account && group.title !== group.name && group.title.length > budget
+      ? truncateColumns(group.name, Math.max(3, budget - 8)) +
+        " (" +
+        truncateColumns(group.account, 5) +
+        ")"
+      : truncateColumns(group.title, budget);
+  return pickedText(
+    { ...group, title, row: { ...row, name, pace: undefined } },
+    en["panel.notChecked"],
+    composer,
+  );
 }
 
 export function addSurfaces(desktop: Desktop) {
   const { ctx, current, layout } = desktop;
   const open = () => current()?.open();
+  const i18n = ctx.GetService("I18n");
+  // DialogProps carries only data. The full-width bottom slot supplies the window
+  // measurement even when the quota strip itself is hidden.
+  let windowWidth: number | undefined;
+  let resize = 0;
   return [
     addPanel(desktop),
     ctx.AddTitlebarItem({
@@ -117,7 +87,7 @@ export function addSurfaces(desktop: Desktop) {
         if (!groups.length) return null;
         const text = groups
           .slice(0, 2)
-          .map((group) => pickedText(group, en["panel.notChecked"]))
+          .map((group) => pillLabel(group))
           .join(" · ");
         const label =
           groups.length > 2
@@ -126,7 +96,8 @@ export function addSurfaces(desktop: Desktop) {
                 .replace("{{count}}", String(groups.length - 2))
             : text;
         const alert = groups.some((group) => group.error || group.row?.level === "low");
-        return { label, title: en["window.title"], icon: alert ? "warning" : "window-analytics" };
+        const title = en["window.title"] + " · " + groups.map(details).join(" · ");
+        return { label, title, icon: alert ? "warning" : "window-analytics" };
       },
     }),
     ctx.AddComposerPill({
@@ -138,8 +109,9 @@ export function addSurfaces(desktop: Desktop) {
         const group = currentModelPick(screen.snapshot, screen.settings, Date.now());
         return group
           ? {
-              label: pickedText(group, en["panel.notChecked"], true),
-              icon: "status",
+              label: pillLabel(group, true),
+              title: details(group),
+              icon: group.error || group.row?.level === "low" ? "warning" : "status",
               tone: groupTone(group),
             }
           : null;
@@ -150,14 +122,20 @@ export function addSurfaces(desktop: Desktop) {
       id: "quota",
       at: "window.bottom",
       render(view, props) {
+        const width = props.width && props.width > 0 ? Math.floor(props.width) : undefined;
+        if (windowWidth !== width) {
+          windowWidth = width;
+          // Rebuild even on a return to a cached width to restore the auto-page target.
+          resize++;
+        }
         const screen = current(props);
         if (!screen) return null;
         const panelOnScreen =
           !!screen.sessionID && layout.PanelState("quota", screen.sessionID) === "visible";
         if (!statusStripShows(screen.settings, { home: !screen.sessionID, panelOnScreen }))
           return null;
-        return view.Memo("quota-strip", screen.version + ":" + props.width, () =>
-          strip(screen, view, props.width ?? 800),
+        return view.Memo("quota-strip", screen.version + ":" + resize, () =>
+          strip(screen, view, width ?? 800),
         );
       },
     }),
@@ -170,40 +148,20 @@ export function addSurfaces(desktop: Desktop) {
     ctx.AddDialog({
       id: "quota",
       title: en["window.title"],
+      size: "x-large",
       render(view) {
         const screen = current();
         if (!screen) return null;
-        return view.Memo("quota-status", screen.version, () => {
-          const { snapshot, settings } = screen;
-          const nodes = [
-            ui.button({
-              text: en["window.refresh"],
-              variant: "primary",
-              loading: screen.activity === "refreshing",
-              onPress: view.Handler(screen.refresh),
-            }),
-          ];
-          if (screen.message)
-            nodes.push(
-              ui.text(screen.message, {
-                color: screen.state === "error" ? "status-danger-strong" : "text-weak",
-              }),
-            );
-          if (snapshot) {
-            const cards = limitCards(snapshot, displayOf(snapshot), Date.now());
-            if (!cards.length) nodes.push(ui.text(en["limits.none"], { color: "text-weak" }));
-            for (const card of cards) {
-              nodes.push(
-                ui.text([card.name, card.account, card.checked].filter(Boolean).join(" · "), {
-                  weight: "semibold",
-                }),
-              );
-              if (card.error) nodes.push(ui.text(card.error, { color: ink(settings, "error") }));
-              nodes.push(...card.rows.map((row) => rowView(settings, row)));
-            }
-          }
-          return ui.col({ w: "full", gap: 12, pad: 16 }, nodes);
-        });
+        // Desktop clamps x-large to min(880, window width - 32). Until a slot
+        // measurement arrives use a conservative single column.
+        const width = windowWidth
+          ? Math.max(160, Math.min(880, windowWidth - 32))
+          : layout.Narrow()
+            ? 320
+            : 480;
+        return view.Memo("quota-status", screen.version + ":" + width, () =>
+          limits(screen, view, width, i18n),
+        );
       },
     }),
   ];

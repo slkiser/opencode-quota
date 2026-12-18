@@ -6,7 +6,7 @@ import type { RuneUI } from "./host-types.js";
 export const ui: RuneUI = require("@opencode/ui");
 
 const tokens: Record<string, string> = {
-  text: "text-base",
+  text: "text-strong",
   muted: "text-weak",
   accent: "text-interactive",
   green: "status-success",
@@ -24,15 +24,4 @@ export function ink(
   return color.startsWith("#") ? ui.hex(color) : tokens[color];
 }
 
-export function spans(settings: SurfaceSettings, segments: Segment[]) {
-  return segments
-    .filter((part) => part.text)
-    .map((part) =>
-      ui.text(part.text, {
-        size: 12,
-        mono: true,
-        color: ink(settings, part.role, part),
-        ...(part.bold ? { weight: "semibold" } : {}),
-      }),
-    );
-}
+export const body = { size: 12, lineHeight: 17.4, tabular: true } as const;

@@ -24,9 +24,14 @@ export type RuneView = {
   Handler(fn: () => void): () => void;
 };
 export type RuneColor = string | object;
-export type RuneBox = {
+export type RuneLayout = {
   key?: string;
-  gap?: number;
+  label?: string;
+  help?: string;
+  pt?: number;
+  pb?: number;
+  pl?: number;
+  pin?: { left: number; top: number };
   pad?: number;
   px?: number;
   py?: number;
@@ -35,35 +40,53 @@ export type RuneBox = {
   grow?: number;
   shrink?: boolean;
   minW?: number;
+  minH?: number;
+  maxW?: number;
+};
+export type RuneBox = RuneLayout & {
+  gap?: number;
+  wrap?: boolean;
+  justify?: "end" | "between";
+  fill?: RuneColor;
+  radius?: number;
+  border?: RuneColor;
+  borderWidth?: number;
+  outline?: RuneColor;
+  outlineWidth?: number;
   scrollY?: boolean;
   clip?: boolean;
-  align?: "center";
+  align?: "center" | "start";
   onPress?: () => void;
 };
 export type RuneUI = {
   hex(code: string): RuneColor;
+  box(props: RuneBox, children?: RuneNode[]): RuneNode;
   row(props: RuneBox, children: RuneNode[]): RuneNode;
   col(props: RuneBox, children: RuneNode[]): RuneNode;
   text(
     text: string,
-    props: {
+    props: RuneLayout & {
       color?: RuneColor;
       size?: number;
       weight?: "semibold" | "medium";
-      grow?: number;
-      shrink?: boolean;
+      lineHeight?: number;
+      tabular?: boolean;
+      textAlign?: "start" | "end" | "center";
+      noWrap?: boolean;
       truncate?: boolean;
       mono?: boolean;
       wrap?: boolean;
     },
   ): RuneNode;
-  button(props: {
-    text: string;
-    size?: "small";
-    variant?: "ghost" | "primary";
-    loading?: boolean;
-    onPress: () => void;
-  }): RuneNode;
+  button(
+    props: RuneLayout & {
+      text: string;
+      size?: "small";
+      variant?: "ghost" | "primary" | "neutral";
+      loading?: boolean;
+      onPress: () => void;
+    },
+  ): RuneNode;
 };
 export type RuneProps = {
   sessionId?: string;
@@ -88,10 +111,12 @@ export type RuneServices = {
     Changed: RuneSignal<RuneSession>;
   };
   Layout: {
+    Narrow(): boolean;
     SetPanelCompact(id: string, compact: boolean): void;
     PanelState(id: string, sessionId?: string): "visible" | "closed" | "selected" | "listed";
   };
   Dialog: { Open(id: string): void; Close(): void; IsOpen(id: string): boolean };
+  I18n: { Date(ms: number, style: "monthDayTime"): string };
   Theme: { Current(): { id: string } };
   Toast: {
     Show(spec: {
@@ -122,6 +147,7 @@ export type RuneContext = {
   }): RuneContribution;
   AddSlot(spec: { id: string; at: "window.bottom"; render: RuneRender }): RuneContribution;
   AddDialog(spec: {
+    size?: "x-large";
     id: string;
     title: string;
     render(view: RuneView): RuneNode | null;

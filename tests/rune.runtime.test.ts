@@ -67,7 +67,20 @@ type Call = {
   finish(snapshot: QuotaSnapshot): void;
   fail(message: string): void;
 };
-type Tree = { text?: string; onPress?: () => void; children?: Tree[] };
+type Tree = RuneBox & { text?: string; children?: Tree[] };
+function nodes(tree: Tree | null): Tree[] {
+  return tree ? [tree, ...(tree.children ?? []).flatMap(nodes)] : [];
+}
+
+function named(tree: Tree, text: string) {
+  const node = nodes(tree).find((item) => item.text === text);
+  if (!node) throw new Error("Missing " + text);
+  return node;
+}
+
+function tracks(tree: Tree | null, h = 6) {
+  return nodes(tree).filter((node) => node.h === h && node.radius === h / 2 && !node.pin);
+}
 
 function host(initial: RuneSession | null = first, selectedServer: string | null = null) {
   let session = initial;
@@ -113,7 +126,8 @@ function host(initial: RuneSession | null = first, selectedServer: string | null
       },
     },
     Dialog: { Open: open, Close: close, IsOpen: () => open.mock.calls.length > 0 },
-    Layout: { SetPanelCompact: compact, PanelState: () => "visible" },
+    I18n: { Date: (ms, style) => style + " " + ms },
+    Layout: { Narrow: () => false, SetPanelCompact: compact, PanelState: () => "visible" },
     Theme: { Current: () => ({ id: "dark" }) },
     Toast: { Show: show },
   };
@@ -162,6 +176,7 @@ function host(initial: RuneSession | null = first, selectedServer: string | null
   };
   const box = (options: RuneBox, children: RuneNode[]) => ({ ...options, children });
   const ui: RuneUI = {
+    box: (options, children = []) => box(options, children),
     row: box,
     col: box,
     button: (options) => options,
@@ -232,7 +247,7 @@ function host(initial: RuneSession | null = first, selectedServer: string | null
     connected,
     render: (input: RuneProps = props) => panel.render(view, input) as Tree | null,
     status: () => dialog.render(view) as Tree,
-    strip: (input: RuneProps = props) => bottom.render(view, input),
+    strip: (input: RuneProps = props) => bottom.render(view, input) as Tree | null,
     route(next: RuneSession | null) {
       session = next;
       routed.emit(next ?? undefined);
@@ -275,7 +290,7 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(h.title.show()?.label).toContain("Orchid");
     expect(h.composer.show(props)?.label).toContain("74%");
     expect(JSON.stringify(h.strip())).toContain("Orchid");
-    h.status().children![0].onPress!();
+    named(h.status(), "Refresh").onPress!();
     h.commands.refresh.run();
     expect(h.calls).toHaveLength(2);
     expect(h.calls[1]).toMatchObject({
@@ -362,7 +377,7 @@ describe("shipped Rune window in a restricted VM", () => {
       const h = host();
       const old = h.status();
       h.route({ ...first, id: "b", directory });
-      old.children![0].onPress!();
+      named(old, "Refresh").onPress!();
       expect(h.calls).toHaveLength(2);
       const next = { sessionId: "b", directory };
       h.calls[1].finish({ ...answer("Second"), sessionID: "b" });
@@ -650,5 +665,395 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(h.show).toHaveBeenCalledTimes(4);
     h.dispose();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+function comparison(values: Record<string, unknown> = {}) {
+  const snapshot = answer("OpenAI/Codex", 1, values);
+  const hour = 3600000;
+  const at = (hours: number) => new Date(Date.now() + hours * hour).toISOString();
+  snapshot.providers[0].okAtMs = Date.now() - 120000;
+  snapshot.providers[0].rows = [
+    quotaRow("openai.short", {
+      label: "Five hours",
+      account: "work",
+      window: "five_hour",
+      percentRemaining: 38,
+      windowStartedAt: at(-2),
+      resetsAt: at(3),
+    }),
+    quotaRow("openai.week", {
+      label: "Weekly",
+      account: "work",
+      window: "week",
+      percentRemaining: 82,
+      windowStartedAt: at(-126),
+      resetsAt: at(42),
+    }),
+  ];
+  snapshot.providers.push(
+    providerSnapshot("other", "Orchid", [
+      quotaRow("other.week", {
+        label: "Weekly",
+        window: "week",
+        percentRemaining: 12,
+      }),
+    ]),
+  );
+  return snapshot;
+}
+
+async function loaded(snapshot: QuotaSnapshot) {
+  const h = host();
+  h.calls[0].finish(snapshot);
+  await settle();
+  return h;
+}
+
+describe("native Rune quota layouts", () => {
+  it("resizes the shared inline grid without a refresh and preserves independent fills and ticks", async () => {
+    const h = await loaded(comparison({ "colors.empty": "#123456", "colors.label": "#abcdef" }));
+    const widths = [];
+    for (const width of [320, 420, 320]) {
+      const tree = h.render({ ...props, width })!;
+      expect(tree).toMatchObject({ px: 12, py: 10, gap: 8, scrollY: true });
+      expect(named(tree, "▾ Quota left")).toMatchObject({
+        weight: "semibold",
+        color: "text-strong",
+      });
+      expect(named(tree, "Limits")).toMatchObject({ variant: "ghost" });
+      expect(named(tree, "OpenAI/Codex")).toMatchObject({
+        size: 12,
+        weight: "semibold",
+        color: "text-strong",
+      });
+      expect(named(tree, "work")).toMatchObject({ color: "text-weak" });
+      expect(named(tree, "Session")).toMatchObject({ weight: "semibold" });
+      const bars = tracks(tree);
+      expect(bars).toHaveLength(3);
+      const w = Number(bars[0].w);
+      widths.push(w);
+      const label = Number(named(tree, "5h").w);
+      expect(label).toBeLessThanOrEqual(20);
+      expect(named(tree, "7d").w).toBe(label);
+      const value = named(tree, "38%");
+      const reset = named(tree, "3h");
+      expect(reset).toMatchObject({
+        tabular: true,
+        textAlign: "end",
+        noWrap: true,
+        color: "text-weak",
+      });
+      expect(named(tree, "1.8d").w).toBe(reset.w);
+      expect(label + w + Number(value.w) + Number(reset.w) + 18 + 24).toBe(width);
+      const rows = nodes(tree).filter((node) => node.py === 2 && node.gap === 6);
+      expect(rows).toHaveLength(3);
+      for (const [index, pct] of [38, 82, 12].entries()) {
+        expect(tracks(rows[index])).toEqual([bars[index]]);
+        expect(named(rows[index], pct + "%")).toMatchObject({
+          w: value.w,
+          tabular: true,
+          noWrap: true,
+          textAlign: "end",
+        });
+        expect(bars[index]).toMatchObject({ w, fill: { hex: "#123456" } });
+        expect(bars[index].clip).toBeFalsy();
+        expect(bars[index].children![0]).toMatchObject({
+          w: Math.round((w * pct) / 100),
+          radius: 3,
+        });
+        const even = [60, 25][index];
+        if (even === undefined) expect(bars[index].children).toHaveLength(1);
+        else
+          expect(bars[index].children![1]).toMatchObject({
+            w: 2,
+            h: 10,
+            radius: 1,
+            pin: { top: -2, left: Math.round((w * even) / 100) - 1 },
+            fill: { hex: "#abcdef" },
+          });
+      }
+      expect(nodes(tree).find((node) => node.pl === label + 6)?.children?.[0].text).toContain(
+        "runs out",
+      );
+    }
+    expect(widths).toEqual([widths[0], widths[0] + 100, widths[0]]);
+    expect(tracks(h.render({ ...props, width: 0 }))[0].w).toBe(widths[0]);
+    expect(h.calls).toHaveLength(1);
+    h.dispose();
+  });
+
+  it.each(["left", "used"])(
+    "keeps %s edge ticks visible, skips zero fills and colors by remaining quota",
+    async (percent) => {
+      const snapshot = comparison({
+        "words.percent": percent,
+        "colors.low": "#cc1111",
+        "colors.good": "#11cc11",
+      });
+      const [empty, full] = snapshot.providers[0].rows;
+      empty.percentRemaining = 0;
+      full.percentRemaining = 100;
+      empty.windowStartedAt = full.windowStartedAt = new Date(Date.now()).toISOString();
+      const h = await loaded(snapshot);
+      const [first, second, third] = tracks(h.render());
+      const used = percent === "used";
+      const w = Number(first.w);
+      const tick = { pin: { top: -2, left: used ? 1 : w - 3 }, w: 2 };
+      expect((used ? second : first).children).toEqual([expect.objectContaining(tick)]);
+      expect((used ? first : second).children).toMatchObject([
+        { w, fill: { hex: used ? "#cc1111" : "#11cc11" } },
+        tick,
+      ]);
+      expect(third.children).toMatchObject([
+        { w: Math.round(w * (used ? 0.88 : 0.12)), fill: { hex: "#cc1111" } },
+      ]);
+      expect(named(h.render()!, used ? "88%" : "12%")).toBeDefined();
+      h.dispose();
+    },
+  );
+
+  it("caps labels and fixed columns, joins reset shares and retains plain and stale rows", async () => {
+    const label = "Five hour rolling provider allowance with a long custom name";
+    const snapshot = comparison({
+      "sidebar.names": { "openai.short": label },
+      "words.reset": "percent",
+      "layout.barWidth": 5,
+      "layout.providerGap": 2,
+    });
+    snapshot.providers[1].error = { code: "network" };
+    snapshot.providers[1].rows.push(
+      quotaRow("other.balance", { type: "usage", text: "Unlimited" }),
+    );
+    const h = await loaded(snapshot);
+    const tree = h.render({ ...props, width: 420 })!;
+    expect(named(tree, label)).toMatchObject({
+      w: Math.floor(396 * 0.4),
+      truncate: true,
+      help: label,
+    });
+    expect(nodes(tree).some((node) => node.gap === 20)).toBe(true);
+    expect(tracks(tree).map((bar) => bar.w)).toEqual([40, 40, 40]);
+    expect(
+      nodes(tree).some((node) => node.gap === 0 && node.children?.[1].text === "/60% 3h"),
+    ).toBe(true);
+    expect(named(tree, "Unlimited")).toMatchObject({ grow: 1 });
+    expect(named(tree, "Can't reach Orchid")).toMatchObject({ color: "status-danger-strong" });
+    expect(named(tree, "12%")).toBeDefined();
+    h.dispose();
+  });
+
+  it("disables graphical bars on every surface without hiding numbers", async () => {
+    const h = await loaded(comparison({ "layout.bar": "none" }));
+    for (const tree of [h.render(), h.render({ ...props, compact: true }), h.strip(), h.status()]) {
+      expect(tracks(tree)).toHaveLength(0);
+      expect(tracks(tree, 8)).toHaveLength(0);
+      expect(JSON.stringify(tree)).toContain("12%");
+    }
+    h.dispose();
+  });
+
+  it("distinguishes accounts on a 52pt rail with unsplit percentages, full help and a single expand press", async () => {
+    const snapshot = comparison();
+    snapshot.providers[0].rows[1].account = "personal";
+    snapshot.providers[0].rows[1].percentRemaining = 100;
+    snapshot.providers[1].error = { code: "network" };
+    const h = await loaded(snapshot);
+    const rail = h.render({ ...props, width: 52, compact: true })!;
+    expect(rail).toMatchObject({ px: 4, scrollY: true, align: "center" });
+    const groups = rail.children!.slice(1);
+    expect(groups).toHaveLength(3);
+    expect(new Set(groups.map((group) => group.children![0].text)).size).toBe(3);
+    for (const group of groups) {
+      expect(group.w).toBe(44);
+      expect(group.label).toEqual(group.help);
+      expect(group.children![0].text!.length).toBeLessThanOrEqual(5);
+      expect(group.children![1]).toMatchObject({ size: 11, tabular: true, noWrap: true });
+    }
+    expect(groups[0].help).toMatch(/OpenAI\/Codex.*work.*5h.*38%.*3h/u);
+    expect(groups[1].help).toContain("personal");
+    expect(named(rail, "100%")).toMatchObject({ truncate: false });
+    expect(named(rail, "⚠")).toBeDefined();
+    expect(tracks(rail)[0].w).toBe(40);
+    named(rail, "›").onPress!();
+    expect(h.compact).toHaveBeenCalledWith("quota", false);
+    h.dispose();
+  });
+
+  it("right-aligns complete status groups, reduces detail, and reserves both manual and automatic paging controls", async () => {
+    const snapshot = comparison({ "layout.separator": " | ", "statusLine.autoScrollSeconds": 2 });
+    snapshot.providers.push(
+      providerSnapshot("last", "Third", [quotaRow("last.week", { percentRemaining: 92 })]),
+    );
+    const h = await loaded(snapshot);
+    const strip = (width: number) => h.strip({ ...props, width })!;
+    const wide = strip(1000);
+    expect(wide).toMatchObject({
+      w: "full",
+      h: 26,
+      px: 12,
+      gap: 6,
+      justify: "end",
+      align: "center",
+    });
+    expect(wide.children!.map((item) => item.text)).toEqual([
+      undefined,
+      " | ",
+      undefined,
+      " | ",
+      undefined,
+    ]);
+    expect(named(wide, " | ")).toMatchObject({ color: "text-weak" });
+    expect(tracks(wide).map((bar) => bar.w)).toEqual([40, 40, 40]);
+    expect(tracks(wide)[0].children).toMatchObject([{ w: 15 }, { pin: { left: 23, top: -2 } }]);
+    for (const field of nodes(wide).filter((node) => node.text)) {
+      expect(field).toMatchObject({ size: 12, tabular: true, noWrap: true });
+      expect(field).not.toHaveProperty("mono");
+    }
+    wide.children![0].onPress!();
+    expect(h.open).toHaveBeenCalledWith("quota");
+    expect(tracks(strip(345))).toHaveLength(0);
+    const firstPage = strip(210);
+    expect(firstPage.children).toHaveLength(2);
+    expect(named(firstPage.children![0], "OpenAI/Codex")).toBeDefined();
+    expect(named(firstPage.children![0], "38%")).toBeDefined();
+    expect(named(firstPage.children![1], "+2 ›")).toBeDefined();
+    firstPage.children![1].onPress!();
+    const middle = strip(210);
+    expect(middle.children!.map((node) => node.label)).toEqual([
+      "Previous providers",
+      expect.stringContaining("Orchid"),
+      "More providers",
+    ]);
+    expect(named(middle, "12%")).toBeDefined();
+    await vi.advanceTimersByTimeAsync(2000);
+    const last = strip(210);
+    expect(last.children).toHaveLength(2);
+    expect(named(last, "Third")).toBeDefined();
+    expect(named(last, "92%")).toBeDefined();
+    last.children![0].onPress!();
+    expect(named(strip(210), "Orchid")).toBeDefined();
+    h.dispose();
+  });
+
+  it("auto-pages after returning to a previously memoized narrow strip width", async () => {
+    const h = await loaded(comparison({ "statusLine.autoScrollSeconds": 2 }));
+    const narrow = { ...props, width: 190 };
+    expect(named(h.strip(narrow)!, "+1 ›")).toBeDefined();
+    expect(named(h.strip({ ...props, width: 900 })!, "Orchid")).toBeDefined();
+    expect(named(h.strip(narrow)!, "+1 ›")).toBeDefined();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(named(h.strip(narrow)!, "Orchid")).toBeDefined();
+    h.dispose();
+  });
+
+  it("honors status width in columns, the one-provider bar, and panel visibility", async () => {
+    const h = await loaded(comparison({ "statusLine.detail": "one" }));
+    const tree = h.strip()!;
+    expect(tracks(tree).map((bar) => bar.w)).toEqual([80]);
+    expect(named(tree, "38% left")).toBeDefined();
+    expect(named(tree, "5h")).toBeDefined();
+    expect(named(tree, "3h")).toBeDefined();
+    expect(JSON.stringify(tree)).not.toContain("Orchid");
+    const update = (values: Record<string, unknown>, revision: number) =>
+      h.emit(changed, { snapshot: { ...comparison(values), revision } }, { directory: "/one" });
+    update({ "statusLine.width": 24 }, 2);
+    expect(named(h.strip({ ...props, width: 1200 })!, "+1 ›")).toBeDefined();
+    update({ "statusLine.withSidePanel": false }, 3);
+    expect(h.strip()).toBeNull();
+    h.dispose();
+  });
+
+  it("keeps pill selections and warnings with longer accessible summaries", async () => {
+    const snapshot = comparison();
+    snapshot.providers.push(
+      providerSnapshot("last", "Third", [quotaRow("last.week", { percentRemaining: 92 })]),
+    );
+    const h = await loaded(snapshot);
+    expect(h.title.show()).toMatchObject({
+      label: "OpenAI/Codex 38% · Orchid 12% +1",
+      icon: "warning",
+    });
+    expect(h.title.show()?.title).toContain("Third");
+    expect(h.composer.show(props)).toMatchObject({
+      label: "OpenAI/Codex 5h 38% left",
+      tone: "warning",
+    });
+    expect(h.composer.show(props)?.title).toMatch(/work.*runs out in/u);
+    h.composer.run(props);
+    h.title.run();
+    expect(h.open).toHaveBeenCalledTimes(2);
+    const updated = comparison({ "words.percent": "used" });
+    updated.providers[0].rows[0].percentRemaining = 4;
+    updated.providers[0].rows[1].account = "other";
+    h.emit(changed, { snapshot: { ...updated, revision: 2 } }, { directory: "/one" });
+    expect(h.composer.show(props)).toMatchObject({
+      icon: "warning",
+      tone: "danger",
+      label: expect.stringMatching(/work.*5h 96% used$/u),
+    });
+    h.dispose();
+  });
+
+  it("fits two Limits cards or stacks them, with totals, checked ages, native dates, a key and refresh progress", async () => {
+    const snapshot = comparison({ "colors.warningBelow": 44, "colors.lowBelow": 15 });
+    const h = await loaded(snapshot);
+    expect(h.dialog.size).toBe("x-large");
+    const cardRows = (tree: Tree) => nodes(tree).filter((node) => node.children?.[0]?.pt === 12);
+    expect(cardRows(h.status())).toHaveLength(2);
+    h.strip({ ...props, width: 1280 });
+    const tree = h.status();
+    expect(tree.h).toBe("full");
+    expect(tree.children![1]).toMatchObject({ scrollY: true, shrink: true, grow: 1, minH: 0 });
+    expect(named(tree, "Limits")).toMatchObject({ weight: "semibold" });
+    expect(tree.children![1].children![0]).toMatchObject({ w: "full", py: 8 });
+    for (const text of ["Input 1.20K", "Cached 0", "Output 3.10K"])
+      expect(named(tree, text)).toMatchObject({ tabular: true });
+    const rows = cardRows(tree);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].children).toHaveLength(2);
+    const card = rows[0].children![0];
+    expect(card).toMatchObject({
+      w: 418,
+      px: 14,
+      pt: 12,
+      pb: 8,
+      gap: 12,
+      borderWidth: 1,
+      radius: 12,
+      fill: "surface-1",
+    });
+    expect(named(card, "OpenAI/Codex")).toMatchObject({ size: 14, weight: "semibold" });
+    expect(named(card, "checked 2 min ago")).toMatchObject({ color: "text-weak" });
+    expect(named(card, "Current")).toBeDefined();
+    expect(nodes(card).some((node) => node.h === 1 && node.fill === "border-weak")).toBe(true);
+    expect(nodes(card).some((node) => node.text?.includes("resets in 3h · monthDayTime"))).toBe(
+      true,
+    );
+    expect(named(rows[0].children![1], "no reset time")).toBeDefined();
+    const [first, second] = tracks(card, 8);
+    expect(first.w).toEqual(second.w);
+    expect(first.children![1]).toMatchObject({
+      outline: "surface-1",
+      outlineWidth: 1,
+      pin: { top: -3 },
+      h: 14,
+    });
+    const labels = nodes(tree)
+      .map((node) => node.text)
+      .join(" ");
+    expect(labels).toMatch(/below 44% left.*below 15% left.*┃ where even use/u);
+    expect(labels).not.toMatch(/Cost|Tokens/u);
+    h.strip({ ...props, width: 640 });
+    expect(cardRows(h.status())).toHaveLength(2);
+    const refresh = named(tree, "Refresh");
+    expect(refresh).toMatchObject({ size: "small", variant: "neutral", loading: false });
+    refresh.onPress!();
+    expect(named(h.status(), "Refresh")).toMatchObject({ loading: true });
+    h.calls[1].fail("disconnected");
+    await settle();
+    expect(JSON.stringify(h.status())).toContain("disconnected");
+    expect(named(h.status(), "OpenAI/Codex")).toBeDefined();
+    h.dispose();
   });
 });

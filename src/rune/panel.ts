@@ -1,65 +1,116 @@
 import { en } from "../gui/i18n.js";
-import { panelView, pickedGroups, pickedText, type SurfaceRow } from "../gui/surfaces-model.js";
-import type { SurfaceSettings } from "../settings/display.js";
-import { barSegments, sidebarTitle, withPaceLevel } from "../view/text.js";
+import { panelView, pickedGroups, type PickedGroup } from "../gui/surfaces-model.js";
+import { sliceColumns } from "../view/columns.js";
+import { sidebarTitle } from "../view/text.js";
+import type { RuneNode } from "./host-types.js";
+import { details, grid, points, quotaRow, track } from "./rows.js";
 import type { Desktop, Screen } from "./surfaces.js";
-import { ink, spans, ui } from "./theme.js";
+import { body, ink, ui } from "./theme.js";
 
-export function rowView(settings: SurfaceSettings, row: SurfaceRow) {
-  const children = [
-    ui.row({ w: "full", gap: 6, align: "center" }, [
-      ui.text(row.name, { grow: 1, shrink: true, color: ink(settings, "label", row), size: 12 }),
-      ui.text(row.value, {
-        color: ink(settings, row.percent === undefined ? "value" : "percent", row),
-        weight: "semibold",
-        size: 12,
-        shrink: true,
-      }),
-      ...(row.reset ? [ui.text(row.reset, { size: 12, color: ink(settings, "reset", row) })] : []),
-    ]),
-  ];
-  if (row.percent !== undefined && settings.layout.bar !== "none") {
-    const width = settings.layout.barWidth === "fill" ? 16 : settings.layout.barWidth;
-    const bar = barSegments(settings.layout.bar, row.percent, width, row.evenLeft, settings.words);
-    children.push(ui.row({ clip: true }, spans(settings, withPaceLevel(bar, row.paceLevel))));
-  }
-  if (row.pace)
-    children.push(
-      ui.text(row.pace.words, {
-        size: 12,
-        color: ink(settings, row.pace.fast ? "warning" : "reset", row),
-      }),
-    );
-  return ui.col({ gap: 2, w: "full" }, children);
-}
-
-function expanded(screen: Screen) {
+function expanded(screen: Screen, width: number) {
   const { snapshot, settings } = screen;
   if (!snapshot) return [];
   const panel = panelView(snapshot, settings, Date.now());
-  const nodes = panel.groups.map((group) => {
-    const parts = [
-      ui.text(group.name, { size: 14, weight: "semibold", color: ink(settings, "provider") }),
+  const sizes = grid(
+    panel.groups.flatMap((group) => group.rows),
+    width,
+  );
+  const providers = panel.groups.map((group) => {
+    const heading = [
+      ui.text(group.name, { ...body, weight: "semibold", color: ink(settings, "provider") }),
     ];
     if (group.account)
-      parts.push(ui.text(group.account, { size: 12, color: ink(settings, "account") }));
-    if (group.error || group.unchecked)
-      parts.push(
-        ui.text(group.error ?? en["panel.notChecked"], {
-          size: 12,
-          color: ink(settings, group.error ? "error" : "reset"),
+      heading.push(ui.text(group.account, { ...body, color: ink(settings, "account") }));
+    const state = group.error ?? (group.unchecked ? en["panel.notChecked"] : undefined);
+    const extra: RuneNode[] = [];
+    if (state) {
+      const line = group.error && points(group.error) > width / 2 ? extra : heading;
+      line.push(
+        ui.text(state, {
+          ...body,
+          wrap: true,
+          color: ink(settings, group.error ? "error" : "value"),
         }),
       );
-    return ui.col({ gap: 6, w: "full" }, [
-      ...parts,
-      ...group.rows.map((row) => rowView(settings, row)),
+    }
+    return ui.col({ w: "full" }, [
+      ui.row({ w: "full", align: "center", wrap: true, gap: 6, pb: 2 }, heading),
+      ...extra,
+      ...group.rows.map((row) => quotaRow(settings, row, sizes)),
     ]);
   });
-  if (!nodes.length) nodes.push(ui.text(en["limits.none"], { color: "text-weak" }));
-  if (panel.session) nodes.push(ui.text(panel.session, { size: 12, mono: true }));
+  const nodes = providers.length
+    ? [ui.col({ gap: 10 * settings.layout.providerGap, w: "full" }, providers)]
+    : [ui.text(en["limits.none"], { color: "text-weak" })];
+  if (panel.session)
+    nodes.push(
+      ui.row({ gap: 6, wrap: true }, [
+        ui.text(en["panel.session"], {
+          ...body,
+          weight: "semibold",
+          color: ink(settings, "label"),
+        }),
+        ui.text(panel.session, { ...body, color: ink(settings, "value") }),
+      ]),
+    );
   if (panel.lowCache)
-    nodes.push(ui.text(panel.lowCache, { size: 12, color: ink(settings, "warning") }));
+    nodes.push(ui.text(panel.lowCache, { ...body, color: ink(settings, "warning") }));
   return nodes;
+}
+
+function railNames(groups: PickedGroup[]) {
+  const names = groups.map(({ name }) => {
+    let length = 5;
+    while (points(sliceColumns(name, length)) > 44) length--;
+    return sliceColumns(name, length);
+  });
+  return names.map((name, index) => {
+    if (names.indexOf(name) === names.lastIndexOf(name)) return name;
+    const number = names.slice(0, index + 1).filter((other) => other === name).length;
+    return sliceColumns(name, 4 - String(number).length) + number;
+  });
+}
+
+function rail(screen: Screen, toggle: () => void) {
+  const { snapshot, settings } = screen;
+  const groups =
+    snapshot && settings.collapsed.show
+      ? pickedGroups(snapshot, settings, "collapsed", Date.now(), { percent: "number" })
+      : [];
+  const names = railNames(groups);
+  return ui.col({ gap: 10, px: 4, py: 4, w: "full", align: "center", scrollY: true, h: "full" }, [
+    ui.button({
+      text: "›",
+      label: "Expand quota",
+      size: "small",
+      variant: "ghost",
+      onPress: toggle,
+    }),
+    ...groups.map((group, index) => {
+      const { row, error } = group;
+      const help = details(group);
+      const bar = row && track(settings, row, 40);
+      return ui.col({ w: 44, align: "center", gap: 3, label: help, help }, [
+        ui.text(names[index], { size: 11, noWrap: true, color: ink(settings, "provider") }),
+        ui.text(error ? "⚠" : (row?.value ?? "—"), {
+          size: 11,
+          tabular: true,
+          noWrap: true,
+          maxW: 44,
+          truncate: row?.percent === undefined,
+          color: ink(
+            settings,
+            error ? "error" : row?.percent === undefined ? "value" : "percent",
+            row,
+          ),
+        }),
+        ...(bar ? [bar] : []),
+      ]);
+    }),
+    ...(screen.message
+      ? [ui.text("…", { size: 11, help: screen.message, label: screen.message })]
+      : []),
+  ]);
 }
 
 export function addPanel(desktop: Desktop) {
@@ -72,56 +123,34 @@ export function addPanel(desktop: Desktop) {
     render(view, props) {
       const screen = current(props);
       if (!screen?.sessionID || !screen.settings.sidebar.show) return null;
-      const { snapshot, settings } = screen;
+      const { settings } = screen;
       const mode = props.compact ? "compact" : "expanded";
-      return view.Memo("quota-panel", screen.version + mode, () => {
+      const width = props.width && props.width > 0 ? Math.floor(props.width) : 320;
+      return view.Memo("quota-panel", screen.version + mode + width, () => {
         const toggle = view.Handler(() => {
           if (current(props)?.key === screen.key)
             layout.SetPanelCompact("quota", mode !== "compact");
         });
-        if (mode === "compact") {
-          const groups =
-            snapshot && settings.collapsed.show
-              ? pickedGroups(snapshot, settings, "collapsed", Date.now())
-              : [];
-          return ui.col({ gap: 6, pad: 4, scrollY: true, h: "full" }, [
-            ui.button({ text: "›", size: "small", variant: "ghost", onPress: toggle }),
-            ...groups.map((group) =>
-              ui.text(pickedText(group, en["panel.notChecked"]), {
-                size: 11,
-                wrap: true,
-                color: ink(settings, group.error ? "error" : "percent", group.row),
-              }),
-            ),
-            ...(screen.message ? [ui.text(screen.message, { size: 11 })] : []),
-          ]);
-        }
-        return ui.col(
-          {
-            gap: 8 + 6 * settings.layout.providerGap,
-            pad: 12,
-            h: "full",
-            w: "full",
-            scrollY: true,
-          },
-          [
-            ui.row({ align: "center", gap: 6 }, [
-              ui.button({
-                text: sidebarTitle(settings.words),
-                size: "small",
-                variant: "ghost",
-                onPress: toggle,
-              }),
-              ui.button({
-                text: en["view.limits"],
-                size: "small",
-                onPress: view.Handler(screen.open),
+        if (mode === "compact") return rail(screen, toggle);
+        return ui.col({ gap: 8, px: 12, py: 10, h: "full", w: "full", scrollY: true }, [
+          ui.row({ align: "center", justify: "between", w: "full" }, [
+            ui.row({ align: "center", onPress: toggle, label: "Collapse quota" }, [
+              ui.text(sidebarTitle(settings.words).replace("▼", "▾"), {
+                ...body,
+                weight: "semibold",
+                color: ink(settings, "title"),
               }),
             ]),
-            ...(screen.message ? [ui.text(screen.message, { color: "text-weak" })] : []),
-            ...expanded(screen),
-          ],
-        );
+            ui.button({
+              text: en["view.limits"],
+              size: "small",
+              variant: "ghost",
+              onPress: view.Handler(screen.open),
+            }),
+          ]),
+          ...(screen.message ? [ui.text(screen.message, { color: "text-weak" })] : []),
+          ...expanded(screen, width - 24),
+        ]);
       });
     },
   });
