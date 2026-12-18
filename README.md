@@ -103,8 +103,6 @@ Open `/quota_settings` in the TUI or **Settings → Quota** in Desktop. Changes 
 
 Both save to `opencode-quota/settings.jsonc` in OpenCode's config folder and preserve your comments. Edit the file directly for custom providers, the Claude CLI path or the export path.
 
-The `┃` on a quota bar shows where you'd be if you used your allowance evenly until reset. Turn off **Even-use mark** (`layout.evenUse`) to hide it.
-
 [Settings, defaults and where they appear in TUI and Desktop](docs/readme/configuration.md)
 
 ## Providers

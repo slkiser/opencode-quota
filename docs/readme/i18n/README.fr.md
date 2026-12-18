@@ -103,8 +103,6 @@ Ouvrez `/quota_settings` dans la TUI ou **Settings → Quota** dans Desktop. Les
 
 Les deux interfaces enregistrent les paramètres dans `opencode-quota/settings.jsonc` du dossier de configuration d’OpenCode et conservent vos commentaires. Modifiez directement le fichier pour définir les fournisseurs personnalisés, le chemin de Claude CLI ou le chemin d’export.
 
-Le repère `┃` indique où vous en seriez si vous consommiez votre quota à un rythme constant jusqu’à la réinitialisation. Désactivez **Even-use mark** (`layout.evenUse`) pour le masquer.
-
 [Paramètres, valeurs par défaut et emplacement dans la TUI et Desktop](../configuration.md)
 
 ## Fournisseurs

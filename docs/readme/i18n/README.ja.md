@@ -103,8 +103,6 @@ TUI では `/quota_settings`、Desktop では **Settings → Quota** を開き�
 
 どちらもコメントを残したまま OpenCode の設定フォルダー内の `opencode-quota/settings.jsonc` に保存します。カスタムプロバイダー、Claude CLI のパス、エクスポート先はファイルを直接編集して設定します。
 
-クォータバーの `┃` は、リセットまで均等に使った場合の現在の位置を示します。非表示にするには **Even-use mark**（`layout.evenUse`）をオフにします。
-
 [設定、既定値、TUI と Desktop での表示場所](../configuration.md)
 
 ## プロバイダー

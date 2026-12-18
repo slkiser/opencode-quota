@@ -103,8 +103,6 @@ Siehe [Unterschiede zwischen den Terminalbefehlen](../troubleshooting.md#termina
 
 Beide speichern die Einstellungen unter `opencode-quota/settings.jsonc` im Konfigurationsordner von OpenCode und erhalten deine Kommentare. Eigene Anbieter, den Pfad zur Claude CLI und den Exportpfad legst du direkt in der Datei fest.
 
-Das `┃` im Balken zeigt, wo du bei gleichmäßiger Nutzung bis zum Zurücksetzen deines Kontingents wärst. Deaktiviere **Even-use mark** (`layout.evenUse`), um die Markierung auszublenden.
-
 [Einstellungen, Standardwerte und ihre Position in TUI und Desktop](../configuration.md)
 
 ## Anbieter

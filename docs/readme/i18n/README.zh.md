@@ -103,8 +103,6 @@ npx @slkiser/opencode-quota@latest status
 
 两者都会将设置保存到 OpenCode 配置文件夹中的 `opencode-quota/settings.jsonc`，并保留注释。要设置自定义提供商、Claude CLI 路径或导出路径，请直接编辑该文件。
 
-配额条上的 `┃` 表示按均匀速度使用配额直到重置时，当前应处的位置。关闭 **Even-use mark**（`layout.evenUse`）即可隐藏。
-
 [设置、默认值及其在 TUI 和 Desktop 中的位置](../configuration.md)
 
 ## 提供商
