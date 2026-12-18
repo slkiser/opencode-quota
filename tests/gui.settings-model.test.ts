@@ -1,7 +1,6 @@
-import { createRoot } from "solid-js";
 import { describe, expect, it, vi } from "vite-plus/test";
+import type { GuiQuota } from "../src/client/gui-bridge.js";
 import type { QuotaSnapshot } from "../src/core/types.js";
-import type { GuiQuota } from "../src/gui/bridge.js";
 import { en } from "../src/gui/i18n.js";
 import {
   changedSettings,
@@ -23,9 +22,9 @@ import {
   TUI_ONLY,
   typedNumber,
 } from "../src/gui/settings-model.js";
-import { createSettingsPageState, OpenCodeView } from "../src/gui/settings-page.js";
 import { surfaceSettings } from "../src/gui/surface-settings.js";
 import type { QuotaRpcSaveSettingsInput, QuotaRpcSettingsOutput } from "../src/rpc.js";
+import { createSettingsPageState } from "../src/rune/settings-state.js";
 import { settingsFromValues } from "../src/settings/display.js";
 import {
   checkSetting,
@@ -44,8 +43,6 @@ import { surfaceEditor } from "../src/tui/window/surface-editor.js";
 import { formatDuration, largestUnit } from "../src/view/format.js";
 import { COLOR_ROLES, PRESET_CHOICES, type PresetName, presetChoice } from "../src/view/presets.js";
 import { providerSnapshot, quotaRow as row } from "./helpers/fake-answers.js";
-import { stubJsx } from "./helpers/fake-tui-host.js";
-import { findAll } from "./helpers/jsx-tree.js";
 
 /** The rules as the RPC carries them: JSON, so an undefined default is gone. */
 const RULES = JSON.parse(JSON.stringify(SETTINGS_SCHEMA)) as Record<string, SettingRule>;
@@ -660,24 +657,3 @@ describe("Desktop Settings search", () => {
     expect(search("zzzxyzzy")).toEqual({ count: 0, ids: new Set(), sections: [] });
   });
 });
-
-it.each(["opencode.panel", "opencode.theme"])(
-  "renders only the matched OpenCode row and preserves its action for %s",
-  (key) => {
-    stubJsx();
-    try {
-      createRoot((dispose) => {
-        const tree = OpenCodeView({
-          ctx: { t: (id: string) => id, ui: { Switch: "switch", Button: "button" } } as never,
-          panel: { open: () => true, set: vi.fn(), load: vi.fn() },
-          matches: (id) => id === key,
-        });
-        const rows = findAll(tree, (node) => node.props?.["data-component"] === "settings-row");
-        expect(rows.map((row) => row.props["data-action"])).toEqual([`quota.${key}`]);
-        dispose();
-      });
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  },
-);

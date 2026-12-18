@@ -101,7 +101,9 @@ describe("package manifest compatibility", () => {
     async (locale) => {
       const guide = await text(`../docs/readme/i18n/README.${locale}.md`);
       expect(guide.match(/`2\.6\.0\+`/gu)).toHaveLength(2);
-      expect(guide).not.toContain("Settings → Quota");
+      expect(guide).toContain("Settings → Quota");
+      for (const label of ["Quota Usage", "Quota Settings", "Limits", "Cost", "Tokens"])
+        expect(guide).toContain("**" + label + "**");
       expect(guide).toMatch(
         /^.*\/quota_settings.*TUI.*Desktop|^.*TUI.*\/quota_settings.*Desktop/mu,
       );
@@ -112,7 +114,9 @@ describe("package manifest compatibility", () => {
     const pnpmMajor = String(pkg.packageManager).match(/^pnpm@(\d+)\.\d+\.\d+(?:[+-].*)?$/)?.[1];
     expect(Number(pnpmMajor)).toBeGreaterThanOrEqual(11);
     expect(pkg.scripts?.build).toContain("node .github/scripts/clean-dist.mjs && tsc");
-    expect(pkg.scripts?.build).toContain("tsc -p src/gui");
+    expect(pkg.scripts?.build).not.toContain("tsc -p src/gui");
+    expect(tsconfig.exclude).not.toContain("src/gui");
+    expect(tsconfig.compilerOptions.strict).toBe(true);
     expect(pkg.scripts?.build).toContain("tsc -p src/rune");
     expect(pkg.scripts?.build).toMatch(/&& node \.github\/scripts\/build-gui\.mjs$/);
     expect(pkg.pnpm?.strictPeerDependencies).not.toBe(false);
@@ -145,13 +149,12 @@ describe("package manifest compatibility", () => {
       ["pnpm", "peerDependencyRules", undefined],
       // Vite+ is the only formatter, linter and Git hook runner.
       ["devDependencies", "vite-plus", expect.stringMatching(/^1\.\d+\.\d+$/)],
-      // Keep the legacy Solid GUI toolchain available alongside the Rune build.
       [
         "devDependencies",
         "vite",
         `npm:@voidzero-dev/vite-plus-core@${pkg.devDependencies["vite-plus"]}`,
       ],
-      ["devDependencies", "vite-plugin-solid", "2.11.14"],
+      ["devDependencies", "vite-plugin-solid", undefined],
       ["devDependencies", "@biomejs/biome", undefined],
       ["devDependencies", "prettier", undefined],
       ["devDependencies", "eslint", undefined],

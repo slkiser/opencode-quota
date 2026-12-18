@@ -472,7 +472,7 @@ describe("GitHub workflows", () => {
 
     for (const file of [
       "src/tui/sidebar.tsx",
-      "src/gui/panel.tsx",
+      "src/gui/surfaces-model.ts",
       "src/view/format.ts",
       "src/settings/display.ts",
       "src/settings/schema.ts",
@@ -495,11 +495,11 @@ describe("GitHub workflows", () => {
       "Refs slkiser/opencode-quota#3",
       "See https://github.com/slkiser/opencode-quota/issues/3",
     ]) {
-      await expect(run({ body, files: ["src/gui/panel.tsx"] })).resolves.toEqual([]);
+      await expect(run({ body, files: ["src/gui/surfaces-model.ts"] })).resolves.toEqual([]);
     }
     // Not issue links: an HTML entity and a URL fragment.
     for (const body of ["a &#123; b", "https://example.com/page#3"]) {
-      await expect(run({ body, files: ["src/gui/panel.tsx"] })).resolves.toEqual(asked);
+      await expect(run({ body, files: ["src/gui/surfaces-model.ts"] })).resolves.toEqual(asked);
     }
     // Other files never need an issue.
     await expect(run({ body: "", files: ["src/providers/mimo.ts", "README.md"] })).resolves.toEqual(

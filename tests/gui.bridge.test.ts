@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { createGuiQuota } from "../src/client/gui-bridge.js";
 import type { QuotaSnapshot } from "../src/core/types.js";
 import type { UsageReport } from "../src/core/usage.js";
-import { createGuiQuota } from "../src/gui/bridge.js";
+import { createHostSignalFactory } from "../src/lib/signal.js";
 import type { ClientSettings } from "../src/settings/index.js";
 
 const NOW = Date.parse("2026-10-27T12:00:00.000Z");
@@ -113,10 +114,13 @@ afterEach(() => {
 describe("GUI quota bridge", () => {
   it("takes the snapshot over the quota RPC, as the TUI does", async () => {
     const rpc = fakeRpc();
-    const gui = createGuiQuota({
-      client: () => ({ rpc: () => rpc }) as never,
-      directory: () => "/p",
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => ({ rpc: () => rpc }) as never,
+        directory: () => "/p",
+      },
+    );
     const unwatch = gui.watch("/p");
     await settle();
     expect(gui.snapshot("/p")?.providers[0]?.rows[0]?.percentRemaining).toBe(40);
@@ -129,10 +133,13 @@ describe("GUI quota bridge", () => {
       "/a": snapshotOf("server-a", 1, 10),
       "/b": snapshotOf("server-b", 1, 20),
     });
-    const gui = createGuiQuota({
-      client: () => ({ rpc: () => rpc }) as never,
-      directory: () => "/a",
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => ({ rpc: () => rpc }) as never,
+        directory: () => "/a",
+      },
+    );
     let unwatch = gui.watch("/a");
     await settle();
     unwatch();
@@ -148,10 +155,13 @@ describe("GUI quota bridge", () => {
 
   it("applies only the events about the folder it watches", async () => {
     const rpc = folderRpc({ "/a": snapshotOf("server-a", 1, 10) });
-    const gui = createGuiQuota({
-      client: () => ({ rpc: () => rpc }) as never,
-      directory: () => "/a",
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => ({ rpc: () => rpc }) as never,
+        directory: () => "/a",
+      },
+    );
     const unwatch = gui.watch("/a");
     await settle();
     rpc.emit("/b", snapshotOf("server-b", 9, 99));
@@ -163,10 +173,13 @@ describe("GUI quota bridge", () => {
 
   it("drops the answer to a folder's call that arrives after that folder left the screen", async () => {
     const rpc = folderRpc({ "/a": snapshotOf("server-a", 1, 10) });
-    const gui = createGuiQuota({
-      client: () => ({ rpc: () => rpc }) as never,
-      directory: () => "/a",
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => ({ rpc: () => rpc }) as never,
+        directory: () => "/a",
+      },
+    );
     rpc.hold = true;
     gui.watch("/a")();
     rpc.release();
@@ -179,7 +192,10 @@ describe("GUI quota bridge", () => {
     const first = folderRpc({ "/a": snapshotOf("server-1", 1, 10) });
     const second = folderRpc({ "/a": snapshotOf("server-2", 1, 50) });
     let current = { rpc: () => first };
-    const gui = createGuiQuota({ client: () => current as never, directory: () => "/a" });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      { client: () => current as never, directory: () => "/a" },
+    );
     const unwatch = gui.watch("/a");
     await vi.advanceTimersByTimeAsync(0);
     expect(first.listening()).toBe(1);
@@ -196,10 +212,13 @@ describe("GUI quota bridge", () => {
   it("stops polling and listening when nothing watches", async () => {
     vi.useFakeTimers();
     const rpc = folderRpc({ "/a": snapshotOf("server-a", 1, 10) });
-    const gui = createGuiQuota({
-      client: () => ({ rpc: () => rpc }) as never,
-      directory: () => "/a",
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => ({ rpc: () => rpc }) as never,
+        directory: () => "/a",
+      },
+    );
     const unwatchFirst = gui.watch("/a");
     const unwatchSecond = gui.watch("/a");
     await vi.advanceTimersByTimeAsync(0);
@@ -216,10 +235,13 @@ describe("GUI quota bridge", () => {
 
   it("forgets a folder nothing watches once the update ends, and asks afresh when it is watched again", async () => {
     const rpc = folderRpc({ "/a": snapshotOf("server-a", 1, 10) });
-    const gui = createGuiQuota({
-      client: () => ({ rpc: () => rpc }) as never,
-      directory: () => "/a",
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => ({ rpc: () => rpc }) as never,
+        directory: () => "/a",
+      },
+    );
     let unwatch = gui.watch("/a");
     await settle();
     expect(percentOf(gui.snapshot("/a"))).toBe(10);
@@ -238,10 +260,13 @@ describe("GUI quota bridge", () => {
     vi.useFakeTimers();
     const rpc = fakeRpc();
     const client = { rpc: () => rpc };
-    const gui = createGuiQuota({
-      client: () => client as never,
-      directory: () => "/p",
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => client as never,
+        directory: () => "/p",
+      },
+    );
     const unwatch = gui.watch("/p");
     await vi.advanceTimersByTimeAsync(0);
     expect(percentOf(gui.snapshot("/p"))).toBe(40);
@@ -260,10 +285,13 @@ describe("GUI quota bridge", () => {
     const rpc = fakeRpc();
     const client = { rpc: () => rpc };
     rpc.refresh.mockRejectedValue(new Error("provider check failed"));
-    const gui = createGuiQuota({
-      client: () => client as never,
-      directory: () => "/p",
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => client as never,
+        directory: () => "/p",
+      },
+    );
     const unwatch = gui.watch("/p");
     await settle();
     await gui.refresh("/p");
@@ -284,10 +312,13 @@ describe("GUI quota bridge", () => {
         }) as never,
     );
     let current = first;
-    const gui = createGuiQuota({
-      client: () => ({ rpc: () => current }) as never,
-      directory: () => "/p",
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => ({ rpc: () => current }) as never,
+        directory: () => "/p",
+      },
+    );
     const unwatch = gui.watch("/p");
     await vi.advanceTimersByTimeAsync(0);
     const refreshed = gui.refresh("/p");
@@ -316,7 +347,10 @@ describe("GUI quota bridge", () => {
       const firstClient = { rpc: () => first };
       const secondClient = { rpc: () => second };
       let current = firstClient;
-      const gui = createGuiQuota({ client: () => current as never, directory: () => "/p" });
+      const gui = createGuiQuota(
+        createHostSignalFactory(() => {}),
+        { client: () => current as never, directory: () => "/p" },
+      );
       const unwatch = gui.watch("/p");
       await vi.advanceTimersByTimeAsync(0);
       const stale = method === "refresh" ? gui.refresh("/p") : Promise.resolve();
@@ -338,10 +372,13 @@ describe("GUI quota bridge", () => {
     const rpc = fakeRpc();
     const client = { rpc: () => rpc };
     rpc.snapshot.mockRejectedValue({ type: "rpc.unavailable", message: "no such RPC" });
-    const gui = createGuiQuota({
-      client: () => client as never,
-      directory: () => "/p",
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => client as never,
+        directory: () => "/p",
+      },
+    );
     const unwatch = gui.watch("/p");
     await vi.advanceTimersByTimeAsync(0);
     expect(gui.failure("/p")).toBeUndefined();
@@ -355,10 +392,13 @@ describe("GUI quota bridge", () => {
     const rpc = fakeRpc();
     const client = { rpc: () => rpc };
     rpc.snapshot.mockRejectedValueOnce(new Error("server unreachable"));
-    const gui = createGuiQuota({
-      client: () => client as never,
-      directory: () => "/p",
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => client as never,
+        directory: () => "/p",
+      },
+    );
     let unwatch = gui.watch("/p");
     await settle();
     expect(gui.failure("/p")).toEqual({ kind: "error", message: "server unreachable" });
@@ -376,10 +416,13 @@ describe("GUI quota bridge", () => {
         throw new Error("rpc is not supported");
       },
     };
-    const gui = createGuiQuota({
-      client: () => client as never,
-      directory: () => undefined,
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => client as never,
+        directory: () => undefined,
+      },
+    );
     const unwatch = gui.watch(undefined);
     await settle();
     expect(gui.failure(undefined)).toEqual({ kind: "error", message: "rpc is not supported" });
@@ -389,10 +432,13 @@ describe("GUI quota bridge", () => {
   it("names the folder of the session on screen, and none without one", async () => {
     const rpc = fakeRpc();
     let directory: string | undefined = "/work/project";
-    const gui = createGuiQuota({
-      client: () => ({ rpc: () => rpc }) as never,
-      directory: () => directory,
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => ({ rpc: () => rpc }) as never,
+        directory: () => directory,
+      },
+    );
     await gui.settings();
     directory = undefined;
     await gui.settings();
@@ -406,10 +452,13 @@ describe("GUI quota bridge", () => {
 
   it("keeps a folder whose watch moves to another of its sessions in one update", async () => {
     const rpc = folderRpc({ "/a": snapshotOf("server-a", 1, 10) });
-    const gui = createGuiQuota({
-      client: () => ({ rpc: () => rpc }) as never,
-      directory: () => "/a",
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => ({ rpc: () => rpc }) as never,
+        directory: () => "/a",
+      },
+    );
     const unwatchFirst = gui.watch("/a", "s1");
     await settle();
     const calls = rpc.snapshot.mock.calls.length;
@@ -426,10 +475,13 @@ describe("GUI quota bridge", () => {
 
   it("asks for a report in the folder it is given, not the one on screen", async () => {
     const rpc = fakeRpc();
-    const gui = createGuiQuota({
-      client: () => ({ rpc: () => rpc }) as never,
-      directory: () => "/on-screen",
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => ({ rpc: () => rpc }) as never,
+        directory: () => "/on-screen",
+      },
+    );
     await gui.usage({ range: "session", sessionID: "ses_1" }, "/window");
     await gui.usage({ range: "7d" }, undefined);
     const [inWindow, serverOwn] = rpc.usage.mock.calls as unknown as Array<
@@ -443,10 +495,13 @@ describe("GUI quota bridge", () => {
     const first = fakeRpc();
     const second = fakeRpc();
     let current = first;
-    const gui = createGuiQuota({
-      client: () => ({ rpc: () => current }) as never,
-      directory: () => undefined,
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => ({ rpc: () => current }) as never,
+        directory: () => undefined,
+      },
+    );
     await gui.usage({ range: "7d" }, undefined);
     current = second;
     await gui.usage({ range: "30d" }, undefined);
@@ -456,10 +511,13 @@ describe("GUI quota bridge", () => {
 
   it("answers the usage report and the settings the server sends", async () => {
     const rpc = fakeRpc();
-    const gui = createGuiQuota({
-      client: () => ({ rpc: () => rpc }) as never,
-      directory: () => "/p",
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => ({ rpc: () => rpc }) as never,
+        directory: () => "/p",
+      },
+    );
     expect(await gui.usage({ range: "7d" }, "/p")).toEqual({ range: "7d" });
     expect(await gui.settings()).toEqual({ values: {} });
     expect(rpc.settings.mock.calls[0]?.[0]).toEqual({});
@@ -474,10 +532,13 @@ describe("GUI quota bridge", () => {
     };
     rpc.snapshot.mockImplementation(async () => ({ snapshot: withSession }));
     rpc.refresh.mockImplementation(async () => ({ snapshot: { ...withSession, revision: 2 } }));
-    const gui = createGuiQuota({
-      client: () => ({ rpc: () => rpc }) as never,
-      directory: () => "/p",
-    });
+    const gui = createGuiQuota(
+      createHostSignalFactory(() => {}),
+      {
+        client: () => ({ rpc: () => rpc }) as never,
+        directory: () => "/p",
+      },
+    );
     const unwatch = gui.watch("/p", "ses_1");
     await settle();
     expect(rpc.snapshot.mock.calls[0]?.[0]).toEqual({ sessionID: "ses_1" });
