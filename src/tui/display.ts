@@ -19,8 +19,6 @@ import {
   THEME_COLOR_NAMES,
 } from "../settings/schema.js";
 import {
-  type BarShape,
-  barParts,
   DEFAULT_WORDS,
   type DurationStyle,
   formatDuration,
@@ -208,8 +206,7 @@ const SHOW = {
   scroll: (value) => (value ? `every ${value} s` : "off"),
   afterReply: (value) => (value === "low" ? "only when getting low" : String(value)),
   resetNotice: (value) => RESET_NOTICES[String(value)] ?? "off",
-  bar: (value) =>
-    value === "none" ? "no bars" : `${barParts(value as BarShape, 60, 5).join("")} ${value}`,
+  bar: (value) => (value === "none" ? "no bars" : String(value)),
   barWidth: (value) => (value === "fill" ? "fill the free space" : `${value} columns`),
   indent: (value) => (value === 1 ? "1 space" : `${value} spaces`),
   gap: (value) => (value === 1 ? "1 empty line" : value ? `${value} empty lines` : "nothing"),

@@ -54,7 +54,9 @@ Desktop shows `sidebar` in the Quota side panel, `collapsed` in a titlebar pill 
 
 ### Sidebar, Collapsed, Status line and Toast
 
-Each section has `show: true`, `runsOut` (`true` for `sidebar` and `toast`, `false` for `collapsed` and `statusLine`), `hidden: []`, `providerOrder: []`, and `rowOrder: {}`. `hidden` lists provider or row ids. `providerOrder` lists provider ids; `rowOrder` maps a provider id to a list of row ids. Unlisted ids follow their normal order.
+Each section has `show: true`, `runsOut` (`true` for `sidebar` and `toast`, `false` for `collapsed` and `statusLine`), `hidden: []`, `providerOrder: []`, and `rowOrder: {}`. `hidden` lists provider or row ids. `providerOrder` lists provider ids. `rowOrder` maps a provider id to a list of row ids. Unlisted ids follow their normal order.
+
+In `sidebar.providerOrder`, add `"---"` wherever you want a divider in the expanded panel. Use `["---"]` for a line directly below the title, or `["---", "openai", "---", "anthropic"]` for a second line between providers. Adjacent dividers appear as one. A divider appears only if a visible provider follows it.
 
 | Setting | Default | Values |
 | --- | --- | --- |
@@ -90,7 +92,7 @@ Roles are `good`, `warning`, `low`, `empty`, `title`, `provider`, `account`, `la
 
 | Setting | Default | Values |
 | --- | --- | --- |
-| `layout.bar` | `"blocks"` | `blocks`, `shades`, `line`, `squares`, `dots`, `none`. |
+| `layout.bar` | `"blocks"` | `blocks`, `rounded-blocks`, `shades`, `rounded-shades`, `line`, `squares`, `dots`, `none`. Rounded ends in the terminal need a Nerd Font or a Powerline-patched font with rounded glyphs. |
 | `layout.barWidth` | `"fill"` | `fill` takes the space the other columns leave, at most 20 cells on the sidebar and 10 on the collapsed panel; or a whole number 1–30. |
 | `layout.evenUse` | `true` | The `┃` mark where even use until the reset would be, in the bars of every place, the Limits tab included. It is not the bar's value. **Even-use mark** on Layout's All places page. |
 | `layout.indent` | `1` | Whole number 0–4. |
