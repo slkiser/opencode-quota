@@ -7,7 +7,7 @@
     </picture>
   </a>
 </p>
-<p align="center">Quota, usage, and token visibility in OpenCode and your terminal.</p>
+<p align="center">Quota, usage, and token visibility across OpenCode 1 and your terminal.</p>
 <p align="center">
   <a href="https://www.npmjs.com/package/@slkiser/opencode-quota"><img alt="npm" src="https://img.shields.io/npm/v/%40slkiser%2Fopencode-quota?style=flat-square" /></a>
   <a href="https://www.npmjs.com/package/@slkiser/opencode-quota"><img alt="npm downloads" src="https://img.shields.io/npm/dm/%40slkiser%2Fopencode-quota?style=flat-square" /></a>
@@ -15,136 +15,92 @@
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square" /></a>
 </p>
 
-[![OpenCode Quota sidebar](https://shawnkiser.com/opencode-quota/opencode-quota-sidebar.webp)](https://github.com/slkiser/opencode-quota)
+<p align="center">
+  <a href="https://github.com/slkiser/opencode-quota"><img src="https://shawnkiser.com/opencode-quota/opencode-quota-sidebar.webp" alt="OpenCode Quota sidebar" /></a>
+</p>
 
 ---
 
-## Quick start
+## Install
 
 ```bash
 npx @slkiser/opencode-quota@4 init
 ```
 
+Restart OpenCode and run `/quota` (or `opencode-quota show` in your terminal). If you enabled the sidebar or compact status line, check the session sidebar or below the message box.
+
 > [!IMPORTANT]
 > This is the **OpenCode 1 (v4.x)** README. Node.js `>= 22` is required. Using **OpenCode 2**? Install v6 (`@latest`) and see the [v6 README](https://github.com/slkiser/opencode-quota/blob/main/README.md).
 
-Upgrading from v3? Read the [v4 migration guide](docs/readme/v4-migration.md).
+Upgrading from v3? Read the [v4 migration guide](docs/readme/v4-migration.md). `init` pins existing `@slkiser/opencode-quota` or `@slkiser/opencode-quota@latest` entries to `@4`, because OpenCode Quota 6 (`@latest`) needs OpenCode 2.
 
-`init` changes an existing `@slkiser/opencode-quota` or `@slkiser/opencode-quota@latest` entry to `@4`, because OpenCode Quota 6 (`@latest`) needs OpenCode 2.
+<details>
+<summary>Install manually with <code>opencode.json</code> and <code>tui.json</code></summary>
 
-After installation:
+Add `@slkiser/opencode-quota@4` to `opencode.jsonc` (or `opencode.json`) for server/Web commands, and to `tui.jsonc` (or `tui.json`) for TUI commands and displays, keeping any existing plugins:
 
-1. Restart OpenCode.
-2. Run a slash command in OpenCode, or use `opencode-quota show` from your terminal.
-3. If you enabled the sidebar, open the session sidebar and look for `Quota`.
-4. If you enabled the compact status line, look at the bottom of Home or below the message input.
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugin": ["@slkiser/opencode-quota@4"],
+}
+```
 
-## Updating
+```jsonc
+{
+  "$schema": "https://opencode.ai/tui.json",
+  "plugin": ["@slkiser/opencode-quota@4"],
+}
+```
 
-OpenCode 1 users stay on 4.x: OpenCode Quota 6 (`@latest`) needs OpenCode 2. The updater pins your plugin to `@4`.
+Then configure `opencode-quota/quota-toast.jsonc`. See [Manual install](docs/readme/manual-install.md) for the full setup.
 
-1. Close OpenCode.
-2. Preview the update:
+</details>
 
-   ```bash
-   npx @slkiser/opencode-quota@4 update --dry-run
-   ```
+## What you get
 
-3. Inspect the safe setting/cache changes and manual credential findings, then apply:
+- **TUI** — A session sidebar panel, a compact status line on Home and below the message box, popup toasts, reset notifications, and slash commands.
+- **Web & Desktop** — Slash commands for quota, setup diagnostics, pricing refresh, and token reports.
+- **Terminal** — Check quota and setup with `opencode-quota show` and `opencode-quota status`, even when OpenCode is closed.
+- **Scripts & monitoring** — [JSON output, an export file, and OpenTelemetry metrics](docs/readme/external-integration.md) for status bars and CI.
 
-   ```bash
-   npx @slkiser/opencode-quota@4 update
-   ```
-
-4. Restart OpenCode.
-
-The updater prints the complete preview before its own config or cache changes. `--yes` authorizes only the previewed safe config edits and manifest-verified cache cleanup; it never moves or deletes secrets. See [Updating safely](docs/readme/updating.md) for detailed behavior and manual credential steps.
-
-**Breaking changes since 4.10.3:**
-
-- Qwen Code was removed because Qwen ended its OAuth free tier; use Alibaba Coding Plan.
-- Google Antigravity was removed because its companion plugin is archived and Google rejects it; use Google AGY.
-- Personal Google accounts can no longer use Gemini CLI because Google ended them on 2026-06-18; use Google AGY.
-- OpenCode Zen now uses your `opencode console login` session; the copied Console cookie file is no longer read. See [OpenCode Zen setup](docs/readme/providers.md#opencode-zen).
-
-## Choose your setup
-
-<table>
-  <tr>
-    <td width="50%">
-      <img src="https://shawnkiser.com/opencode-quota/opencode-quota-sidebar.webp" alt="OpenCode Quota TUI sidebar panel" />
-    </td>
-    <td width="50%">
-      <img src="https://shawnkiser.com/opencode-quota/opencode-quota-toast.webp" alt="OpenCode Quota popup toast" />
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><strong>Sidebar panel</strong><br />A full quota view in OpenCode's session sidebar.</td>
-    <td width="50%" align="center"><strong>TUI toast</strong><br />Quota checks can appear automatically while you work.</td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <img src="https://shawnkiser.com/opencode-quota/opencode-quota-statusbar.webp" alt="OpenCode Quota TUI status line" />
-    </td>
-    <td width="50%">
-      <img src="https://shawnkiser.com/opencode-quota/opencode-quota-tokens-command.webp" alt="OpenCode Quota token report" />
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><strong>Compact status line</strong><br />Short quota text on Home and below the message input.</td>
-    <td width="50%" align="center"><strong>Token reports</strong><br /><code>/tokens_today</code>, <code>/tokens_weekly</code>, session reports, and more.</td>
-  </tr>
-</table>
-
-More ways to use it:
-
-- Check quota anywhere: use `opencode-quota show` in a terminal or the same slash commands in the TUI, Web, and Desktop.
-- Automate quota checks with JSON output for scripts, status bars, and CI. Optional OpenTelemetry metrics support monitoring tools.
-- Customize the display with [`tuiPromptBar.enabled`](docs/readme/configuration.md#tui-settings), OpenCode Go's preferred collapsed-sidebar window, spaced reset countdowns by default with a `resetTimeSpaced: false` dense opt-out, decimal reset precision, bare percent labels, and [`accountingDetail`](docs/readme/configuration.md#show-accounting-detail).
-- Optionally estimate **Runs out ≈ 1h 50m** for supported fixed windows with [`quotaProjection: "runway"`](docs/readme/configuration.md#estimate-when-fixed-quota-runs-out). It is off by default and leaves JSON output unchanged.
-- Choose current-session or descendant-tree token totals. Get reset popups for selected windows with [`resetNotifications`](docs/readme/configuration.md#notify-when-quota-becomes-available-again).
-- Troubleshoot authentication, quota sources, pricing, and maintainer notices.
-
-See [Configuration](docs/readme/configuration.md) for UI options and [Manual install](docs/readme/manual-install.md) for setup details.
+Customize displays, accounting detail, fixed-window runway estimates, reset notifications, and subagent token totals in [Configuration](docs/readme/configuration.md).
 
 ## Commands
 
-### Core slash commands
+| Command | What it does |
+| --- | --- |
+| `/quota` | Show current quota |
+| `/quota_status` | Diagnose setup, logins, providers, pricing, and notices |
+| `/quota_announcements` | Read active bundled maintainer notices |
+| `/pricing_refresh` | Refresh local runtime pricing from `models.dev` |
+| `/tokens_today` · `/tokens_daily` | Show tokens used today or in the last 24 hours |
+| `/tokens_weekly` · `/tokens_monthly` | Show tokens used in the last 7 or 30 days (including pricing) |
+| `/tokens_all` | Show tokens used across all local history |
+| `/tokens_session` · `/tokens_session_all` | Show current session tokens (or include descendant sessions) |
+| `/tokens_between YYYY-MM-DD YYYY-MM-DD` | Show tokens used between two dates |
 
-| Command                                 | Use when                                                        |
-| --------------------------------------- | --------------------------------------------------------------- |
-| `/quota`                                | Show current quota                                              |
-| `/quota_status`                         | Diagnose setup, authentication, providers, pricing, and notices |
-| `/quota_announcements`                  | Read active bundled maintainer notices                          |
-| `/pricing_refresh`                      | Refresh local runtime pricing from `models.dev`                 |
-| `/tokens_today`                         | Show tokens used today                                          |
-| `/tokens_daily`                         | Show tokens used in the last 24 hours                           |
-| `/tokens_weekly`                        | Show tokens used in the last 7 days                             |
-| `/tokens_monthly`                       | Show tokens used in the last 30 days, including pricing         |
-| `/tokens_all`                           | Show tokens used across all local history                       |
-| `/tokens_session`                       | Show tokens used in the current session                         |
-| `/tokens_session_all`                   | Show current session plus descendant sessions                   |
-| `/tokens_between YYYY-MM-DD YYYY-MM-DD` | Show tokens used between two dates                              |
+### Terminal
 
-### CLI commands
+Use the CLI for setup, updates, terminal checks, and custom providers:
 
-Use the CLI for setup, updates, terminal checks, and custom providers.
+| Command | What it does |
+| --- | --- |
+| `npx @slkiser/opencode-quota@4 init` | Set up OpenCode Quota |
+| `npx @slkiser/opencode-quota@4 show` | Show current quota |
+| `npx @slkiser/opencode-quota@4 status` | Check configuration and provider problems |
+| `npx @slkiser/opencode-quota@4 provider add` | Add or update a custom provider |
+| `npx @slkiser/opencode-quota@4 update` | Update an existing installation |
 
-| Command                                                  | What it does                                |
-| -------------------------------------------------------- | ------------------------------------------- |
-| `npx @slkiser/opencode-quota@4 init`                | Set up OpenCode Quota                       |
-| `npx @slkiser/opencode-quota@4 provider add`        | Add or update a custom provider             |
-| `npx @slkiser/opencode-quota@4 show`                | Show current quota                          |
-| `npx @slkiser/opencode-quota@4 status`              | Check configuration and provider problems  |
-| `npx @slkiser/opencode-quota@4 update`              | Update an existing installation             |
-
-Run `npx @slkiser/opencode-quota@4 --help` for command options. See [External integration](docs/readme/external-integration.md#1-get-json-from-a-command) for JSON, scripts, and CI examples.
+Run `npx @slkiser/opencode-quota@4 --help` for options. See [External integration](docs/readme/external-integration.md#1-get-json-from-a-command) for JSON, scripts, and CI examples.
 
 ## Providers
 
+Most providers work automatically once you sign in with `/connect` in OpenCode. Open any **Needs setup** link below for providers that need extra setup, or see the [Providers guide](docs/readme/providers.md).
+
 ### Pre-configured American providers
 
-<details open>
+<details>
 <summary><strong>Personal</strong></summary>
 
 | Provider           | Auth/setup                                                     | Data from          | Reports            |
@@ -190,7 +146,7 @@ Gemini CLI works only with Gemini Code Assist Standard or Enterprise (organizati
 
 ### Pre-configured Chinese providers
 
-<details open>
+<details>
 <summary><strong>Personal</strong></summary>
 
 | Provider                      | Auth/setup                                                                   | Data from      | Reports            |
@@ -233,34 +189,46 @@ npx @slkiser/opencode-quota@4 provider add
 
 The guided setup previews the change before saving. See the [custom-provider guide](docs/readme/providers.md#custom-providers) for details.
 
+## Updating
+
+OpenCode 1 users stay on v4.x (`@4`): OpenCode Quota 6 (`@latest`) requires OpenCode 2. Close OpenCode, preview the update, then apply and restart:
+
+```bash
+npx @slkiser/opencode-quota@4 update --dry-run
+npx @slkiser/opencode-quota@4 update
+```
+
+`update` previews all config and cache changes first and never moves or deletes secrets. See [Updating safely](docs/readme/updating.md) for `--yes`, cache cleanup, and manual credential steps.
+
+<details>
+<summary>Breaking changes since 4.10.3</summary>
+
+- Qwen Code was removed because Qwen ended its OAuth free tier; use Alibaba Coding Plan.
+- Google Antigravity was removed because its companion plugin is archived and Google rejects it; use Google AGY.
+- Personal Google accounts can no longer use Gemini CLI because Google ended them on 2026-06-18; use Google AGY.
+- OpenCode Zen now uses your `opencode console login` session; the copied Console cookie file is no longer read. See [OpenCode Zen setup](docs/readme/providers.md#opencode-zen).
+
+</details>
+
 ## Troubleshooting
 
-If quota or token data looks wrong:
+Run `/quota_status` in OpenCode, or `npx @slkiser/opencode-quota@4 status` in a terminal, to check your config, logins, providers, and pricing.
 
-1. Run `/quota_status` in OpenCode, or `opencode-quota status` from a terminal for the same diagnostics. Use `opencode-quota show` for a quick quota glance.
-2. Confirm the expected provider appears in the detected provider list.
-3. Confirm companion auth plugins are before `@slkiser/opencode-quota` in `opencode.json`.
-4. If token reports are empty, start OpenCode once so it creates `opencode.db`, then run a session with model usage.
-5. Check [Troubleshooting](docs/readme/troubleshooting.md) for common symptoms and provider-specific fixes.
+| Problem | What to check |
+| --- | --- |
+| Slash commands or TUI panels missing | Confirm `@slkiser/opencode-quota@4` is in `opencode.jsonc` (or `.json`) and `tui.jsonc` (or `.json`), then restart OpenCode. |
+| Missing provider | Confirm the provider appears in `/quota_status` and sign in again with `/connect`. |
+| Companion auth plugin | List it **before** `@slkiser/opencode-quota@4` in `opencode.json`. |
+| Empty token reports | Start OpenCode once so it creates `opencode.db`, then use a model. |
+| Stale pricing | Run `/pricing_refresh`. |
+
+[More troubleshooting](docs/readme/troubleshooting.md)
 
 ## Reference
 
-Project guides:
+[Manual install](docs/readme/manual-install.md) · [Configuration](docs/readme/configuration.md) · [Providers](docs/readme/providers.md) · [Troubleshooting](docs/readme/troubleshooting.md) · [External integration](docs/readme/external-integration.md) · [Updating](docs/readme/updating.md) · [v4 migration](docs/readme/v4-migration.md)
 
-- [Manual install](docs/readme/manual-install.md)
-- [Configuration](docs/readme/configuration.md)
-- [Providers](docs/readme/providers.md)
-- [Troubleshooting](docs/readme/troubleshooting.md)
-- [External integration](docs/readme/external-integration.md)
-
-External references:
-
-- [OpenCode docs](https://opencode.ai/docs/)
-- [OpenCode config](https://opencode.ai/docs/config/)
-- [OpenCode plugins](https://opencode.ai/docs/plugins/)
-- [OpenCode TUI](https://opencode.ai/docs/tui/)
-- [models.dev pricing data](https://models.dev/)
-- [Node.js downloads](https://nodejs.org/en/download)
+[OpenCode docs](https://opencode.ai/docs/) · [OpenCode config](https://opencode.ai/docs/config/) · [OpenCode plugins](https://opencode.ai/docs/plugins/) · [OpenCode TUI](https://opencode.ai/docs/tui/) · [models.dev pricing](https://models.dev/) · [Node.js downloads](https://nodejs.org/en/download)
 
 ## Contributors
 
@@ -272,12 +240,4 @@ Thanks to everyone who has contributed to OpenCode Quota.
 
 ## License
 
-MIT
-
-## Remarks
-
-OpenCode Quota is not built by the OpenCode team and is not affiliated with OpenCode or any provider listed above.
-
-## Star history
-
-[![Star History Chart](https://api.star-history.com/svg?repos=slkiser/opencode-quota&type=date&legend=top-left)](https://www.star-history.com/#slkiser/opencode-quota&Date)
+MIT. OpenCode Quota is not built by the OpenCode team and is not affiliated with OpenCode or any provider listed above.
