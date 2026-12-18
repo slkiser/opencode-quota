@@ -32,6 +32,64 @@ async function loaded(report = REPORT) {
   return h;
 }
 describe("Rune usage dialog", () => {
+  it("renders three text tabs and changes the pressed tab without reloading the active one", async () => {
+    const h = await loaded();
+    const tabs = () => keyed(h.status(), "views").children!;
+    expect(tabs().map(({ text, pressed }) => [text, pressed])).toEqual([
+      ["Limits", false],
+      ["Cost", true],
+      ["Tokens", false],
+    ]);
+    const count = h.calls.length;
+    keyed(h.status(), "view.cost").onPress!();
+    expect(h.calls).toHaveLength(count);
+    keyed(h.status(), "view.tokens").onPress!();
+    expect(tabs().map((tab) => tab.pressed)).toEqual([false, false, true]);
+    keyed(h.status(), "view.limits").onPress!();
+    expect(tabs().map((tab) => tab.pressed)).toEqual([true, false, false]);
+    h.dispose();
+  });
+  it("keeps sibling keys unique throughout the dialog including Rune's default pill key", async () => {
+    const h = await loaded();
+    const usage = h.status();
+    h.commands.quota.run();
+    for (const tree of [usage, h.status()]) {
+      for (const node of nodes(tree)) {
+        const keys = (node.children ?? []).map((child) => child.key).filter(Boolean);
+        expect(new Set(keys).size, keys.join(", ")).toBe(keys.length);
+        expect(keys).not.toContain("pill");
+      }
+    }
+    h.dispose();
+  });
+  it("scrolls the date row below the bars as a single column with space for the labels", async () => {
+    const h = await loaded();
+    const plot = keyed(h.status(), "plot");
+    expect(plot.scrollX).toBe(true);
+    expect(plot.children).toHaveLength(1);
+    const inner = keyed(plot, "plot.inner");
+    expect(inner).toMatchObject({ kind: "col", gap: 4 });
+    const [bars, ticks] = inner.children!;
+    expect(bars).toMatchObject({ kind: "row", w: inner.w });
+    expect(ticks).toMatchObject({ kind: "row", w: inner.w });
+    expect(ticks.children?.map((node) => node.text)).toEqual(["Oct 25", "Oct 26", "Oct 27"]);
+    expect(Number(plot.h)).toBeGreaterThanOrEqual(Number(bars.h) + 22);
+    h.dispose();
+  });
+  it("rounds floating-point costs in both the daily tooltip and selected summary", async () => {
+    const report = structuredClone(REPORT);
+    report.models[0].days[0].costUsd = 0.24150000000000002;
+    report.models[1].days[0].date = "2026-10-25";
+    report.models[1].days[0].costUsd = 0.046799999999999994;
+    const h = await loaded(report);
+    const bar = keyed(h.status(), "day.2026-10-25");
+    const summary = "2026-10-25 · Anthropic $0.2415 · OpenAI $0.0468 · Total $0.2883";
+    expect(bar.help).toBe(summary);
+    expect(bar.label).toBe(summary);
+    bar.onPress!();
+    expect(named(h.status(), summary)).toBeDefined();
+    h.dispose();
+  });
   it("opens Cost directly, refreshes both sources and opens the native Settings page", async () => {
     const h = await loaded();
     expect(h.open).toHaveBeenCalledWith("quota");
@@ -39,7 +97,7 @@ describe("Rune usage dialog", () => {
       input: { range: "7d" },
       options: { directory: "/one", server: "local" },
     });
-    expect(keyed(h.status(), "views").value).toBe("cost");
+    expect(keyed(h.status(), "view.cost").pressed).toBe(true);
     expect(text(h.status())).toMatch(
       /\$8.00.*5 sessions.*20.0%.*no price.*Requests\s+1,234.*Cache savings.*\$1.50/u,
     );
@@ -54,7 +112,7 @@ describe("Rune usage dialog", () => {
     expect(h.close).toHaveBeenCalled();
     expect(h.openSettings).toHaveBeenCalledWith("quota");
     h.commands.quota.run();
-    expect(keyed(h.status(), "views").value).toBe("limits");
+    expect(keyed(h.status(), "view.limits").pressed).toBe(true);
     h.dispose();
   });
   it("drops earlier tab, scope, range and route answers including late errors", async () => {
@@ -69,7 +127,7 @@ describe("Rune usage dialog", () => {
     keyed(h.status(), "scope.tree").onPress!();
     const c = h.call("usage");
     expect(c.input).toEqual({ range: "session", sessionID: "a" });
-    keyed(h.status(), "views").onChange!({ value: "tokens" });
+    keyed(h.status(), "view.tokens").onPress!();
     const d = h.call("usage");
     expect(d).not.toBe(c);
     d.reply({ report: REPORT });

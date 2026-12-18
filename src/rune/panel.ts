@@ -60,7 +60,12 @@ function expanded(screen: Screen, width: number) {
 
 const railLabels: Record<string, string> = {
   copilot: "GH",
+  "github copilot": "GH",
   openai: "OAI",
+  codex: "OAI",
+  "openai/codex": "OAI",
+  claude: "ANT",
+  gemini: "Gem",
   anthropic: "ANT",
   "anthropic-api": "API",
   openrouter: "OR",
@@ -88,7 +93,14 @@ function railNames(groups: PickedGroup[]) {
     while (length > 0 && points(sliceColumns(base, length) + suffix) > 44) length--;
     return sliceColumns(base, length) + suffix;
   }
-  const names = groups.map((group) => fit(railLabels[group.providerId] ?? group.name));
+  const names = groups.map(({ providerId, name }) => {
+    const id = providerId.toLowerCase();
+    const suffix = id.startsWith("ext-") ? id.slice(id.lastIndexOf("-") + 1) : id;
+    const alias = [id, suffix, name.trim().toLowerCase()].find((key) =>
+      Object.hasOwn(railLabels, key),
+    );
+    return fit(alias ? railLabels[alias] : name);
+  });
   const taken = new Set(names);
   return names.map((name) => {
     if (names.indexOf(name) === names.lastIndexOf(name)) return name;

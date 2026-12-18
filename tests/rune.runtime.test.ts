@@ -73,7 +73,7 @@ describe("shipped Rune window in a restricted VM", () => {
     for (const run of actions) {
       run(event);
       const dialog = h.status();
-      expect(keyed(dialog, "views").value).toBe("limits");
+      expect(keyed(dialog, "view.limits").pressed).toBe(true);
       expect(JSON.stringify(dialog)).not.toContain("[object Object]");
       expect(h.calls.map((call) => call.method)).toEqual(["snapshot"]);
     }
@@ -845,7 +845,12 @@ describe("native Rune quota layouts", () => {
       .map((node) => node.text)
       .join(" ");
     expect(labels).toMatch(/below 44% left.*below 15% left.*┃ where even use/u);
-    expect(labels).not.toMatch(/Cost|Tokens/u);
+    expect(labels).toMatch(/Limits.*Cost.*Tokens/u);
+    expect(
+      nodes(tree.children![1])
+        .map((node) => node.text)
+        .join(" "),
+    ).not.toMatch(/Cost|Tokens/u);
     h.strip({ ...props, width: 640 });
     expect(cardRows(h.status())).toHaveLength(2);
     const refresh = named(tree, "Refresh");
@@ -923,5 +928,34 @@ it("uses semantic rail names and reserves space for numbered custom collisions",
   for (const name of names)
     expect(name.length * 8 + 4 * (name.match(/M/gu)?.length ?? 0)).toBeLessThanOrEqual(44);
   expect(groups[1].help).toContain("Copilot");
+  h.dispose();
+});
+
+it("reserves literal #2 before numbering colliding wide account names", async () => {
+  const snapshot = answer("OpenAI");
+  snapshot.providers[0].rows = ["#2", "中文共同甲", "中文共同乙"].map((account, i) =>
+    quotaRow("openai.week." + i, { account, window: "week", percentRemaining: 74 }),
+  );
+  const h = await loaded(snapshot);
+  const title = h.title.show()!;
+  expect(title.label).toBe("OpenAI (#2) 74% · OpenAI (#3) 74% +1");
+  expect(title.title).toMatch(/#2.*中文共同甲.*中文共同乙/u);
+  h.dispose();
+});
+
+it("uses compact aliases for external providers by suffix or display name", async () => {
+  const snapshot = answer("OpenAI");
+  snapshot.providers = [
+    ["ext-a-copilot", "Copilot"],
+    ["ext-b-codex", "OpenAI/Codex"],
+    ["ext-c-claude", "Claude"],
+    ["ext-d", "Gemini"],
+    ["ext-team-deepseek", "Research"],
+  ].map(([id, name]) =>
+    providerSnapshot(id, name, [quotaRow(id + ".week", { percentRemaining: 74, window: "week" })]),
+  );
+  const h = await loaded(snapshot);
+  const groups = h.render({ ...props, width: 52, compact: true })!.children!.slice(1);
+  expect(groups.map((group) => group.children![0].text)).toEqual(["GH", "OAI", "ANT", "Gem", "DS"]);
   h.dispose();
 });

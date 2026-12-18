@@ -68,8 +68,19 @@ function accountLabel(group: PickedGroup, groups: PickedGroup[]) {
   for (const label of candidates(group.account ?? "")) {
     if (label && !taken.has(label) && !/^#\d+$/u.test(label)) return label;
   }
-  const number = siblings.findIndex((g) => g.id === group.id) + 1;
-  return number <= 9999 ? "#" + number : number.toString(36).padStart(5, "0");
+  // Short titles bypass abbreviation. Reserve their literal account names before
+  // assigning each sibling its ordinal among the remaining fallback labels.
+  const reserved = new Set(siblings.map((g) => g.account));
+  let number = 0;
+  for (const sibling of siblings) {
+    let label: string;
+    do {
+      number++;
+      label = number <= 9999 ? "#" + number : number.toString(36).padStart(5, "0");
+    } while (reserved.has(label));
+    if (sibling.id === group.id) return label;
+  }
+  return "";
 }
 
 function pillLabel(group: PickedGroup, groups: PickedGroup[], composer = false) {

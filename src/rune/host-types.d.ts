@@ -86,14 +86,9 @@ export type RuneUI = {
       onChange(event: { value: string }): void;
     },
   ): RuneNode;
-  segmented(
-    props: RuneLayout & {
-      value: string;
-      items: { id: string; label: string; icon: string }[];
-      onChange(event: { value: string }): void;
-    },
+  pill(
+    props: RuneLayout & { key: string; text: string; pressed?: boolean; onPress(): void },
   ): RuneNode;
-  pill(props: RuneLayout & { text: string; pressed?: boolean; onPress(): void }): RuneNode;
   field(
     props: RuneLayout & { editor: RuneEditor; invalid?: boolean; placeholder?: string },
   ): RuneNode;

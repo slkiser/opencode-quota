@@ -41,7 +41,8 @@ describe("Rune Desktop bundle", () => {
 
   it("uses contract 1.21 nodes throughout the shipped UI", () => {
     expect(source).not.toMatch(/\bui\.(?:tabs|slider|collapsible|input|scroll|stack|card)\s*\(/u);
-    for (const node of ["segmented", "settingsList", "settingsRow", "select", "field", "pill"])
+    expect(source).not.toContain("ui.segmented(");
+    for (const node of ["row", "settingsList", "settingsRow", "select", "field", "pill"])
       expect(source).toContain("ui." + node + "(");
   });
 

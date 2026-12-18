@@ -29,11 +29,7 @@ type Tab = "limits" | UsageMode;
 type Dialog =
   | { state: "limits" }
   | { state: "usage"; mode: UsageMode; request: Request; detail: Detail };
-const tabs = [
-  { id: "limits", label: t("view.limits"), icon: "window-analytics" },
-  { id: "cost", label: t("view.cost"), icon: "credit-card" },
-  { id: "tokens", label: t("view.tokens"), icon: "sessions-stack" },
-];
+const tabs: Tab[] = ["limits", "cost", "tokens"];
 function visible(request: Request) {
   if (request.state === "ready") return request.answer;
   if (request.state === "loading") return request.previous;
@@ -168,7 +164,12 @@ export function createDialog(
     set: (next?: string) => void,
   ) {
     return ui.row({ gap: 5, wrap: true, label: t("provider.filter") }, [
-      ui.pill({ text: t("provider.all"), pressed: pick === undefined, onPress: () => set() }),
+      ui.pill({
+        key: "providers.all",
+        text: t("provider.all"),
+        pressed: pick === undefined,
+        onPress: () => set(),
+      }),
       ...options.map(([key, name]) =>
         ui.pill({
           text: name,
@@ -255,21 +256,26 @@ export function createDialog(
       const value = tab();
       const loading = dialog.state === "usage" && dialog.request.state === "loading";
       const header = ui.row({ w: "full", gap: 8, wrap: true, align: "center" }, [
-        ui.segmented({
-          key: "views",
-          value,
-          items: tabs,
-          onChange: (event) => {
-            if (event.value === "limits" || event.value === "cost" || event.value === "tokens")
-              ask(event.value);
-          },
-        }),
         ui.text(t("view." + value), {
           size: 18,
           weight: "semibold",
           grow: 1,
           color: ink(screen.settings, "title"),
         }),
+        // Rune's segmented control displays icons and uses labels only as tooltips.
+        ui.row(
+          { key: "views", gap: 4, wrap: true },
+          tabs.map((id) =>
+            ui.pill({
+              key: "view." + id,
+              text: t("view." + id),
+              pressed: value === id,
+              onPress: () => {
+                if (value !== id) ask(id);
+              },
+            }),
+          ),
+        ),
         ui.button({
           text: "Refresh",
           size: "small",

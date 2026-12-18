@@ -83,6 +83,7 @@ export type Tree = RuneBox & {
   value?: string;
   options?: { value: string; label: string }[];
   checked?: boolean;
+  pressed?: boolean;
   disabled?: boolean;
   invalid?: boolean;
   editor?: ReturnType<typeof editor>;
@@ -258,13 +259,12 @@ export function host(initial: RuneSession | null = first, selectedServer: string
   const box = (options: RuneBox, children: RuneNode[]) => ({ ...options, children });
   const ui: RuneUI = {
     box: (options, children = []) => box(options, children),
-    row: box,
-    col: box,
+    row: (options, children) => ({ ...box(options, children), kind: "row" }),
+    col: (options, children) => ({ ...box(options, children), kind: "col" }),
     button: (options) => options,
-    pill: (options) => options,
+    pill: (options) => ({ ...options, key: options.key ?? "pill" }),
     select: (options) => options,
     switch: (options) => options,
-    segmented: (options) => options,
     field: (options) => options,
     settingsRow: (options, control) => box(options, control ? [control] : []),
     settingsList: box,

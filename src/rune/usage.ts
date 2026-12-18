@@ -104,6 +104,13 @@ function dateLabel(date: string) {
   return months[Number(date.slice(5, 7)) - 1] + " " + Number(date.slice(8));
 }
 
+function dailyCost(value: number) {
+  if (value <= 0 || value >= 1) return formatUsd(value);
+  const rounded = value.toFixed(4);
+  if (rounded === "0.0000") return "<$0.0001";
+  return "$" + rounded.replace(/(\.\d{2,}?)0+$/u, "$1");
+}
+
 // The axis stays beside the plot. Long histories scroll horizontally at a minimum
 // hit width, while short ranges expand to fill the measured dialog.
 function daily(chart: ChartData, { day, mode, width, selectDay }: ReportProps) {
@@ -115,10 +122,11 @@ function daily(chart: ChartData, { day, mode, width, selectDay }: ReportProps) {
   const height = 132;
   const plot = Math.max(50, width - 78);
   const step = Math.max(7, plot / dates.length);
+  const contentWidth = step * dates.length;
+  const exact = mode === "cost" ? dailyCost : formatCount;
   const ticks = [...new Set([0, Math.floor((dates.length - 1) / 2), dates.length - 1])];
   function description(index: number) {
     const values = lines.map((line) => line.values[index] ?? 0);
-    const exact = (value: number) => (mode === "cost" ? "$" + String(value) : formatCount(value));
     return [
       dates[index],
       ...lines.map((line, i) => line.name + " " + exact(values[i])),
@@ -157,12 +165,15 @@ function daily(chart: ChartData, { day, mode, width, selectDay }: ReportProps) {
           ui.text(amount(mode)(value), { ...muted, textAlign: "end", size: 11, truncate: true }),
         ),
       ),
-      ui.col({ key: "plot", w: plot, scrollX: true, shrink: true, minH: 0, minW: 0 }, [
-        ui.row({ gap: 2, w: step * dates.length, h: height }, bars),
-        ui.row(
-          { w: step * dates.length, justify: "between", pt: 4 },
-          ticks.map((i) => ui.text(dateLabel(dates[i]), muted)),
-        ),
+      // Rune lays out direct scrollX children horizontally. Scroll both rows as one column.
+      ui.col({ key: "plot", w: plot, h: height + 24, scrollX: true, shrink: true, minW: 0 }, [
+        ui.col({ key: "plot.inner", w: contentWidth, gap: 4 }, [
+          ui.row({ gap: 2, w: contentWidth, h: height }, bars),
+          ui.row(
+            { w: contentWidth, justify: "between" },
+            ticks.map((i) => ui.text(dateLabel(dates[i]), muted)),
+          ),
+        ]),
       ]),
     ]),
     ...(selected >= 0 ? [ui.text(description(selected), { ...body, wrap: true })] : []),
@@ -178,6 +189,7 @@ function breakdown(props: ReportProps, by: UsageBreakdown) {
       heading(t("usage.breakdown")),
       ...choices.map((value) =>
         ui.pill({
+          key: "by." + value,
           text: t("usage.by." + value),
           pressed: by === value,
           onPress: () => show({ state: "summary", by: value }),
