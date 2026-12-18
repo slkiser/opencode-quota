@@ -44,6 +44,7 @@ export type RuneLayout = {
   maxW?: number;
 };
 export type RuneBox = RuneLayout & {
+  opacity?: number;
   gap?: number;
   wrap?: boolean;
   justify?: "end" | "between";
@@ -95,6 +96,7 @@ export type RuneUI = {
   settingsRow(props: RuneLayout & RuneEntry, control?: RuneNode): RuneNode;
   settingsList(props: RuneLayout & { title?: string }, rows: RuneNode[]): RuneNode;
   hex(code: string): RuneColor;
+  divider?(props?: RuneLayout & { color?: RuneColor; vertical?: boolean }): RuneNode;
   box(props: RuneBox, children?: RuneNode[]): RuneNode;
   row(props: RuneBox, children: RuneNode[]): RuneNode;
   col(props: RuneBox, children: RuneNode[]): RuneNode;

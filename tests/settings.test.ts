@@ -692,3 +692,57 @@ describe("watchSettings", () => {
     expect(seen).toEqual([]);
   });
 });
+
+it("round trips repeated sidebar dividers in JSONC and keeps only the first copy of each provider", async () => {
+  const defaults = defaultSettings();
+  expect(defaults.sidebar.providerOrder).toEqual([]);
+  expect(defaults.layout.bar).toBe("blocks");
+  const path = writeSettings(`{ // my order
+    "version": 6, "sidebar": { "providerOrder": ["---","a","---","a","---","b"] }
+  }`);
+  const order = ["---", "a", "---", "---", "b"];
+  expect((await loadSettings()).settings.sidebar.providerOrder).toEqual(order);
+  const saved = await saveSettings({
+    sidebar: { providerOrder: [...order, "b"] },
+    layout: { bar: "rounded-shades" },
+  });
+  expect(saved.issues).toEqual([]);
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain("// my order");
+  expect(parse(text).sidebar.providerOrder).toEqual(order);
+  const { settings } = await loadSettings();
+  expect(settings.sidebar.providerOrder).toEqual(order);
+  expect(settings.layout.bar).toBe("rounded-shades");
+});
+
+it("strips divider tokens outside sidebar order on read and save", async () => {
+  const order = ["---", "a", "---", "a"];
+  const rows = { hidden: order, rowOrder: { "---": ["x"], a: ["a.x", "---"] } };
+  const compact = { ...rows, providerOrder: order, window: { "---": "lowest", a: "week" } };
+  const named = { ...rows, names: { "---": "wrong", "a.x": "X" } };
+  const patch = {
+    sidebar: named,
+    collapsed: compact,
+    statusLine: compact,
+    toast: { ...named, providerOrder: order },
+  };
+  const { issues } = await saveSettings(patch);
+  expect(issues).toEqual([]);
+  expect(readFileSync(settingsPath(), "utf8")).not.toContain("---");
+  writeSettings(JSON.stringify({ version: 6, ...patch }));
+  const { settings } = await loadSettings();
+  for (const surface of [
+    settings.sidebar,
+    settings.toast,
+    settings.collapsed,
+    settings.statusLine,
+  ]) {
+    expect(surface.hidden).toEqual(["a"]);
+    expect(surface.rowOrder).toEqual({ a: ["a.x"] });
+    expect(surface.providerOrder).toEqual(surface === settings.sidebar ? [] : ["a"]);
+  }
+  for (const surface of [settings.sidebar, settings.toast])
+    expect(surface.names).toEqual({ "a.x": "X" });
+  for (const surface of [settings.collapsed, settings.statusLine])
+    expect(surface.window).toEqual({ a: "week" });
+});

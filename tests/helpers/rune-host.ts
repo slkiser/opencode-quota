@@ -76,6 +76,7 @@ type Call = {
   fail(message: string): void;
 };
 export type Tree = RuneBox & {
+  kind?: string;
   id?: string;
   title?: string;
   description?: string;
@@ -102,7 +103,7 @@ export function named(tree: Tree, text: string) {
 }
 
 export function tracks(tree: Tree | null, h = 6) {
-  return nodes(tree).filter((node) => node.h === h && node.radius === h / 2 && !node.pin);
+  return nodes(tree).filter((node) => node.kind === "box" && node.h === h && !node.pin);
 }
 
 function editor(initial = "") {
@@ -258,7 +259,8 @@ export function host(initial: RuneSession | null = first, selectedServer: string
   };
   const box = (options: RuneBox, children: RuneNode[]) => ({ ...options, children });
   const ui: RuneUI = {
-    box: (options, children = []) => box(options, children),
+    box: (options, children = []) => ({ ...box(options, children), kind: "box" }),
+    divider: (options) => ({ ...options, kind: "divider" }),
     row: (options, children) => ({ ...box(options, children), kind: "row" }),
     col: (options, children) => ({ ...box(options, children), kind: "col" }),
     button: (options) => options,
@@ -317,6 +319,7 @@ export function host(initial: RuneSession | null = first, selectedServer: string
     }
   }
   return {
+    ui,
     panel,
     title,
     composer,

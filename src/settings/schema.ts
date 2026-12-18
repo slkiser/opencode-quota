@@ -19,6 +19,7 @@ import {
   checkValue,
   defaultSettings as sharedDefaultSettings,
   SETTINGS_SCHEMA,
+  SIDEBAR_DIVIDER_ID,
   type SettingRule,
   type Settings as SharedSettings,
 } from "./display.js";
@@ -143,7 +144,9 @@ export function describeRule(rule: SettingRule): string {
     case "customProviders":
       return "a list of custom provider definitions";
     case "strings":
-      return "a list of strings";
+      return rule.dividers
+        ? `a list of provider ids with optional "${SIDEBAR_DIVIDER_ID}" dividers`
+        : "a list of strings";
     case "names":
       return "an object of row ids and names";
     case "rowOrder":

@@ -285,7 +285,10 @@ export const FIELDS: readonly Field[] = [
     choices: lowChoices,
   }),
   ...COLOR_FIELDS.slice(4),
-  field("layout.bar", "Bar shape", SHOW.bar, { group: "Bars" }),
+  field("layout.bar", "Bar shape", SHOW.bar, {
+    group: "Bars",
+    note: "Rounded ends need a Nerd Font or Powerline-patched font. Blocks and shades work in any font.",
+  }),
   field("layout.barWidth", "Bar width", SHOW.barWidth, {
     values: ["fill", 4, 6, 8, 10, 12],
     ...LAYOUT,

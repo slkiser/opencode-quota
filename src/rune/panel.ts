@@ -1,6 +1,12 @@
 import { en } from "../gui/i18n.js";
-import { panelView, pickedGroups, type PickedGroup } from "../gui/surfaces-model.js";
+import {
+  panelView,
+  pickedGroups,
+  type PickedGroup,
+  type SurfaceGroup,
+} from "../gui/surfaces-model.js";
 import { sliceColumns } from "../view/columns.js";
+import { sidebarItems } from "../view/select.js";
 import { sidebarTitle } from "../view/text.js";
 import type { RuneNode } from "./host-types.js";
 import { details, grid, points, quotaRow, track } from "./rows.js";
@@ -9,13 +15,14 @@ import { body, ink, ui } from "./theme.js";
 
 function expanded(screen: Screen, width: number) {
   const { snapshot, settings } = screen;
-  if (!snapshot) return [];
+  const message = screen.message ? [ui.text(screen.message, { color: "text-weak" })] : [];
+  if (!snapshot) return message;
   const panel = panelView(snapshot, settings, Date.now());
   const sizes = grid(
     panel.groups.flatMap((group) => group.rows),
     width,
   );
-  const providers = panel.groups.map((group) => {
+  function provider(group: SurfaceGroup) {
     const heading = [
       ui.text(group.name, { ...body, weight: "semibold", color: ink(settings, "provider") }),
     ];
@@ -38,10 +45,24 @@ function expanded(screen: Screen, width: number) {
       ...extra,
       ...group.rows.map((row) => quotaRow(settings, row, sizes)),
     ]);
+  }
+  const items = sidebarItems(
+    panel.groups,
+    settings.sidebar.providerOrder,
+    (group) => group.providerId,
+  );
+  const nodes = items.map((item) => {
+    if (item.kind === "providers")
+      return ui.col(
+        { gap: 10 * settings.layout.providerGap, w: "full" },
+        item.groups.map(provider),
+      );
+    const color = ink(settings, "separator");
+    return ui.divider?.({ w: "full", color }) ?? ui.box({ w: "full", h: 1, fill: color });
   });
-  const nodes = providers.length
-    ? [ui.col({ gap: 10 * settings.layout.providerGap, w: "full" }, providers)]
-    : [ui.text(en["limits.none"], { color: "text-weak" })];
+  if (!nodes.length) nodes.push(ui.text(en["limits.none"], { color: "text-weak" }));
+  if (items[0]?.kind === "divider") nodes.push(...message);
+  else nodes.unshift(...message);
   if (panel.session)
     nodes.push(
       ui.row({ gap: 6, wrap: true }, [
@@ -189,7 +210,6 @@ export function addPanel(desktop: Desktop) {
               onPress: view.Handler(() => screen.open()),
             }),
           ]),
-          ...(screen.message ? [ui.text(screen.message, { color: "text-weak" })] : []),
           ...expanded(screen, width - 24),
         ]);
       });

@@ -40,6 +40,9 @@ import {
   plainLines,
   type StatusInput,
   sidebarLines,
+  sidebarPanel,
+  statusLineInput,
+  toastInput,
   sidebarTitle,
   statusLayout,
   statusLineWidth,
@@ -1331,5 +1334,133 @@ describe("view text", () => {
       "OpenRouter          Sign in again",
       "Session  12.3K in · 2.10K out",
     ]);
+  });
+});
+
+describe("rounded quota bars", () => {
+  it.each(["rounded-blocks", "rounded-shades"] as const)(
+    "keeps %s caps inside the column budget and colors each cell by its share",
+    (shape) => {
+      const glyph = shape === "rounded-blocks" ? "█" : "▓";
+      for (const width of [0, 1, 2, 3, 5, 10, 20]) {
+        for (const remaining of [0, 30, 70, 100]) {
+          for (const percent of ["left", "used"] as const) {
+            const words = { ...DEFAULT_WORDS, percent };
+            const share = percent === "used" ? 100 - remaining : remaining;
+            const filled = Math.round((width * share) / 100);
+            const segments = barSegments(shape, remaining, width, undefined, words);
+            const cells = segments.flatMap(({ text, role, percent }) =>
+              [...text].map((char) => ({ char, role, percent })),
+            );
+            expect(columnsOf(lineText({ id: "", segments }))).toBe(width);
+            expect(cells).toEqual(
+              Array.from({ length: width }, (_, i) => ({
+                char:
+                  width >= 2 && i === 0
+                    ? "\uE0B6"
+                    : width >= 2 && i === width - 1
+                      ? "\uE0B4"
+                      : i < filled
+                        ? glyph
+                        : "░",
+                role: i < filled ? "bar" : "empty",
+                percent: remaining,
+              })),
+            );
+          }
+        }
+      }
+    },
+  );
+
+  it.each(["rounded-blocks", "rounded-shades"] as const)(
+    "turns the %s marker around with used and protects both caps",
+    (shape) => {
+      for (const width of [0, 1, 2, 3, 5, 10, 20]) {
+        for (const percent of ["left", "used"] as const) {
+          for (const even of [0, 30, 100]) {
+            const segments = barSegments(shape, 70, width, even, { ...DEFAULT_WORDS, percent });
+            const text = lineText({ id: "", segments });
+            expect(columnsOf(text)).toBe(width);
+            if (width < 3) expect(text).not.toContain("┃");
+            else {
+              const mark = Math.round(((percent === "used" ? 100 - even : even) * width) / 100);
+              expect(text.indexOf("┃")).toBe(Math.max(1, Math.min(width - 2, mark)));
+              expect(text).toMatch(/^\uE0B6[^┃]*┃[^┃]*\uE0B4$/u);
+            }
+          }
+        }
+      }
+    },
+  );
+});
+
+describe("expanded sidebar dividers", () => {
+  const view = { nowMs: NOW, width: 40, open: true };
+  const rule = "─".repeat(view.width);
+  it("puts a lone divider immediately below the header with no blank rows", () => {
+    const display = defaultSettings();
+    display.sidebar.providerOrder = ["---"];
+    const { title, lines } = sidebarPanel(snapshot([CLAUDE]), display, view);
+    expect([title, ...lines.slice(0, 2).map(lineText)]).toEqual(["▼ Quota left", rule, "Claude"]);
+    expect(lines[0].segments).toEqual([{ role: "separator", text: rule }]);
+  });
+
+  it("replaces gaps, collapses hidden, filtered and offline sections and suppresses trailing rules", () => {
+    const display = defaultSettings();
+    display.layout.providerGap = 2;
+    display.sidebar.providerOrder = [
+      "---",
+      "anthropic",
+      "---",
+      "---",
+      "away",
+      "---",
+      "openrouter",
+      "---",
+      "copilot",
+      "---",
+      "opencode",
+      "---",
+    ];
+    display.sidebar.hidden = ["openrouter"];
+    display.words.onlyCurrentModel = true;
+    const data = snapshot([ZEN, TWO_ACCOUNTS, ROUTER, CLAUDE], {
+      currentModelProviderIds: ["anthropic", "openrouter", "opencode"],
+    });
+    const { lines } = sidebarPanel(data, display, view);
+    expect(lines.map((line) => line.id || lineText(line))).toEqual([
+      rule,
+      "anthropic",
+      "anthropic.five_hour",
+      "anthropic.weekly",
+      "anthropic.weekly", // The pace warning belongs above the divider too.
+      rule,
+      "opencode",
+      "opencode.balance",
+    ]);
+    expect(lineText(lines[4])).toContain("runs out in 13h");
+    display.sidebar.hidden.push("anthropic", "opencode");
+    expect(sidebarPanel(data, display, view).lines).toEqual([]);
+  });
+
+  it("keeps accounts together and leaves other surfaces and CLI output alone", () => {
+    const display = defaultSettings();
+    const data = snapshot([TWO_ACCOUNTS, ZEN]);
+    display.sidebar.providerOrder = ["copilot", "---"];
+    const lines = sidebarPanel(data, display, view).lines.map(lineText);
+    expect(lines.filter((line) => line === rule)).toHaveLength(1);
+    expect(lines.slice(-3, -1)).toEqual([rule, "OpenCode Zen"]);
+    const text = [
+      ...sidebarPanel(data, display, { ...view, open: false }).lines.map(lineText),
+      ...statusLayout(statusLineInput(data, display, NOW), 200, 0, "full").shown.map(lineText),
+      ...toastLines(toastInput(data, display, view)).map(lineText),
+      ...plainLines({
+        groups: visibleGroups(data, display, "sidebar", display.words),
+        words: display.words,
+        nowMs: NOW,
+      }),
+    ];
+    for (const line of text) expect(line).not.toMatch(/---|─{3}/u);
   });
 });

@@ -180,11 +180,17 @@ export type BarShape = Settings["layout"]["bar"];
 
 const BAR_CHARACTERS: Record<Exclude<BarShape, "none">, [string, string]> = {
   blocks: ["█", "░"],
+  "rounded-blocks": ["█", "░"],
   shades: ["▓", "░"],
+  "rounded-shades": ["▓", "░"],
   line: ["━", "─"],
   squares: ["■", "□"],
   dots: ["●", "○"],
 };
+
+export function roundedBar(shape: BarShape): boolean {
+  return shape === "rounded-blocks" || shape === "rounded-shades";
+}
 
 /** A bar in two parts (filled, empty), so each can have its own color; `percentRemaining` is the share the bar shows. */
 export function barParts(
@@ -195,7 +201,12 @@ export function barParts(
   if (shape === "none" || width <= 0) return ["", ""];
   const [full, empty] = BAR_CHARACTERS[shape];
   const filled = Math.round((clampPercent(percentRemaining) / 100) * width);
-  return [full.repeat(filled), empty.repeat(width - filled)];
+  const left = full.repeat(filled);
+  const right = empty.repeat(width - filled);
+  if (width < 2 || !roundedBar(shape)) return [left, right];
+  // Replace the outside cells before splitting at the fill boundary so each cap keeps its color.
+  const capped = `\uE0B6${(left + right).slice(1, -1)}\uE0B4`;
+  return [capped.slice(0, filled), capped.slice(filled)];
 }
 
 /**
