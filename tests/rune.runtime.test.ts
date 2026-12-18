@@ -513,8 +513,86 @@ async function loaded(snapshot: QuotaSnapshot) {
 }
 
 describe("native Rune quota layouts", () => {
+  it.each([
+    ["blocks", 6, 1, 1],
+    ["rounded-blocks", 6, 3, 1],
+    ["shades", 6, 1, 0.65],
+    ["rounded-shades", 6, 3, 0.65],
+    ["line", 2, 1, 1],
+  ] as const)(
+    "draws the native %s track, fill and centered marker",
+    async (shape, h, radius, opacity) => {
+      const app = await loaded(comparison({ "layout.bar": shape, "layout.barWidth": 10 }));
+      const [bar] = tracks(app.render(), h);
+      expect(bar).toMatchObject({ w: 80, h, radius, fill: "text-weak" });
+      expect(bar.children).toMatchObject([
+        { w: 30, h, radius, opacity, fill: "status-warning" },
+        { w: 2, h: 10, pin: { top: (h - 10) / 2, left: 47 } },
+      ]);
+      app.dispose();
+    },
+  );
+
+  it.each(["squares", "dots"])(
+    "draws separate %s with proportional used fill and marker",
+    async (shape) => {
+      const app = await loaded(
+        comparison({ "layout.bar": shape, "layout.barWidth": 10, "words.percent": "used" }),
+      );
+      const [bar] = tracks(app.render());
+      const cells = bar.children!.slice(0, -1);
+      expect(cells).toHaveLength(10);
+      for (const [index, cell] of cells.entries()) {
+        expect(cell).toMatchObject({
+          w: 6,
+          h: 6,
+          radius: shape === "dots" ? 3 : 1,
+          fill: index < 6 ? "status-warning" : "text-weak",
+        });
+        if (index) expect(cell.pin!.left).toBeGreaterThan(cells[index - 1].pin!.left + 6);
+      }
+      expect(cells.at(-1)!.pin!.left).toBe(74);
+      expect(bar.children!.at(-1)).toMatchObject({ w: 2, h: 10, pin: { left: 31, top: -2 } });
+      app.dispose();
+    },
+  );
+
+  it.each([true, false])(
+    "uses native sidebar dividers when available (%s) and keeps the compact rail clean",
+    async (native) => {
+      const app = host();
+      if (!native) delete app.ui.divider;
+      app.calls[0].finish(
+        comparison({
+          "sidebar.providerOrder": ["---", "openai", "---", "away", "---", "other", "---"],
+          "colors.separator": "#789abc",
+        }),
+      );
+      await settle();
+      const [title, leading, first, between, second] = app.render()!.children!;
+      expect(named(title, "▾ Quota left")).toBeDefined();
+      const color = { hex: "#789abc" };
+      const divider = native ? { kind: "divider", color } : { kind: "box", h: 1, fill: color };
+      expect(leading).toMatchObject({ ...divider, w: "full" });
+      expect(named(first, "OpenAI/Codex")).toBeDefined();
+      expect(between).toMatchObject({ ...divider, w: "full" });
+      expect(named(second, "Orchid")).toBeDefined();
+      const rules = (tree: Tree | null) =>
+        nodes(tree).filter((node) => node.kind === "divider" || node.h === 1);
+      expect(rules(app.render())).toHaveLength(2);
+      expect(rules(app.render({ ...props, compact: true }))).toEqual([]);
+      app.dispose();
+    },
+  );
+
   it("resizes the shared inline grid without a refresh and preserves independent fills and ticks", async () => {
-    const h = await loaded(comparison({ "colors.empty": "#123456", "colors.label": "#abcdef" }));
+    const h = await loaded(
+      comparison({
+        "layout.bar": "rounded-blocks",
+        "colors.empty": "#123456",
+        "colors.label": "#abcdef",
+      }),
+    );
     const widths = [];
     for (const width of [320, 420, 320]) {
       const tree = h.render({ ...props, width })!;
