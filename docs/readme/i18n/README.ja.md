@@ -62,7 +62,7 @@ OpenCode を再起動し、`/quota` と入力して上限を確認します。TU
 ## 主な機能
 
 - **TUI** — サイドバーのパネル、メッセージ入力欄の下のステータス行、通知、`/quota` ウィンドウ。
-- **Desktop** （試験提供、OpenCode `2.6.0+`）— Quota のサイドパネル、タイトルバー、メッセージ入力欄、下部のバーで上限を確認できます。Quota の通知は通知設定に従って表示されます。
+- **Desktop** （試験提供、OpenCode `2.6.0+`）— サイドパネル、タイトルバー、入力欄、下部のバー、通知で上限を確認できます。日別の使用量の確認や設定の変更もできます。
 - **Web** — `/quota`、`/quota_usage`、`/quota_status` がチャットにレポートを投稿します。AI には表示されません。
 - **ターミナル** — OpenCode を閉じていてもクォータを確認できます。
 
@@ -77,7 +77,7 @@ OpenCode を再起動し、`/quota` と入力して上限を確認します。TU
 | `/quota_status` | Plugin | ログイン状況、プロバイダー、料金、設定に関するお知らせ |
 | `/quota_settings` | Settings | TUI のみ |
 
-**Desktop** — コマンドパレットから **Quota** を開くと、上限を確認し、プロバイダーに最新情報を問い合わせることができます。パネルと入力欄のバッジには、現在のローカルセッションの情報が表示されます。<br>
+**Desktop** — コマンドパレットで **Quota** を開くと **Limits**、**Quota Usage** を開くと **Cost** が表示されます。**Tokens** に切り替えたり、プロバイダー、期間、セッションで絞り込んだり、モデルを選んで詳細を確認したりできます。<br>
 **Web** — チャットへのレポート投稿のみです。Desktop と Web のどちらでも、スラッシュコマンドでレポートを投稿しても AI は応答しません。
 
 **集計範囲** — `today`（既定）、`24h`、`7d`、`30d`、`90d`、`all`、`session`（サブエージェントを含む）または `between YYYY-MM-DD YYYY-MM-DD`。
@@ -99,9 +99,9 @@ npx @slkiser/opencode-quota@latest status
 
 ## 設定
 
-TUI で `/quota_settings` を開くと、TUI と Desktop の両方で使う Quota の設定を変更できます。変更は起動中のすべての OpenCode に反映されます。
+TUI では `/quota_settings`、Desktop では **Settings → Quota** を開きます。**Quota Settings** コマンドでも同じ設定ページを開けます。
 
-TUI はコメントを残したまま、OpenCode の設定フォルダー内の `opencode-quota/settings.jsonc` に設定を保存します。カスタムプロバイダー、Claude CLI のパス、エクスポート先はファイルを直接編集して設定します。
+Quota はコメントを残したまま、OpenCode の設定フォルダー内の `opencode-quota/settings.jsonc` に設定を保存します。カスタムプロバイダー、Claude CLI のパス、エクスポート先はファイルを直接編集して設定します。
 
 [設定、既定値、TUI と Desktop での表示場所](../configuration.md)
 
