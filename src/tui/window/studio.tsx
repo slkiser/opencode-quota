@@ -104,7 +104,7 @@ export function createStudio(props: {
       surface() === "toast"
         ? toastRoom(props.api.renderer.width || props.width())
         : status()
-          ? Math.min(props.measured().statusLine || 44, limit ? limit - 1 : available, 60)
+          ? Math.min(props.measured().statusLine || available, limit ? limit - 1 : available)
           : props.measured().sidebar;
     return studioColumns(props.width(), content);
   });
@@ -645,7 +645,13 @@ export function createStudio(props: {
     return regionAt(row, event.x - grid.x - 2) ?? (!status() ? row?.regions[0] : undefined);
   }
   function inTray(event: MouseEvent) {
-    return hidden && event.y >= hidden.y && event.y < hidden.y + hidden.height;
+    return (
+      hidden &&
+      event.x >= hidden.x &&
+      event.x < hidden.x + hidden.width &&
+      event.y >= hidden.y &&
+      event.y < hidden.y + hidden.height
+    );
   }
   function drag(event: MouseEvent) {
     if (!ready()) return;

@@ -1443,6 +1443,50 @@ describe("Customize in the mounted Settings window", () => {
     clickCanvas("Alpha", "edge");
     expect(host.display.shown().sidebar.hidden).toEqual(["a"]);
   });
+  it("hides a dropped provider only within the Hidden tray, never over the inspector", async () => {
+    const { host, tree, clickCanvas } = await openStudio();
+    const dropAt = (x: number) => {
+      clickCanvas("Alpha");
+      const view = tree();
+      const studio = findAll(view, (node) => typeof node.props?.onMouseDragEnd === "function")[0]!;
+      const tray = findAll(
+        studio,
+        (node) => typeof node.props?.ref === "function" && words(node).includes("Hidden:"),
+      ).at(-1)!;
+      Object.assign(tray, { x: 5, y: 20, width: 46, height: 3 });
+      const event = { button: 0, x, y: 21 };
+      studio.props.onMouseDrag(event);
+      studio.props.onMouseDragEnd(event);
+    };
+    dropAt(65);
+    expect(host.display.shown().sidebar.hidden).toEqual([]);
+    dropAt(51);
+    expect(host.display.shown().sidebar.hidden).toEqual([]);
+    dropAt(4);
+    expect(host.display.shown().sidebar.hidden).toEqual([]);
+    dropAt(50);
+    expect(host.display.shown().sidebar.hidden).toEqual(["a"]);
+  });
+  it("allows a status mock wider than 60 cells up to the measured line and frame width", async () => {
+    const { host, tree, use } = await openStudio();
+    use("tab:statusLine");
+    const width = () => {
+      const frame = findAll(tree(), (node) => node.props?.id === "quota-studio-preview")[0]!;
+      const line = findAll(
+        frame,
+        (node) => node.type === "text" && typeof node.props.width === "number",
+      )[0]!;
+      return line.props.width;
+    };
+    host.display.server.set("statusLine.width", 70);
+    expect(width()).toBe(69); // Before the first footer measurement.
+    host.settings.measureSurface("statusLine", 100);
+    expect(width()).toBe(69); // The real footer reserves one cell.
+    host.display.server.set("statusLine.width", 100);
+    expect(width()).toBe(72); // 118 body cells minus inspector, divider, gaps and frame gutters.
+    host.settings.measureSurface("statusLine", 64);
+    expect(width()).toBe(64);
+  });
   it("inspects extras on click, then hides with the handle or Delete", async () => {
     const { host, tree, clickCanvas, key } = await openStudio(true);
     clickCanvas("runs out in");
