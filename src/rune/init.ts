@@ -2,8 +2,12 @@ import { createGuiQuota } from "../client/gui-bridge.js";
 import { en } from "../gui/i18n.js";
 import { surfaceSettings } from "../gui/surface-settings.js";
 import { createHostSignalFactory } from "../lib/signal.js";
+import { createEditors } from "./controls.js";
+import { createDialog } from "./dialog.js";
 import type { RuneSession, RuneContribution, RuneProps, RuneContext } from "./host-types.js";
 import { localClient, localEvents, type Scope } from "./rpc-transport.js";
+import { createSettingsPageState } from "./settings-state.js";
+import { registerSettings } from "./settings.js";
 import { addSurfaces, type Screen, createWindowToasts } from "./surfaces.js";
 
 const plugin: {
@@ -45,6 +49,8 @@ export default plugin.defineWindow((ctx) => {
     for (const item of contributions) item.Refresh();
   }
 
+  const dialogEditors = createEditors(ctx, invalidate);
+  const settingsEditors = createEditors(ctx, invalidate);
   function current(props?: RuneProps) {
     if (windowState.state !== "watching") return;
     const session = sessions.Routed();
@@ -64,6 +70,10 @@ export default plugin.defineWindow((ctx) => {
     if (windowState.state === "disposed") return;
     const session = sessions.Routed();
     const key = routeKey(session);
+    const previousTab =
+      windowState.state === "watching" && dialog.IsOpen("quota")
+        ? windowState.read().dialog.tab()
+        : "limits";
     const toasts = windowState.state === "watching" ? windowState.toasts : createWindowToasts(ctx);
     if (windowState.state === "watching") windowState.stop();
     const scope: Scope =
@@ -82,20 +92,35 @@ export default plugin.defineWindow((ctx) => {
         directory: () => directory,
         onSnapshot(snapshot) {
           if (!active()) return;
+          if (snapshot.settings) preferences.receive(snapshot.settings);
           if (sessionID && !sessions.Routed()?.parentId) toasts.notices(snapshot);
-          const seconds = surfaceSettings(snapshot).statusLine.autoScrollSeconds;
-          if (seconds === scroll?.seconds) return;
-          if (scroll) clearInterval(scroll.timer);
-          scroll = seconds
-            ? { seconds, timer: setInterval(() => move(nextPage), seconds * 1000) }
-            : undefined;
+          syncScroll(surfaceSettings(snapshot, preferences.preview()).statusLine.autoScrollSeconds);
         },
       },
     );
-    const stopTurns = toasts.watch(scope, quota, listen, active);
+    const preferences = createSettingsPageState(
+      quota,
+      () => {
+        const draft = preferences.draft();
+        if (draft?.saved()) syncScroll(Number(draft.value("statusLine.autoScrollSeconds")) || 0);
+        invalidate();
+      },
+      active,
+      sessionID,
+    );
+    const quotaDialog = createDialog(quota, scope, dialogEditors, active, invalidate);
+    const stopTurns = toasts.watch(scope, quota, listen, active, preferences.preview);
     let scroll: { timer: ReturnType<typeof setInterval>; seconds: number } | undefined;
     let page = 0;
     let nextPage = 0;
+    function syncScroll(seconds: number) {
+      if (seconds === (scroll?.seconds ?? 0)) return;
+      if (scroll) clearInterval(scroll.timer);
+      scroll =
+        seconds > 0
+          ? { seconds, timer: setInterval(() => move(nextPage), seconds * 1000) }
+          : undefined;
+    }
     function move(to: number) {
       if (!active() || page === to) return;
       page = to;
@@ -120,14 +145,18 @@ export default plugin.defineWindow((ctx) => {
       const common = {
         ...scope,
         key,
-        settings: surfaceSettings(snapshot),
+        preferences,
+        dialog: quotaDialog,
+        settings: surfaceSettings(snapshot, preferences.preview()),
         page,
         move,
         refresh,
         activity,
         version: JSON.stringify([key, version, theme.Current().id]),
-        open() {
-          if (active()) dialog.Open("quota");
+        open(tab?: "limits" | "cost" | "tokens") {
+          if (!active()) return;
+          quotaDialog.ask(tab === "cost" || tab === "tokens" ? tab : "limits");
+          dialog.Open("quota");
         },
         paged(next: number) {
           nextPage = next;
@@ -155,11 +184,14 @@ export default plugin.defineWindow((ctx) => {
       stop() {
         unwatch();
         stopTurns();
+        dialogEditors.detach();
+        settingsEditors.detach();
         if (scroll) clearInterval(scroll.timer);
       },
     };
     windowState = watch;
     const unwatch = quota.watch(directory, sessionID);
+    if (previousTab !== "limits") quotaDialog.ask(previousTab);
     invalidate();
   }
 
@@ -189,11 +221,14 @@ export default plugin.defineWindow((ctx) => {
         previous.stop();
         previous.toasts.dispose();
       }
+      dialogEditors.dispose();
+      settingsEditors.dispose();
       for (const connection of connections) connection.Disconnect();
       if (dialog.IsOpen("quota")) dialog.Close();
       for (const item of contributions) item.Withdraw();
     }),
   ];
   connect();
-  contributions.push(...addSurfaces({ ctx, layout, current }));
+  const desktop = { ctx, layout, current };
+  contributions.push(...addSurfaces(desktop), registerSettings(desktop, settingsEditors));
 });

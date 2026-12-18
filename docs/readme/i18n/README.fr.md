@@ -62,7 +62,7 @@ Une seule entrée charge le serveur et la TUI.
 ## Fonctionnalités
 
 - **TUI** — Un panneau latéral, une ligne d’état sous la zone de saisie, des notifications et la fenêtre `/quota`.
-- **Desktop** (expérimental, OpenCode `2.6.0+`) — Consultez vos limites dans le panneau latéral Quota, la barre de titre, la zone de saisie et la barre inférieure. Les notifications de Quota suivent vos préférences.
+- **Desktop** (expérimental, OpenCode `2.6.0+`) — Consultez vos limites dans le panneau latéral, la barre de titre, la zone de saisie, la barre inférieure et les notifications. Vous pouvez aussi suivre la consommation quotidienne et modifier les paramètres.
 - **Web** — `/quota`, `/quota_usage` et `/quota_status` publient des rapports dans la conversation. L’IA ne les voit jamais.
 - **Terminal** — Consultez votre quota même quand OpenCode est fermé.
 
@@ -77,7 +77,7 @@ Pour les scripts et les barres d’état, Quota propose aussi [une sortie JSON, 
 | `/quota_status` | Plugin | Connexions, fournisseurs, tarifs et avis de configuration |
 | `/quota_settings` | Settings | TUI uniquement |
 
-**Desktop** — Ouvrez **Quota** depuis la palette de commandes pour consulter vos limites et interroger les fournisseurs immédiatement. Le panneau et la pastille de la zone de saisie correspondent à la session locale en cours.<br>
+**Desktop** — Dans la palette de commandes, ouvrez **Quota** pour consulter **Limits** ou **Quota Usage** pour **Cost**. Passez à **Tokens**, filtrez par fournisseur, période ou session et sélectionnez un modèle pour afficher les détails.<br>
 **Web** — Uniquement des rapports dans la conversation. Sur Desktop et Web, les commandes commençant par une barre oblique publient des rapports sans déclencher de réponse de l’IA.
 
 **Périodes** — `today` (par défaut), `24h`, `7d`, `30d`, `90d`, `all`, `session` (sous-agents compris) ou `between YYYY-MM-DD YYYY-MM-DD`.
@@ -99,9 +99,9 @@ Voir [les différences entre les commandes du terminal](../troubleshooting.md#te
 
 ## Paramètres
 
-Ouvrez `/quota_settings` dans la TUI pour configurer Quota à la fois pour la TUI et pour Desktop. Les modifications s’appliquent à toutes les instances ouvertes d’OpenCode.
+Ouvrez `/quota_settings` dans la TUI ou **Settings → Quota** dans Desktop. La commande **Quota Settings** ouvre la même page.
 
-La TUI enregistre les paramètres dans `opencode-quota/settings.jsonc` du dossier de configuration d’OpenCode et conserve vos commentaires. Modifiez directement le fichier pour définir les fournisseurs personnalisés, le chemin de Claude CLI ou le chemin d’export.
+Quota enregistre les paramètres dans `opencode-quota/settings.jsonc` du dossier de configuration d’OpenCode et conserve vos commentaires. Modifiez directement le fichier pour définir les fournisseurs personnalisés, le chemin de Claude CLI ou le chemin d’export.
 
 [Paramètres, valeurs par défaut et emplacement dans la TUI et Desktop](../configuration.md)
 

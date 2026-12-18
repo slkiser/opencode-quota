@@ -14,23 +14,26 @@ import {
 import type { SurfaceSettings } from "../settings/display.js";
 import { createToasts } from "../tui/toasts.js";
 import { listenForTurns } from "../tui/turn-events.js";
-import { truncateColumns } from "../view/columns.js";
+import { columnsOf, sliceColumns, truncateColumns } from "../view/columns.js";
 import { toastSentences } from "../view/text.js";
+import type { QuotaDialog } from "./dialog.js";
 import type { RuneProps, RuneServices, RuneContext } from "./host-types.js";
-import { limits } from "./limits.js";
 import { addPanel } from "./panel.js";
 import { details } from "./rows.js";
 import type { Scope, localEvents } from "./rpc-transport.js";
+import type { SettingsState } from "./settings-state.js";
 import { strip } from "./strip.js";
 
 export type Screen = Scope & {
   key: string;
   version: string;
   settings: SurfaceSettings;
+  preferences: SettingsState;
+  dialog: QuotaDialog;
   page: number;
   paged(next: number): void;
   move(page: number): void;
-  open(): void;
+  open(tab?: "limits" | "cost" | "tokens"): void;
   refresh(): void;
   activity: "idle" | "refreshing";
 } & (
@@ -47,19 +50,55 @@ export type Desktop = {
 
 // Keep a selected window and its complete number in the capsule. The title
 // carries the full name, account, reset and forecast even for a long label.
-function pillLabel(group: PickedGroup, composer = false) {
+function accountLabel(group: PickedGroup, groups: PickedGroup[]) {
+  function candidates(account: string) {
+    return [
+      account,
+      ...account
+        .split(/[-_.@ ]+/u)
+        .reverse()
+        .map((part) => sliceColumns(part, 5)),
+      Array.from(account).slice(-5).join(""),
+    ].map((part) => truncateColumns(part, 5));
+  }
+  const siblings = groups.filter((g) => g.providerId === group.providerId && g.account);
+  const taken = new Set(
+    siblings.filter((g) => g.id !== group.id).flatMap((g) => candidates(g.account!)),
+  );
+  for (const label of candidates(group.account ?? "")) {
+    if (label && !taken.has(label) && !/^#\d+$/u.test(label)) return label;
+  }
+  // Short titles bypass abbreviation. Reserve their literal account names before
+  // assigning each sibling its ordinal among the remaining fallback labels.
+  const reserved = new Set(siblings.map((g) => g.account));
+  let number = 0;
+  for (const sibling of siblings) {
+    let label: string;
+    do {
+      number++;
+      label = number <= 9999 ? "#" + number : number.toString(36).padStart(5, "0");
+    } while (reserved.has(label));
+    if (sibling.id === group.id) return label;
+  }
+  return "";
+}
+
+function pillLabel(group: PickedGroup, groups: PickedGroup[], composer = false) {
   const { row } = group;
-  if (row?.percent === undefined)
-    return truncateColumns(pickedText(group, en["panel.notChecked"]), composer ? 26 : 18);
-  const name = composer ? truncateColumns(row.name, 7) : row.name;
-  const budget = Math.max(4, composer ? 26 - name.length - row.value.length : 14);
+  const name = composer ? truncateColumns(row?.name ?? "", 7) : (row?.name ?? "");
+  const budget = Math.max(11, composer ? 26 - columnsOf(name) - columnsOf(row?.value ?? "") : 14);
   const title =
-    group.account && group.title !== group.name && group.title.length > budget
+    group.account && group.title !== group.name && columnsOf(group.title) > budget
       ? truncateColumns(group.name, Math.max(3, budget - 8)) +
         " (" +
-        truncateColumns(group.account, 5) +
+        accountLabel(group, groups) +
         ")"
       : truncateColumns(group.title, budget);
+  if (row?.percent === undefined)
+    return truncateColumns(
+      pickedText({ ...group, title }, en["panel.notChecked"]),
+      composer ? 26 : 18,
+    );
   return pickedText(
     { ...group, title, row: { ...row, name, pace: undefined } },
     en["panel.notChecked"],
@@ -70,11 +109,37 @@ function pillLabel(group: PickedGroup, composer = false) {
 export function addSurfaces(desktop: Desktop) {
   const { ctx, current, layout } = desktop;
   const open = () => current()?.open();
+  function settings() {
+    const dialog = ctx.GetService("Dialog");
+    if (dialog.IsOpen("quota")) dialog.Close();
+    layout.OpenSettings("quota");
+  }
   const i18n = ctx.GetService("I18n");
   // DialogProps carries only data. The full-width bottom slot supplies the window
   // measurement even when the quota strip itself is hidden.
   let windowWidth: number | undefined;
   let resize = 0;
+  const dialog = ctx.AddDialog({
+    id: "quota",
+    title: en["window.title"],
+    size: "x-large",
+    render(view) {
+      const screen = current();
+      if (!screen) return null;
+      // Desktop clamps x-large to min(880, window width - 32). Until a slot
+      // measurement arrives use a conservative single column.
+      const width = windowWidth
+        ? Math.max(160, Math.min(880, windowWidth - 32))
+        : layout.Narrow()
+          ? 320
+          : 480;
+      return view.Memo(
+        "quota-status",
+        screen.version + ":" + width + ":" + resize + ":" + screen.dialog.version(),
+        () => screen.dialog.render(screen, width, i18n, settings),
+      );
+    },
+  });
   return [
     addPanel(desktop),
     ctx.AddTitlebarItem({
@@ -87,7 +152,7 @@ export function addSurfaces(desktop: Desktop) {
         if (!groups.length) return null;
         const text = groups
           .slice(0, 2)
-          .map((group) => pillLabel(group))
+          .map((group) => pillLabel(group, groups))
           .join(" · ");
         const label =
           groups.length > 2
@@ -109,7 +174,11 @@ export function addSurfaces(desktop: Desktop) {
         const group = currentModelPick(screen.snapshot, screen.settings, Date.now());
         return group
           ? {
-              label: pillLabel(group, true),
+              label: pillLabel(
+                group,
+                pickedGroups(screen.snapshot, screen.settings, "statusLine", Date.now()),
+                true,
+              ),
               title: details(group),
               icon: group.error || group.row?.level === "low" ? "warning" : "status",
               tone: groupTone(group),
@@ -127,6 +196,7 @@ export function addSurfaces(desktop: Desktop) {
           windowWidth = width;
           // Rebuild even on a return to a cached width to restore the auto-page target.
           resize++;
+          dialog.Refresh();
         }
         const screen = current(props);
         if (!screen) return null;
@@ -139,31 +209,19 @@ export function addSurfaces(desktop: Desktop) {
         );
       },
     }),
+    ctx.AddCommand({
+      id: "settings",
+      title: "Quota Settings",
+      run: settings,
+    }),
+    ctx.AddCommand({ id: "usage", title: "Quota Usage", run: () => current()?.open("cost") }),
     ctx.AddCommand({ id: "quota", title: en["command.quota"], run: open }),
     ctx.AddCommand({
       id: "refresh",
       title: "Quota · " + en["window.refresh"],
       run: () => current()?.refresh(),
     }),
-    ctx.AddDialog({
-      id: "quota",
-      title: en["window.title"],
-      size: "x-large",
-      render(view) {
-        const screen = current();
-        if (!screen) return null;
-        // Desktop clamps x-large to min(880, window width - 32). Until a slot
-        // measurement arrives use a conservative single column.
-        const width = windowWidth
-          ? Math.max(160, Math.min(880, windowWidth - 32))
-          : layout.Narrow()
-            ? 320
-            : 480;
-        return view.Memo("quota-status", screen.version + ":" + width, () =>
-          limits(screen, view, width, i18n),
-        );
-      },
-    }),
+    dialog,
   ];
 }
 
@@ -171,7 +229,14 @@ export function addSurfaces(desktop: Desktop) {
 export function createWindowToasts(ctx: RuneContext) {
   const toast = ctx.GetService("Toast");
   const sessions = ctx.GetService("Sessions");
-  type Route = { scope: Scope; quota: GuiQuota; active(): boolean };
+  type Folder = { directory?: string; latest?: QuotaSnapshot };
+  type Route = {
+    folder: Folder;
+    scope: Scope;
+    quota: GuiQuota;
+    active(): boolean;
+    preview: SettingsState["preview"];
+  };
   let route: Route | undefined;
   const snapshot = () => route?.quota.snapshot(route.scope.directory, route.scope.sessionID);
   const pending = new Set<() => void>();
@@ -198,7 +263,13 @@ export function createWindowToasts(ctx: RuneContext) {
         }
       },
     },
-    display: (value) => surfaceSettings(value ?? snapshot()),
+    display(value?: QuotaSnapshot & { noticeFolder?: Folder }) {
+      // A pending turn can outlive its route. Never apply another folder's settings.
+      const folder = value?.noticeFolder;
+      if (!folder) return surfaceSettings(value ?? snapshot(), route?.preview());
+      if (folder.directory !== route?.scope.directory) return surfaceSettings(folder.latest);
+      return surfaceSettings(snapshot() ?? folder.latest, route?.preview());
+    },
     terminalWidth: () => 66,
     isChildSession: () => !!sessions.Routed()?.parentId,
     allFailKey: () => route?.scope.directory ?? "",
@@ -230,14 +301,21 @@ export function createWindowToasts(ctx: RuneContext) {
   });
 
   return {
-    notices: toasts.showResetNotices,
+    notices(value: QuotaSnapshot) {
+      if (!route) return;
+      route.folder.latest = value;
+      if (!value.resetNotices.length) return;
+      const queued = { ...value, noticeFolder: route.folder };
+      toasts.showResetNotices(queued);
+    },
     watch(
       scope: Scope,
       quota: GuiQuota,
       listen: ReturnType<typeof localEvents>,
       active: () => boolean,
+      preview: SettingsState["preview"],
     ) {
-      route = { scope, quota, active };
+      route = { folder: { directory: scope.directory }, scope, quota, active, preview };
       const { directory } = scope;
       const stop = listenForTurns(
         (type, handler) =>

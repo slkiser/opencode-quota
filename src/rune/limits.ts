@@ -8,7 +8,7 @@ import {
 } from "../gui/limits-model.js";
 import type { SurfaceSettings } from "../settings/display.js";
 import { percentText } from "../view/format.js";
-import type { RuneNode, RuneServices, RuneView } from "./host-types.js";
+import type { RuneNode, RuneServices } from "./host-types.js";
 import { grid, quotaRow } from "./rows.js";
 import type { Screen } from "./surfaces.js";
 import { body, ink, ui } from "./theme.js";
@@ -87,18 +87,13 @@ function cardView(
   return ui.col({ ...raised, w: width, pt: 12, pb: 8, gap: 12, shrink: true, minW: 0 }, nodes);
 }
 
-export function limits(screen: Screen, view: RuneView, width: number, i18n: RuneServices["I18n"]) {
+export function limits(
+  screen: Screen,
+  width: number,
+  i18n: RuneServices["I18n"],
+  provider?: string,
+) {
   const { snapshot, settings } = screen;
-  const header = ui.row({ w: "full", align: "center", justify: "between" }, [
-    ui.text(en["view.limits"], { size: 18, weight: "semibold", color: ink(settings, "title") }),
-    ui.button({
-      text: "Refresh",
-      size: "small",
-      variant: "neutral",
-      loading: screen.activity === "refreshing",
-      onPress: view.Handler(screen.refresh),
-    }),
-  ]);
   const content: RuneNode[] = [];
   if (screen.message)
     content.push(
@@ -107,7 +102,7 @@ export function limits(screen: Screen, view: RuneView, width: number, i18n: Rune
       }),
     );
   if (snapshot) {
-    const display = displayOf(snapshot);
+    const display = displayOf(snapshot, screen.preferences.draft()?.saved() ? settings : undefined);
     const totals = sessionStrip(snapshot, display.words);
     if (totals)
       content.push(
@@ -121,7 +116,7 @@ export function limits(screen: Screen, view: RuneView, width: number, i18n: Rune
           ),
         ]),
       );
-    const cards = limitCards(snapshot, display, Date.now());
+    const cards = limitCards(snapshot, display, Date.now(), provider);
     if (!cards.length) content.push(ui.text(en["limits.none"], { color: "text-weak" }));
     const room = width - 32;
     const columns = room >= 2 * 380 + 12 && cards.length > 1 ? 2 : 1;
@@ -138,8 +133,5 @@ export function limits(screen: Screen, view: RuneView, width: number, i18n: Rune
     }
     if (cards.length) content.push(legend(display, settings));
   }
-  return ui.col({ w: "full", h: "full", gap: 12, pad: 16 }, [
-    header,
-    ui.col({ w: "full", grow: 1, shrink: true, minH: 0, scrollY: true, gap: 12 }, content),
-  ]);
+  return content;
 }

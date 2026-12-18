@@ -58,16 +58,57 @@ function expanded(screen: Screen, width: number) {
   return nodes;
 }
 
+const railLabels: Record<string, string> = {
+  copilot: "GH",
+  "github copilot": "GH",
+  openai: "OAI",
+  codex: "OAI",
+  "openai/codex": "OAI",
+  claude: "ANT",
+  gemini: "Gem",
+  anthropic: "ANT",
+  "anthropic-api": "API",
+  openrouter: "OR",
+  cursor: "CUR",
+  commandcode: "CMD",
+  "alibaba-coding-plan": "Ali C",
+  "alibaba-token-plan": "Ali T",
+  "google-gemini-cli": "Gem",
+  "google-agy": "AGY",
+  "google-agy-acp": "ACP",
+  "minimax-coding-plan": "MM",
+  "minimax-china-coding-plan": "MM CN",
+  "kimi-code-plan-global": "Kimi",
+  "kimi-code-plan-cn": "K CN",
+  deepseek: "DS",
+  xiaomi: "MiMo",
+  "opencode-go": "Go",
+  opencode: "Zen",
+  "ollama-cloud": "Oll",
+  "quota-providers": "Ext",
+};
 function railNames(groups: PickedGroup[]) {
-  const names = groups.map(({ name }) => {
-    let length = 5;
-    while (points(sliceColumns(name, length)) > 44) length--;
-    return sliceColumns(name, length);
+  function fit(base: string, suffix = "") {
+    let length = Math.max(0, 5 - suffix.length);
+    while (length > 0 && points(sliceColumns(base, length) + suffix) > 44) length--;
+    return sliceColumns(base, length) + suffix;
+  }
+  const names = groups.map(({ providerId, name }) => {
+    const id = providerId.toLowerCase();
+    const suffix = id.startsWith("ext-") ? id.slice(id.lastIndexOf("-") + 1) : id;
+    const alias = [id, suffix, name.trim().toLowerCase()].find((key) =>
+      Object.hasOwn(railLabels, key),
+    );
+    return fit(alias ? railLabels[alias] : name);
   });
-  return names.map((name, index) => {
+  const taken = new Set(names);
+  return names.map((name) => {
     if (names.indexOf(name) === names.lastIndexOf(name)) return name;
-    const number = names.slice(0, index + 1).filter((other) => other === name).length;
-    return sliceColumns(name, 4 - String(number).length) + number;
+    let number = 1;
+    while (taken.has(fit(name, String(number)))) number++;
+    const label = fit(name, String(number));
+    taken.add(label);
+    return label;
   });
 }
 
@@ -145,7 +186,7 @@ export function addPanel(desktop: Desktop) {
               text: en["view.limits"],
               size: "small",
               variant: "ghost",
-              onPress: view.Handler(screen.open),
+              onPress: view.Handler(() => screen.open()),
             }),
           ]),
           ...(screen.message ? [ui.text(screen.message, { color: "text-weak" })] : []),

@@ -30,7 +30,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "node .github/scripts/clean-dist.mjs && tsc && tsc -p src/gui && tsc -p src/rune && node .github/scripts/copy-data.mjs && node .github/scripts/prepare-tui-dist.mjs && node .github/scripts/build-jsonc.mjs && node .github/scripts/build-gui.mjs",
+    "build": "node .github/scripts/clean-dist.mjs && tsc && tsc -p src/rune && node .github/scripts/copy-data.mjs && node .github/scripts/prepare-tui-dist.mjs && node .github/scripts/build-jsonc.mjs && node .github/scripts/build-gui.mjs",
     "check": "vp check",
     "format": "vp fmt",
     "lint": "vp lint",
@@ -89,7 +89,6 @@
     "solid-js": "^1.9.12",
     "typescript": "7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@1.4.0",
-    "vite-plugin-solid": "2.11.14",
     "vite-plus": "1.4.0",
     "yaml": "^2.9.1"
   },

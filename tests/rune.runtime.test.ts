@@ -1,265 +1,20 @@
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { QuotaSnapshot } from "../src/core/types.js";
-import type {
-  RuneSession,
-  RuneEvent,
-  RuneContribution,
-  RuneNode,
-  RuneView,
-  RuneBox,
-  RuneUI,
-  RuneProps,
-  RuneServices,
-  RuneContext,
-} from "../src/rune/host-types.js";
+import { columnsOf } from "../src/view/columns.js";
 import { providerSnapshot, quotaRow } from "./helpers/fake-answers.js";
-
-const source = readFileSync(new URL("../dist/gui-experimental/init.js", import.meta.url), "utf8");
-const changed = "rpc.slkiser.opencode-quota.changed";
-const first = { serverId: "local", id: "a", directory: "/one" };
-const props = { sessionId: "a", directory: "/one" };
-const settle = () => vi.advanceTimersByTimeAsync(0);
-
-function answer(label: string, revision = 1, values: Record<string, unknown> = {}): QuotaSnapshot {
-  return {
-    version: 6,
-    serverId: "initial",
-    revision,
-    generatedAtMs: Date.now(),
-    providers: [
-      providerSnapshot(
-        "openai",
-        label,
-        [quotaRow("openai.week", { label: "Weekly", window: "week", percentRemaining: 74 })],
-        { checkedAtMs: Date.now() },
-      ),
-    ],
-    settings: { values, fromFile: [], custom: [], providers: [] },
-    sessionTokens: { input: 1200, cachedInput: 0, output: 3100 },
-    currentModelProviderIds: ["openai"],
-    resetNotices: [],
-  };
-}
-
-function signal<T = void>() {
-  const listeners = new Set<(value: T) => void>();
-  return {
-    Connect(fn: (value: T) => void) {
-      listeners.add(fn);
-      return { Disconnect: () => listeners.delete(fn) };
-    },
-    emit(value: T) {
-      for (const fn of listeners) fn(value);
-    },
-    size: () => listeners.size,
-  };
-}
-type Spec<K extends keyof RuneContext> = RuneContext[K] extends (spec: infer S) => RuneContribution
-  ? S
-  : never;
-type Call = {
-  id: string;
-  method: string;
-  input: unknown;
-  options: unknown;
-  finish(snapshot: QuotaSnapshot): void;
-  fail(message: string): void;
-};
-type Tree = RuneBox & { text?: string; children?: Tree[] };
-function nodes(tree: Tree | null): Tree[] {
-  return tree ? [tree, ...(tree.children ?? []).flatMap(nodes)] : [];
-}
-
-function named(tree: Tree, text: string) {
-  const node = nodes(tree).find((item) => item.text === text);
-  if (!node) throw new Error("Missing " + text);
-  return node;
-}
-
-function tracks(tree: Tree | null, h = 6) {
-  return nodes(tree).filter((node) => node.h === h && node.radius === h / 2 && !node.pin);
-}
-
-function host(initial: RuneSession | null = first, selectedServer: string | null = null) {
-  let session = initial;
-  const routed = signal<RuneSession | undefined>();
-  const updated = signal<RuneSession>();
-  const connected = signal<boolean>();
-  const disposing = signal();
-  const events = new Map<string, ReturnType<typeof signal<RuneEvent>>>();
-  const calls: Call[] = [];
-  const compact = vi.fn();
-  const show = vi.fn((_spec: Parameters<RuneServices["Toast"]["Show"]>[0]) => ({
-    Dismiss: vi.fn(),
-  }));
-  const open = vi.fn();
-  const close = vi.fn();
-  const redraw = vi.fn();
-  const withdrawn = vi.fn();
-  const contribution = { Refresh: redraw, Withdraw: withdrawn };
-  const services: RuneServices = {
-    Servers: { Current: () => session?.serverId ?? selectedServer },
-    Sessions: { Routed: () => session, RoutedChanged: routed, Changed: updated },
-    Server: {
-      Connected: connected,
-      OnEvent(type, options) {
-        expect(options).toEqual({ server: "local" });
-        const next = signal<RuneEvent>();
-        expect(events.has(type)).toBe(false);
-        events.set(type, next);
-        return next;
-      },
-      RpcAsync(id, method, input, options) {
-        return new Promise((resolve, reject) =>
-          calls.push({
-            id,
-            method,
-            input,
-            options,
-            finish: (snapshot) =>
-              resolve({ ok: true, status: 200, json: { output: { snapshot } } }),
-            fail: (message) => reject(new Error(message)),
-          }),
-        );
-      },
-    },
-    Dialog: { Open: open, Close: close, IsOpen: () => open.mock.calls.length > 0 },
-    I18n: { Date: (ms, style) => style + " " + ms },
-    Layout: { Narrow: () => false, SetPanelCompact: compact, PanelState: () => "visible" },
-    Theme: { Current: () => ({ id: "dark" }) },
-    Toast: { Show: show },
-  };
-  let panel!: Spec<"AddPanel">;
-  let title!: Spec<"AddTitlebarItem">;
-  let composer!: Spec<"AddComposerPill">;
-  let bottom!: Spec<"AddSlot">;
-  let dialog!: Spec<"AddDialog">;
-  const commands: Record<string, Spec<"AddCommand">> = {};
-  const ctx: RuneContext = {
-    GetService: (key) => services[key],
-    Disposing: disposing,
-    AddPanel(spec) {
-      panel = spec;
-      return contribution;
-    },
-    AddTitlebarItem(spec) {
-      title = spec;
-      return contribution;
-    },
-    AddComposerPill(spec) {
-      composer = spec;
-      return contribution;
-    },
-    AddSlot(spec) {
-      bottom = spec;
-      return contribution;
-    },
-    AddDialog(spec) {
-      dialog = spec;
-      return contribution;
-    },
-    AddCommand(spec) {
-      commands[spec.id] = spec;
-      return contribution;
-    },
-  };
-  const cache = new Map<string, RuneNode | null>();
-  const view: RuneView = {
-    Handler: (fn) => fn,
-    Memo(key, version, build) {
-      const address = JSON.stringify([key, version]);
-      if (!cache.has(address)) cache.set(address, build());
-      return cache.get(address) ?? null;
-    },
-  };
-  const box = (options: RuneBox, children: RuneNode[]) => ({ ...options, children });
-  const ui: RuneUI = {
-    box: (options, children = []) => box(options, children),
-    row: box,
-    col: box,
-    button: (options) => options,
-    text: (text, options) => ({ text, ...options }),
-    hex: (color) => ({ hex: color }),
-  };
-  const module = {
-    exports: {
-      setup: (_ctx: RuneContext) => {
-        throw new Error("No window half");
-      },
-    },
-  };
-  const limitedSymbol = Object.assign(
-    () => {
-      throw new Error("No arbitrary symbols");
-    },
-    {
-      iterator: Symbol.iterator,
-      asyncIterator: Symbol.asyncIterator,
-      toPrimitive: Symbol.toPrimitive,
-      toStringTag: Symbol.toStringTag,
-    },
-  );
-  runInNewContext(
-    source,
-    {
-      module,
-      Intl: undefined,
-      Symbol: limitedSymbol,
-      Date,
-      AbortController,
-      AbortSignal: undefined,
-      setTimeout,
-      clearTimeout,
-      setInterval,
-      clearInterval,
-      require(id: string) {
-        if (id === "@opencode/plugin") return { defineWindow: (setup: unknown) => ({ setup }) };
-        if (id === "@opencode/ui") return ui;
-        throw new Error("Unknown host module " + id);
-      },
-    },
-    { codeGeneration: { strings: false, wasm: false } },
-  );
-  module.exports.setup(ctx);
-  function emit(type: string, data: Record<string, unknown>, overrides: Partial<RuneEvent> = {}) {
-    for (const [prefix, channel] of events) {
-      if (type.startsWith(prefix)) channel.emit({ type, data, serverId: "local", ...overrides });
-    }
-  }
-  return {
-    panel,
-    title,
-    composer,
-    bottom,
-    dialog,
-    commands,
-    open,
-    close,
-    compact,
-    show,
-    calls,
-    redraw,
-    withdrawn,
-    view,
-    emit,
-    connected,
-    render: (input: RuneProps = props) => panel.render(view, input) as Tree | null,
-    status: () => dialog.render(view) as Tree,
-    strip: (input: RuneProps = props) => bottom.render(view, input) as Tree | null,
-    route(next: RuneSession | null) {
-      session = next;
-      routed.emit(next ?? undefined);
-    },
-    listeners: () =>
-      [routed, updated, connected, disposing, ...events.values()].reduce(
-        (n, item) => n + item.size(),
-        0,
-      ),
-    dispose: () => disposing.emit(),
-  };
-}
+import {
+  answer,
+  changed,
+  first,
+  host,
+  keyed,
+  named,
+  nodes,
+  props,
+  settle,
+  tracks,
+  type Tree,
+} from "./helpers/rune-host.js";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -301,6 +56,28 @@ describe("shipped Rune window in a restricted VM", () => {
     h.calls[1].finish(answer("Updated", 2));
     await settle();
     expect(JSON.stringify(h.status())).toContain("Updated");
+    h.dispose();
+  });
+
+  it("opens Limits from strip, panel and pills without treating a press event as a usage tab", async () => {
+    const h = await loaded(answer("Orchid"));
+    const event = { type: "press", ...props };
+    const strip = nodes(h.strip()).find((node) => node.help?.includes("Orchid"))!;
+    const actions: ((press: typeof event) => void)[] = [
+      strip.onPress!,
+      named(h.render()!, "Limits").onPress!,
+      h.title.run,
+      h.composer.run,
+      h.commands.quota.run,
+    ];
+    for (const run of actions) {
+      run(event);
+      const dialog = h.status();
+      expect(keyed(dialog, "view.limits").pressed).toBe(true);
+      expect(JSON.stringify(dialog)).not.toContain("[object Object]");
+      expect(h.calls.map((call) => call.method)).toEqual(["snapshot"]);
+    }
+    expect(h.open).toHaveBeenCalledTimes(actions.length);
     h.dispose();
   });
 
@@ -487,7 +264,7 @@ describe("shipped Rune window in a restricted VM", () => {
     h.commands.refresh.run();
     h.dispose();
     expect(h.listeners()).toBe(0);
-    expect(h.withdrawn).toHaveBeenCalledTimes(7);
+    expect(h.withdrawn).toHaveBeenCalledTimes(10);
     expect(h.close).toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
     const redraws = h.redraw.mock.calls.length;
@@ -561,6 +338,31 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(dismiss).toHaveBeenCalledTimes(1);
   });
 
+  it("honors reset notices being turned off in the same folder while a turn is pending", async () => {
+    const values = { "toast.resetNotice": "all", "toast.afterReply": "off" };
+    const h = await loaded(answer("First", 1, values));
+    const eventLocation = { directory: "/one" };
+    h.emit("session.execution.succeeded", { sessionID: "a", eventLocation });
+    const snapshot = answer("First", 2, values);
+    snapshot.resetNotices.push({
+      id: "waiting",
+      atMs: Date.now(),
+      rowId: "openai.week",
+      providerId: "openai",
+      label: "Weekly",
+      window: "week",
+      percentRemaining: 100,
+    });
+    h.emit(changed, { snapshot, eventLocation });
+    expect(h.show).not.toHaveBeenCalled();
+    const latest = answer("First", 3, { ...values, "toast.resetNotice": "off" });
+    h.emit(changed, { snapshot: latest, eventLocation });
+    h.call("refresh").finish(latest);
+    await settle();
+    expect(h.show).not.toHaveBeenCalled();
+    h.dispose();
+  });
+
   it("keeps queued reset notices and visible toasts across routes without showing stale turns", async () => {
     const h = host();
     const values = { "toast.resetNotice": "all", "toast.afterReply": "always" };
@@ -582,7 +384,7 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(h.show).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(100);
     h.route({ ...first, id: "b", directory: "/two" });
-    h.calls[2].finish(answer("Second", 1, values));
+    h.calls[2].finish(answer("Second", 1, { ...values, "toast.resetNotice": "off" }));
     await settle();
     expect(h.show).toHaveBeenCalledTimes(1);
     h.calls[1].finish(snapshot);
@@ -1043,7 +845,12 @@ describe("native Rune quota layouts", () => {
       .map((node) => node.text)
       .join(" ");
     expect(labels).toMatch(/below 44% left.*below 15% left.*┃ where even use/u);
-    expect(labels).not.toMatch(/Cost|Tokens/u);
+    expect(labels).toMatch(/Limits.*Cost.*Tokens/u);
+    expect(
+      nodes(tree.children![1])
+        .map((node) => node.text)
+        .join(" "),
+    ).not.toMatch(/Cost|Tokens/u);
     h.strip({ ...props, width: 640 });
     expect(cardRows(h.status())).toHaveLength(2);
     const refresh = named(tree, "Refresh");
@@ -1056,4 +863,99 @@ describe("native Rune quota layouts", () => {
     expect(named(h.status(), "OpenAI/Codex")).toBeDefined();
     h.dispose();
   });
+});
+
+it("refreshes the open dialog on every width transition even with the strip hidden", async () => {
+  const h = await loaded(comparison({ "statusLine.show": false }));
+  h.commands.quota.run();
+  h.refreshDialog.mockClear();
+  for (const width of [1280, 640, 1280]) {
+    expect(h.strip({ ...props, width })).toBeNull();
+    expect(h.strip({ ...props, width })).toBeNull();
+    expect(nodes(h.status()).filter((node) => node.children?.[0]?.pt === 12)).toHaveLength(
+      width === 640 ? 2 : 1,
+    );
+  }
+  expect(h.refreshDialog).toHaveBeenCalledTimes(3);
+  h.dispose();
+});
+it("distinguishes shared account prefixes in both pills and retains full tooltips", async () => {
+  const snapshot = comparison();
+  snapshot.providers[0].rows[0].account = "work-alpha";
+  snapshot.providers[0].rows[1].account = "work-bravo";
+  const h = await loaded(snapshot);
+  expect(h.title.show()?.label).toMatch(/alpha.*bravo/u);
+  expect(h.title.show()?.title).toMatch(/work-alpha.*work-bravo/u);
+  expect(h.composer.show(props)?.label).toContain("alpha");
+  expect(h.composer.show(props)?.title).toContain("work-alpha");
+  h.dispose();
+});
+it("numbers wide account names that collide after trimming to five columns", async () => {
+  const snapshot = comparison();
+  snapshot.providers[0].rows[0].account = "中文共同甲";
+  snapshot.providers[0].rows[1].account = "中文共同乙";
+  const h = await loaded(snapshot);
+  const title = h.title.show()!;
+  const labels = Array.from(title.label.matchAll(/\(([^)]+)\)/gu), (match) => match[1]);
+  expect(labels).toEqual(["#1", "#2"]);
+  for (const label of labels) expect(columnsOf(label)).toBeLessThanOrEqual(5);
+  expect(title.title).toMatch(/中文共同甲.*中文共同乙/u);
+  expect(h.composer.show(props)?.label).toContain("(#1)");
+  expect(h.composer.show(props)?.title).toContain("中文共同甲");
+  h.dispose();
+});
+
+it("uses semantic rail names and reserves space for numbered custom collisions", async () => {
+  const snapshot = answer("OpenAI");
+  for (const [id, label] of [
+    ["copilot", "Copilot"],
+    ["anthropic", "Claude"],
+    ["ext-one", "MMMMMM"],
+    ["ext-two", "MMMMMM"],
+    ["ext-three", "MMM1"],
+  ]) {
+    snapshot.providers.push(
+      providerSnapshot(id, label, [
+        quotaRow(id + ".week", { percentRemaining: 90, window: "week" }),
+      ]),
+    );
+  }
+  const h = await loaded(snapshot);
+  const groups = h.render({ ...props, width: 52, compact: true })!.children!.slice(1);
+  const names = groups.map((group) => group.children![0].text!);
+  expect(names.slice(0, 3)).toEqual(["OAI", "GH", "ANT"]);
+  expect(new Set(names).size).toBe(groups.length);
+  for (const name of names)
+    expect(name.length * 8 + 4 * (name.match(/M/gu)?.length ?? 0)).toBeLessThanOrEqual(44);
+  expect(groups[1].help).toContain("Copilot");
+  h.dispose();
+});
+
+it("reserves literal #2 before numbering colliding wide account names", async () => {
+  const snapshot = answer("OpenAI");
+  snapshot.providers[0].rows = ["#2", "中文共同甲", "中文共同乙"].map((account, i) =>
+    quotaRow("openai.week." + i, { account, window: "week", percentRemaining: 74 }),
+  );
+  const h = await loaded(snapshot);
+  const title = h.title.show()!;
+  expect(title.label).toBe("OpenAI (#2) 74% · OpenAI (#3) 74% +1");
+  expect(title.title).toMatch(/#2.*中文共同甲.*中文共同乙/u);
+  h.dispose();
+});
+
+it("uses compact aliases for external providers by suffix or display name", async () => {
+  const snapshot = answer("OpenAI");
+  snapshot.providers = [
+    ["ext-a-copilot", "Copilot"],
+    ["ext-b-codex", "OpenAI/Codex"],
+    ["ext-c-claude", "Claude"],
+    ["ext-d", "Gemini"],
+    ["ext-team-deepseek", "Research"],
+  ].map(([id, name]) =>
+    providerSnapshot(id, name, [quotaRow(id + ".week", { percentRemaining: 74, window: "week" })]),
+  );
+  const h = await loaded(snapshot);
+  const groups = h.render({ ...props, width: 52, compact: true })!.children!.slice(1);
+  expect(groups.map((group) => group.children![0].text)).toEqual(["GH", "OAI", "ANT", "Gem", "DS"]);
+  h.dispose();
 });
