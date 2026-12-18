@@ -54,6 +54,7 @@ export type RuneBox = RuneLayout & {
   outline?: RuneColor;
   outlineWidth?: number;
   scrollY?: boolean;
+  scrollX?: boolean;
   clip?: boolean;
   align?: "center" | "start";
   onPress?: () => void;

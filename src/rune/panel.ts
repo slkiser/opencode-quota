@@ -174,7 +174,7 @@ export function addPanel(desktop: Desktop) {
               text: en["view.limits"],
               size: "small",
               variant: "ghost",
-              onPress: view.Handler(screen.open),
+              onPress: view.Handler(() => screen.open()),
             }),
           ]),
           ...(screen.message ? [ui.text(screen.message, { color: "text-weak" })] : []),

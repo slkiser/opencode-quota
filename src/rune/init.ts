@@ -3,6 +3,7 @@ import { en } from "../gui/i18n.js";
 import { surfaceSettings } from "../gui/surface-settings.js";
 import { createHostSignalFactory } from "../lib/signal.js";
 import { createEditors } from "./controls.js";
+import { createDialog } from "./dialog.js";
 import type { RuneSession, RuneContribution, RuneProps, RuneContext } from "./host-types.js";
 import { localClient, localEvents, type Scope } from "./rpc-transport.js";
 import { createSettingsPageState } from "./settings-state.js";
@@ -68,6 +69,10 @@ export default plugin.defineWindow((ctx) => {
     if (windowState.state === "disposed") return;
     const session = sessions.Routed();
     const key = routeKey(session);
+    const previousTab =
+      windowState.state === "watching" && dialog.IsOpen("quota")
+        ? windowState.read().dialog.tab()
+        : "limits";
     const toasts = windowState.state === "watching" ? windowState.toasts : createWindowToasts(ctx);
     if (windowState.state === "watching") windowState.stop();
     const scope: Scope =
@@ -98,6 +103,7 @@ export default plugin.defineWindow((ctx) => {
       },
     );
     const preferences = createSettingsPageState(quota, invalidate, active, sessionID);
+    const quotaDialog = createDialog(quota, scope, editors, active, invalidate);
     const stopTurns = toasts.watch(scope, quota, listen, active);
     let scroll: { timer: ReturnType<typeof setInterval>; seconds: number } | undefined;
     let page = 0;
@@ -127,14 +133,17 @@ export default plugin.defineWindow((ctx) => {
         ...scope,
         key,
         preferences,
+        dialog: quotaDialog,
         settings: surfaceSettings(snapshot, preferences.preview()),
         page,
         move,
         refresh,
         activity,
         version: JSON.stringify([key, version, theme.Current().id]),
-        open() {
-          if (active()) dialog.Open("quota");
+        open(tab: "limits" | "cost" = "limits") {
+          if (!active()) return;
+          quotaDialog.ask(tab);
+          dialog.Open("quota");
         },
         paged(next: number) {
           nextPage = next;
@@ -167,6 +176,7 @@ export default plugin.defineWindow((ctx) => {
     };
     windowState = watch;
     const unwatch = quota.watch(directory, sessionID);
+    if (previousTab !== "limits") quotaDialog.ask(previousTab);
     invalidate();
   }
 

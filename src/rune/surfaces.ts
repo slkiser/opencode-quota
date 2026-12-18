@@ -16,8 +16,8 @@ import { createToasts } from "../tui/toasts.js";
 import { listenForTurns } from "../tui/turn-events.js";
 import { sliceColumns, truncateColumns } from "../view/columns.js";
 import { toastSentences } from "../view/text.js";
+import type { QuotaDialog } from "./dialog.js";
 import type { RuneProps, RuneServices, RuneContext } from "./host-types.js";
-import { limits } from "./limits.js";
 import { addPanel } from "./panel.js";
 import { details } from "./rows.js";
 import type { Scope, localEvents } from "./rpc-transport.js";
@@ -29,10 +29,11 @@ export type Screen = Scope & {
   version: string;
   settings: SurfaceSettings;
   preferences: SettingsState;
+  dialog: QuotaDialog;
   page: number;
   paged(next: number): void;
   move(page: number): void;
-  open(): void;
+  open(tab?: "limits" | "cost"): void;
   refresh(): void;
   activity: "idle" | "refreshing";
 } & (
@@ -98,6 +99,11 @@ function pillLabel(group: PickedGroup, groups: PickedGroup[], composer = false) 
 export function addSurfaces(desktop: Desktop) {
   const { ctx, current, layout } = desktop;
   const open = () => current()?.open();
+  function settings() {
+    const dialog = ctx.GetService("Dialog");
+    if (dialog.IsOpen("quota")) dialog.Close();
+    layout.OpenSettings("quota");
+  }
   const i18n = ctx.GetService("I18n");
   // DialogProps carries only data. The full-width bottom slot supplies the window
   // measurement even when the quota strip itself is hidden.
@@ -117,8 +123,10 @@ export function addSurfaces(desktop: Desktop) {
         : layout.Narrow()
           ? 320
           : 480;
-      return view.Memo("quota-status", screen.version + ":" + width + ":" + resize, () =>
-        limits(screen, view, width, i18n),
+      return view.Memo(
+        "quota-status",
+        screen.version + ":" + width + ":" + resize + ":" + screen.dialog.version(),
+        () => screen.dialog.render(screen, width, i18n, settings),
       );
     },
   });
@@ -194,8 +202,9 @@ export function addSurfaces(desktop: Desktop) {
     ctx.AddCommand({
       id: "settings",
       title: "Quota Settings",
-      run: () => layout.OpenSettings("quota"),
+      run: settings,
     }),
+    ctx.AddCommand({ id: "usage", title: "Quota Usage", run: () => current()?.open("cost") }),
     ctx.AddCommand({ id: "quota", title: en["command.quota"], run: open }),
     ctx.AddCommand({
       id: "refresh",
