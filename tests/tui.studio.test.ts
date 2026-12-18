@@ -254,4 +254,22 @@ describe("Customize studio", () => {
       ).toContain("colors." + role);
     }
   });
+
+  it.each(["sidebar", "collapsed", "statusLine", "toast"] as const)(
+    "previews an external-only error on %s",
+    (surface) => {
+      const only = { ...snapshot, providers: [snapshot.providers[0]!] };
+      const canvas = studioCanvas(
+        only,
+        defaultSettings(),
+        { ...studioFor(surface), preview: "Error" },
+        60,
+        now,
+      );
+      expect(
+        canvas.rows.flatMap((row) => row.regions).some((region) => region.part === "error"),
+      ).toBe(true);
+      expect(only.providers[0].error).toBeUndefined();
+    },
+  );
 });

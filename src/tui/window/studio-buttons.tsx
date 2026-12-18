@@ -45,14 +45,17 @@ export function studioButtons(props: {
           : button.active
             ? theme().text.action.primary.selected
             : theme().text.base;
-    const swatch = () => button.option?.swatches?.()[0];
+    const swatch = () => {
+      const colors = button.option?.swatches?.();
+      return colors?.length === 1 ? colors[0] : undefined;
+    };
     const editing = () => {
       const state = mode();
       return state.state === "rename" && state.input.id === button.id;
     };
     const value = button.value ?? "";
-    const room = () =>
-      Math.max(1, props.width() - (swatch() ? 3 : 0) - (button.value === undefined ? 2 : 7));
+    const padding = button.value === undefined ? 2 : button.option?.run ? 5 : 7;
+    const room = () => Math.max(1, props.width() - (swatch() ? 3 : 0) - padding);
     const labelWidth = () =>
       Math.min(
         columnsOf(button.label),
@@ -102,6 +105,7 @@ export function studioButtons(props: {
                 </Show>
                 <text fg={fg()} selectable={false} wrapMode="none">
                   {fit(value, Math.max(1, Math.min(columnsOf(value), room() - labelWidth())))}
+                  {button.option?.run ? " ▸ " : ""}
                 </text>
                 <Show when={button.cycle}>
                   <text fg={fg()} selectable={false} onMouseUp={arrow(1)}>

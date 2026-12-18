@@ -98,13 +98,26 @@ function statusCanvas(
   // In the overflow demo reserve the markers even when every real provider fits.
   const groups = input.groups;
   const one = detail === "one" && !overflow;
-  const big = one && bigStatusLine(input, width);
-  const layout = statusLayout(
-    input,
-    overflow ? Math.max(0, width - 7) : width,
-    studio.start,
-    detail === "one" ? "full" : detail,
-  );
+  const page = (start: number) =>
+    statusLayout(
+      input,
+      overflow ? Math.max(0, width - 7) : width,
+      start,
+      detail === "one" ? "full" : detail,
+    );
+  // Search can select an account outside the current page. Keep the normal page if it fits.
+  const target = studio.target.item;
+  const index =
+    target?.kind === "provider" ? groups.findIndex((group) => group.providerId === target.id) : -1;
+  let layout = page(studio.start);
+  if (
+    target?.kind === "provider" &&
+    index >= 0 &&
+    !layout.shown.some((_, offset) => groups[layout.start + offset]?.providerId === target.id)
+  )
+    layout = page(index);
+  const start = one ? Math.max(0, index) : layout.start;
+  const big = one && bigStatusLine({ ...input, groups: groups.slice(start) }, width);
   const markers = statusMarkers(layout);
   const lines = one ? (big ? [big] : []) : layout.shown;
   const simulated = overflow && groups.length > 0;
@@ -115,7 +128,7 @@ function statusCanvas(
   lines.forEach((line, index) => {
     if (index)
       append(row, { text: settings.layout.separator, role: "separator" }, { part: "separator" });
-    const id = groups[(one ? 0 : layout.start) + index]!.providerId;
+    const id = groups[start + index]!.providerId;
     for (const segment of line.segments) {
       append(row, segment, {
         part: segment.role === "separator" ? "bar" : partOf(segment),
@@ -128,19 +141,30 @@ function statusCanvas(
     rows: [row],
     placement,
     width,
-    start: one ? 0 : layout.start,
+    start,
     statusProviders: groups.map((group) => group.providerId),
   };
 }
 
 export function studioCanvas(
   snapshot: QuotaSnapshot,
-  settings: SurfaceSettings,
+  draft: SurfaceSettings,
   studio: Studio,
   room: number,
   nowMs: number,
 ): Canvas {
   const { surface } = studio;
+  // Reveal a supplementary search result for editing without changing the user's detail mode.
+  const item = studio.target.item;
+  const reveal =
+    draft.words.detail === "summary" &&
+    item?.kind === "row" &&
+    snapshot.providers
+      .find((provider) => provider.providerId === item.owner)
+      ?.rows.some((row) => row.id === item.id && row.prominence === "supplementary");
+  const settings: SurfaceSettings = reveal
+    ? { ...draft, words: { ...draft.words, detail: "detailed" } }
+    : draft;
   const sample = previewSnapshot(snapshot, studio.preview, settings.colors);
   const width = Math.max(1, room);
   if (surface === "statusLine") return statusCanvas(sample, settings, studio, width, nowMs);

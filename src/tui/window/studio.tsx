@@ -140,7 +140,11 @@ export function createStudio(props: {
   }
   function inspect(region: Region) {
     browse(regionId(region));
-    update({ ...studio(), target: { item: region.item, part: region.part } });
+    update({
+      ...studio(),
+      start: canvas().start,
+      target: { item: region.item, part: region.part },
+    });
   }
   function place(source: Source, destination: number | Item) {
     const before = settings();
@@ -155,11 +159,10 @@ export function createStudio(props: {
           id === SIDEBAR_DIVIDER_ID &&
           !old.some((value, j) => value === id && old[j + 1] === next[i + 1]),
       );
-      const region = regions().find((r) => r.item?.kind === "divider" && r.item.slot === slot);
-      if (region) inspect(region);
-    } else if (status()) {
-      const index = canvas().statusProviders.indexOf(source.id);
-      if (!focus() && index >= 0) update({ ...studio(), start: index });
+      if (slot >= 0) {
+        browse("divider:" + slot);
+        update({ ...studio(), target: { part: "separator", item: { kind: "divider", slot } } });
+      }
     }
   }
   function hide(item: Item) {
@@ -255,6 +258,7 @@ export function createStudio(props: {
         {
           id: "overflow",
           label: SWITCH(studio().overflow === "simulate") + " Overflow",
+          active: studio().overflow === "simulate",
           run: () =>
             update({
               ...studio(),
@@ -282,6 +286,7 @@ export function createStudio(props: {
             {
               id: "collapsed.show",
               label: SWITCH(settings().collapsed.show) + " Provider lines",
+              active: settings().collapsed.show,
               run: () => toggle("collapsed.show"),
             },
           ]
@@ -455,15 +460,19 @@ export function createStudio(props: {
   function action(id: string, delta?: number) {
     const button = controls().find((item) => item.id === id);
     if (button) {
-      if (delta && button.cycle) button.cycle(delta);
-      else if (button.run) button.run();
+      if (delta) return button.cycle?.(delta);
+      if (button.run) button.run();
       else if (button.option && activateLine(button.option) === "type") type(id);
       return;
     }
     const region = focus();
     if (!region) return;
-    if (region.part === "title") return flip();
+    if (region.part === "title") {
+      if (!delta) flip();
+      return;
+    }
     if (region.step) {
+      if (delta) return;
       const count = canvas().statusProviders.length;
       const start = canvas().start + region.step;
       update({
@@ -486,8 +495,7 @@ export function createStudio(props: {
         .reverse()
         .find((r) => r.part !== target().part);
       inspect((delta > 0 ? (next ?? parts[0]) : (prev ?? parts.at(-1))) ?? region);
-    } else if (region.part === "session" || region.part === "runsOut") toggle(extra(region.part));
-    else {
+    } else {
       const first = windows()[0] ?? context()[0];
       if (first) select(first.id);
     }
@@ -521,7 +529,6 @@ export function createStudio(props: {
   let hidden: BoxRenderable | undefined;
   function hit(event: MouseEvent) {
     if (!grid) return;
-    if (status() && event.x === grid.x + canvas().width + 3) return focus();
     const row = canvas().rows[event.y - grid.y];
     return regionAt(row, event.x - grid.x - 2) ?? (!status() ? row?.regions[0] : undefined);
   }
@@ -602,6 +609,11 @@ export function createStudio(props: {
     const first = () => row().regions[0];
     const active = () => row().regions.some((r) => regionId(r) === selected());
     const handle = () => active() && !!focus()?.item;
+    const canHide = () =>
+      handle() || (active() && (selected() === "session" || selected() === "runsOut"));
+    const atHandle = (event: MouseEvent) => grid && event.x === grid.x + canvas().width + 3;
+    // Only a press on an already visible × can remove the selection on release.
+    let pressedHandle: string | undefined;
     const hovering = () => {
       const state = mode();
       return state.state === "drag" && state.over === input.index;
@@ -631,18 +643,23 @@ export function createStudio(props: {
         }
         onMouseDown={(event: MouseEvent) => {
           if (event.button !== 0 || !ready()) return;
+          pressedHandle = atHandle(event) && canHide() ? selected() : undefined;
+          if (pressedHandle) return;
           const region = hit(event);
           if (!region) return;
           inspect(region);
           if (region.part === "label" && props.double(regionId(region))) type();
         }}
         onMouseUp={(event: MouseEvent) => {
+          const pressed = pressedHandle;
+          pressedHandle = undefined;
           if (!clickAllowed() || event.button !== 0) return;
+          if (atHandle(event)) {
+            if (pressed === selected() && canHide()) remove();
+            return;
+          }
           const region = hit(event);
           if (region && (region.part === "title" || region.step)) action(regionId(region));
-          else if (region?.part === "session" || region?.part === "runsOut")
-            toggle(extra(region.part));
-          else if (event.x === (grid?.x ?? 0) + canvas().width + 3) remove();
         }}
       >
         <text fg={accent()} selectable={false}>
@@ -673,7 +690,7 @@ export function createStudio(props: {
           }
         </Show>
         <text fg={accent()} selectable={false}>
-          {handle() ? " ×" : "  "}
+          {canHide() ? " ×" : "  "}
         </text>
       </box>
     );

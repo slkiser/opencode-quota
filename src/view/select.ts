@@ -155,7 +155,10 @@ function groupsOf(provider: ProviderSnapshot, rows: VisibleRow[]): Group[] {
       }
       group.rows.push(item);
     }
-    return [...groups.values()];
+    // As for built-in providers, a provider-wide error belongs on the first visible account.
+    const accounts = [...groups.values()];
+    if (provider.error && accounts[0]) accounts[0].error = provider.error;
+    return accounts;
   }
   const accounts = [...new Set(provider.rows.map((row) => row.account))];
   if (accounts.length === 0) accounts.push(undefined);

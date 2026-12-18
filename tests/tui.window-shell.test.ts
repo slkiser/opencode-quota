@@ -1257,20 +1257,35 @@ describe("quota window: the Usage tab", () => {
 });
 
 describe("Customize in the mounted Settings window", () => {
-  async function openStudio() {
+  async function openStudio(extras = false) {
     const host = fakeHost({
       version: 6,
       serverId: "studio",
       revision: 1,
       generatedAtMs: 0,
       resetNotices: [],
+      sessionTokens: extras ? { input: 42, output: 7, cachedInput: 0 } : undefined,
       providers: [
         providerSnapshot("a", "Alpha", [
           quotaRow("a.day", { label: "Daily", window: "day", percentRemaining: 64 }),
           quotaRow("a.week", { label: "Weekly", window: "week", percentRemaining: 20 }),
+          ...(extras
+            ? [
+                quotaRow("a.bonus", {
+                  label: "Bonus",
+                  prominence: "supplementary",
+                  percentRemaining: 99,
+                }),
+              ]
+            : []),
         ]),
         providerSnapshot("b", "Beta", [
-          quotaRow("b.day", { label: "Daily", window: "day", percentRemaining: 75 }),
+          quotaRow("b.day", {
+            label: "Daily",
+            window: extras ? "five_hour" : "day",
+            percentRemaining: extras ? 20 : 75,
+            resetsAt: extras ? new Date(Date.now() + 150 * 60000).toISOString() : undefined,
+          }),
         ]),
       ],
     });
@@ -1290,7 +1305,24 @@ describe("Customize in the mounted Settings window", () => {
       tree();
       host.press("typing", "return");
     };
-    return { host, tree, use, key, search };
+    function clickCanvas(text: string, column: number | "edge" = 0) {
+      const grid = findAll(
+        tree(),
+        (node) =>
+          typeof node.props?.ref === "function" &&
+          typeof node.props.width === "number" &&
+          node.props.marginTop === 1 &&
+          textLines(node).some((line) => line.includes(text)),
+      ).at(-1)!;
+      Object.assign(grid, { x: 0, y: 0 });
+      const rows = findAll(grid, (node) => typeof node.props?.onMouseDown === "function");
+      const y = rows.findIndex((row) => textLines(row).some((line) => line.includes(text)));
+      const event = { button: 0, x: column === "edge" ? grid.props.width - 1 : column + 2, y };
+      rows[y]!.props.onMouseDown(event);
+      rows[y]!.props.onMouseUp(event);
+    }
+    const focus = (id: string) => settingLine(tree(), id)[0]!.props.onMouseDown({ button: 0 });
+    return { host, tree, use, key, search, clickCanvas, focus };
   }
   it("opens on the production mock and flips with both title keys without writing settings", async () => {
     const { host, tree, key } = await openStudio();
@@ -1353,5 +1385,125 @@ describe("Customize in the mounted Settings window", () => {
     host.press("confirmClose", "d");
     expect(tree()).toBe("");
     expect(host.saveCalls).toEqual([]);
+  });
+
+  it("never activates a button, a toggle or the panel title with horizontal arrows", async () => {
+    const { host, tree, use, key, focus } = await openStudio();
+    key("right");
+    expect(words(tree())).toContain("▼ Quota left");
+    use("sidebar.show");
+    for (const id of ["reset", "sidebar.show", "insert", "panel", "colors"]) {
+      focus(id);
+      key("left");
+      expect(host.display.shown().sidebar.show).toBe(false);
+      expect(host.display.shown().sidebar.providerOrder).toEqual([]);
+      expect(words(tree())).toContain("▼ Quota left");
+      expect(settingLine(tree(), "theme")).toHaveLength(0);
+    }
+    use("colors");
+    focus("theme");
+    key("left");
+    key("right");
+    expect(host.dispatch).not.toHaveBeenCalledWith("theme.switch");
+    use("colors.label");
+    const colors = host.display.shown().colors;
+    for (const id of ["themeReset", "preset:grey", "preset:theme colors"]) {
+      focus(id);
+      key("right");
+      expect(host.display.shown().colors).toEqual(colors);
+    }
+  });
+  it("uses an action indicator and padding instead of a single theme swatch", async () => {
+    const { tree, use } = await openStudio();
+    use("colors");
+    expect(textLines(settingLine(tree(), "theme")).join("")).toBe(" Theme open the theme list ▸ ");
+    expect(textLines(settingLine(tree(), "colors.label")).join("")).toContain("██");
+  });
+  it("accents enabled preview switches even after the focus moves away", async () => {
+    const { tree, use, focus } = await openStudio();
+    use("panel");
+    expect(activeLabels(tree())).toContain("[─●] Provider lines");
+    use("tab:statusLine");
+    use("overflow");
+    focus("statusLine.width");
+    expect(activeLabels(tree())).toContain("[─●] Overflow");
+  });
+  it("only removes at the right edge after the row has a visible handle", async () => {
+    const { host, clickCanvas } = await openStudio();
+    clickCanvas("Alpha", "edge");
+    expect(host.display.shown().sidebar.hidden).toEqual([]);
+    clickCanvas("Alpha", "edge");
+    expect(host.display.shown().sidebar.hidden).toEqual(["a"]);
+  });
+  it("inspects extras on click, then hides with the handle or Delete", async () => {
+    const { host, tree, clickCanvas, key } = await openStudio(true);
+    clickCanvas("runs out in");
+    expect(words(tree())).toContain("Runs out All places");
+    expect(host.display.shown().sidebar.runsOut).toBe(true);
+    clickCanvas("runs out in", "edge");
+    expect(host.display.shown().sidebar.runsOut).toBe(false);
+    clickCanvas("Session", 2);
+    expect(words(tree())).toContain("Session All places");
+    expect(host.display.shown().sidebar.sessionTokens).toBe(true);
+    key("delete");
+    expect(host.display.shown().sidebar.sessionTokens).toBe(false);
+  });
+  it("hides a focused status provider from its handle even when inspecting runs out", async () => {
+    const { host, tree, clickCanvas, use } = await openStudio(true);
+    use("tab:statusLine");
+    host.display.server.set("statusLine.runsOut", true);
+    const status = textLines(tree()).find((line) => line.includes("runs out in"))!;
+    clickCanvas("runs out in", status.indexOf("runs out in"));
+    expect(host.display.shown().statusLine.runsOut).toBe(true);
+    clickCanvas("runs out in", "edge");
+    expect(host.display.shown().statusLine.hidden).toEqual(["b"]);
+    expect(host.display.shown().statusLine.runsOut).toBe(true);
+  });
+  it("reveals a searched status provider beyond the first page for moving and deleting", async () => {
+    const { host, tree, key, search } = await openStudio();
+    host.settings.measureSurface("statusLine", 15);
+    search("Status line Beta");
+    expect(textLines(settingLine(tree(), "line:b")).join("")).toContain("Beta");
+    key("shift+left");
+    expect(host.display.shown().statusLine.providerOrder).toEqual(["b", "a"]);
+    key("delete");
+    expect(host.display.shown().statusLine.hidden).toEqual(["b"]);
+  });
+  it("can move, rename and hide a searched supplementary row without changing summary mode", async () => {
+    const { host, tree, key, search } = await openStudio(true);
+    expect(textLines(tree()).join("")).not.toContain("Bonus");
+    search("sidebar a.bonus");
+    expect(textLines(settingLine(tree(), "line:a.bonus")).join("")).toContain("Bonus");
+    key("shift+up");
+    expect(host.display.shown().sidebar.rowOrder.a).toEqual(["a.day", "a.bonus", "a.week"]);
+    key("e");
+    findAll(tree(), (node) => node.type === "input")[0]!.props.onInput("Extra");
+    host.press("typing", "return");
+    expect(host.display.shown().sidebar.names["a.bonus"]).toBe("Extra");
+    key("x");
+    expect(host.display.shown().sidebar.hidden).toEqual(["a.bonus"]);
+    expect(host.display.shown().words.detail).toBe("summary");
+  });
+  it("removes a divider with Delete", async () => {
+    const { host, use, key } = await openStudio();
+    use("insert");
+    expect(host.display.shown().sidebar.providerOrder).toContain("---");
+    key("delete");
+    expect(host.display.shown().sidebar.providerOrder).toEqual(["a", "b"]);
+  });
+  it("waits for activation before paging a status arrow", async () => {
+    const { tree, use, key } = await openStudio();
+    use("tab:statusLine");
+    use("overflow");
+    key("down");
+    key("down");
+    key("down");
+    const page = () => textLines(settingLine(tree(), "arrows-1")).join("");
+    expect(page()).toContain("Alpha");
+    key("right");
+    expect(page()).toContain("Alpha");
+    key("return");
+    expect(page()).not.toContain("Alpha");
+    expect(page()).toContain("Beta");
   });
 });

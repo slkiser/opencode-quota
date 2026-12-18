@@ -732,12 +732,12 @@ export function createSettingsEditor(
       commands: [
         { bind: "up", title: "Previous line", group: KEYS, run: () => select(-1) },
         { bind: "down", title: "Next line", group: KEYS, run: () => select(1) },
-        {
-          bind: "x",
+        ...["x", "delete"].map((bind) => ({
+          bind,
           title: "Hide selection",
           group: KEYS,
           run: () => (customizing() ? designer()?.remove() : false),
-        },
+        })),
         { bind: "shift+left", title: "Move left", group: KEYS, run: () => move(-1) },
         { bind: "shift+right", title: "Move right", group: KEYS, run: () => move(1) },
         { bind: "shift+up", title: "Move up", group: KEYS, run: () => move(-1) },
