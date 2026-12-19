@@ -44,6 +44,10 @@ export type RuneLayout = {
   maxW?: number;
 };
 export type RuneBox = RuneLayout & {
+  role?: "button";
+  focusable?: boolean;
+  hover?: RuneColor;
+  cursor?: "pointer";
   hoverGroup?: boolean;
   revealOnHover?: boolean;
   onHover?: (event: { entered?: boolean }) => void;
@@ -163,6 +167,7 @@ export type RunePill = {
 export type RuneRender = (view: RuneView, props: RuneProps) => RuneNode | null;
 export type RuneServices = {
   App: { VisibilityChanged?: RuneSignal<boolean> };
+  Composer: { Directory(): string };
   Server: RuneServer;
   Servers: { Current(): string | null };
   Sessions: {

@@ -215,16 +215,28 @@ function sidebar(s: Studio, screen: Screen, editors: Editors) {
   const title = compact ? "▸ Quota" : sidebarTitle(s.settings.words).replace("▼", "▾");
   const edit = panelEditing(s, editors);
   return ui.col({ ...frame, w: WIDTH, px: 8, gap: 8 }, [
-    ui.row(
-      {
-        pl: 16,
-        align: "center",
-        label: compact ? "Expand quota" : "Collapse quota",
-        onPress: toggle,
-        key: "flip",
-      },
-      [ui.text(title, { ...body, weight: "semibold", color: ink(s.settings, "title") })],
-    ),
+    ui.row({ align: "center", justify: "between", w: "full" }, [
+      ui.row(
+        {
+          pl: 16,
+          align: "center",
+          label: compact ? "Expand quota" : "Collapse quota",
+          onPress: toggle,
+          key: "flip",
+        },
+        [ui.text(title, { ...body, weight: "semibold", color: ink(s.settings, "title") })],
+      ),
+      ...(compact
+        ? []
+        : [
+            ui.button({
+              text: "Edit title",
+              variant: "ghost",
+              size: "small",
+              onPress: () => s.select({ part: "title" }),
+            }),
+          ]),
+    ]),
     ...(compact ? [rail(screen, toggle, edit)] : expanded(screen, WIDTH - 48, edit)),
   ]);
 }

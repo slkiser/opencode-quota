@@ -184,6 +184,7 @@ export function rail(screen: Screen, toggle: () => void, edit?: PanelEditing) {
       py: 4,
       w: "full",
       align: "center",
+      maxW: edit ? undefined : 52,
       scrollY: !edit,
       h: edit ? undefined : "full",
     },
@@ -203,22 +204,34 @@ export function rail(screen: Screen, toggle: () => void, edit?: PanelEditing) {
         const { row, error } = group;
         const help = details(group);
         const bar = row && track(settings, row, 40);
-        const entry = ui.col({ w: 44, align: "center", gap: 3, label: help, help }, [
-          ui.text(names[index], { size: 11, noWrap: true, color: ink(settings, "provider") }),
-          ui.text(error ? "⚠" : (row?.value ?? "—"), {
-            size: 11,
-            tabular: true,
-            noWrap: true,
-            maxW: 44,
-            truncate: row?.percent === undefined,
-            color: ink(
-              settings,
-              error ? "error" : row?.percent === undefined ? "value" : "percent",
-              row,
-            ),
-          }),
-          ...(bar ? [bar] : []),
-        ]);
+        const entry = ui.col(
+          {
+            w: 44,
+            align: "center",
+            gap: 3,
+            label: help,
+            help,
+            ...(edit
+              ? {}
+              : { onPress: toggle, hover: "surface-hover", radius: 4, cursor: "pointer" as const }),
+          },
+          [
+            ui.text(names[index], { size: 11, noWrap: true, color: ink(settings, "provider") }),
+            ui.text(error ? "⚠" : (row?.value ?? "—"), {
+              size: 11,
+              tabular: true,
+              noWrap: true,
+              maxW: 44,
+              truncate: row?.percent === undefined,
+              color: ink(
+                settings,
+                error ? "error" : row?.percent === undefined ? "value" : "percent",
+                row,
+              ),
+            }),
+            ...(bar ? [bar] : []),
+          ],
+        );
         return edit ? edit.provider(group, entry) : entry;
       }),
       ...(screen.message
@@ -228,9 +241,16 @@ export function rail(screen: Screen, toggle: () => void, edit?: PanelEditing) {
   );
 }
 
+// The shared side pane takes all space left over after chat. Constrain the
+// grid and its pinned bar layers together without resizing other panel tabs.
+const PANEL_WIDTH = 440;
+
 export function addPanel(desktop: Desktop) {
   const { ctx, layout, current } = desktop;
-  return ctx.AddPanel({
+  // Rune silently declines compact mode for a split or shared side pane.
+  // Keep a local rail until Rune confirms it, then follow native divider drags.
+  let localRail: Screen["preferences"] | undefined;
+  const panel = ctx.AddPanel({
     id: "quota",
     title: en["panel.tab"],
     icon: "window-analytics",
@@ -238,34 +258,62 @@ export function addPanel(desktop: Desktop) {
     render(view, props) {
       const screen = current(props);
       if (!screen?.sessionID || !screen.settings.sidebar.show) return null;
-      const { settings } = screen;
-      const mode = props.compact ? "compact" : "expanded";
-      const width = props.width && props.width > 0 ? Math.floor(props.width) : 320;
-      return view.Memo("quota-panel", screen.version + mode + width, () => {
-        const toggle = view.Handler(() => {
-          if (current(props)?.key === screen.key)
-            layout.SetPanelCompact("quota", mode !== "compact");
-        });
-        if (mode === "compact") return rail(screen, toggle);
-        return ui.col({ gap: 8, px: 12, py: 10, h: "full", w: "full", scrollY: true }, [
-          ui.row({ align: "center", justify: "between", w: "full" }, [
-            ui.row({ align: "center", onPress: toggle, label: "Collapse quota" }, [
-              ui.text(sidebarTitle(settings.words).replace("▼", "▾"), {
-                ...body,
-                weight: "semibold",
-                color: ink(settings, "title"),
-              }),
-            ]),
-            ui.button({
-              text: en["view.limits"],
-              size: "small",
-              variant: "ghost",
-              onPress: view.Handler(() => screen.open()),
-            }),
-          ]),
-          ...expanded(screen, width - 24),
-        ]);
-      });
+      const { settings, preferences } = screen;
+      if (props.compact || localRail !== preferences) localRail = undefined;
+      const compact = props.compact || localRail === preferences;
+      const width = Math.min(
+        PANEL_WIDTH,
+        props.width && props.width > 0 ? Math.floor(props.width) : 320,
+      );
+      return view.Memo(
+        "quota-panel",
+        screen.version + (compact ? ":rail:" : ":full:") + width,
+        () => {
+          const toggle = view.Handler(() => {
+            if (current(props)?.preferences !== preferences) return;
+            localRail = compact ? undefined : preferences;
+            layout.SetPanelCompact("quota", !compact);
+            panel.Refresh();
+          });
+          if (compact) return rail(screen, toggle);
+          const title = sidebarTitle(settings.words).replace("▼", "▾");
+          // A frame button keeps the configured title ink, which ui.button fixes to the theme.
+          const collapse = { key: "collapse", label: "Collapse quota", onPress: toggle };
+          const heading = ui.frame
+            ? ui.frame(
+                {
+                  ...collapse,
+                  role: "button",
+                  focusable: true,
+                  cursor: "pointer",
+                  hover: "surface-hover",
+                  radius: 4,
+                  px: 6,
+                  py: 3,
+                  keys: ["Enter"],
+                  onKey: toggle,
+                },
+                [ui.text(title, { ...body, weight: "semibold", color: ink(settings, "title") })],
+              )
+            : ui.button({ ...collapse, text: title, size: "small", variant: "ghost" });
+          return ui.col(
+            { gap: 8, px: 12, py: 10, h: "full", w: "full", maxW: PANEL_WIDTH, scrollY: true },
+            [
+              ui.row({ align: "center", justify: "between", w: "full" }, [
+                heading,
+                ui.button({
+                  text: en["view.limits"],
+                  size: "small",
+                  variant: "ghost",
+                  onPress: view.Handler(() => screen.open()),
+                }),
+              ]),
+              ...expanded(screen, width - 24),
+            ],
+          );
+        },
+      );
     },
   });
+  return panel;
 }

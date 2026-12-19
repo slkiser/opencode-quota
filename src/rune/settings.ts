@@ -78,6 +78,7 @@ function setting(
   rule: SettingRule,
   instant = false,
   compact = false,
+  anchor = key,
 ) {
   const state = screen.preferences;
   const draft = state.draft()!;
@@ -187,7 +188,7 @@ function setting(
   if (invalid !== undefined)
     controls.push(note(t("settings.invalid") + (control.kind === "color" ? " #rrggbb" : ""), true));
   return row(
-    key,
+    anchor,
     (draft.changedKeys().includes(key) ? "• " : "") + label,
     compact
       ? TUI_ONLY.has(key) || key === "toast.layout"
@@ -300,7 +301,7 @@ function renderPage(
       view,
       rules,
       actions(state, draft),
-      (key) => setting(screen, editors, key, rules[key], false, true),
+      (key, anchor) => setting(screen, editors, key, rules[key], false, true, anchor),
       target,
     ),
   );

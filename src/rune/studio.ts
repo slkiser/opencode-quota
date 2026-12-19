@@ -9,7 +9,7 @@ import { selectedItem, windowControl } from "./settings-tree.js";
 import { preview } from "./studio-preview.js";
 import { createStudio, studioFor, type Studio } from "./studio-state.js";
 import type { Screen } from "./surfaces.js";
-import { body, ui } from "./theme.js";
+import { ui } from "./theme.js";
 
 const titles = {
   sidebar: "Sidebar",
@@ -41,12 +41,15 @@ const parts: Record<Part, string> = {
 const button = (text: string, onPress: () => void, key?: string) =>
   ui.button({ text, onPress, key, variant: "ghost", size: "small" });
 
-function preset(s: Studio, name: PresetName, rules: Record<string, SettingRule>) {
+function preset(s: Studio, name: PresetName, rules: Record<string, SettingRule>, anchor?: string) {
   const key = "preset." + name;
   const draft = s.state.draft()!;
   const choices = PRESET_CHOICES[name];
   return ui.settingsRow(
-    { id: key, title: t(key) },
+    {
+      id: anchor ?? key,
+      title: name === "layout" ? "Layout preset" : name === "words" ? "Wording preset" : t(key),
+    },
     ui.select({
       key,
       label: t(key),
@@ -93,25 +96,6 @@ function overview(s: Studio) {
       ),
     );
   }
-  if (surface === "sidebar") {
-    const options: Part[] = ["title", "bar", "label", "percent", "reset", "session"];
-    nodes.push(
-      ui.settingsRow(
-        { id: "choose.part", title: "Edit element" },
-        ui.select({
-          key: "choose.part",
-          label: "Edit element",
-          placeholder: "Choose…",
-          maxW: 150,
-          options: options.map((value) => ({ value, label: parts[value] })),
-          onChange: ({ value }) => {
-            const part = options.find((key) => key === value);
-            if (part) s.select({ part });
-          },
-        }),
-      ),
-    );
-  }
   return nodes;
 }
 
@@ -121,7 +105,7 @@ export function customize(
   view: RuneView,
   rules: Record<string, SettingRule>,
   actions: RuneNode,
-  field: (key: string) => RuneNode,
+  field: (key: string, anchor?: string) => RuneNode,
   target?: string,
 ) {
   const s = createStudio(screen, rules, target);
@@ -162,12 +146,26 @@ export function customize(
       actions,
     ]),
   ]);
+  // Search scrolls to settingsRow ids. Reuse the first real control so
+  // section hits need no empty settings row above the toolbar.
+  const anchor =
+    target === "studio" ||
+    target === "editor." + surface ||
+    (target?.startsWith("section.") &&
+      SECTIONS.some(
+        (section) =>
+          "section." + section.id === target &&
+          (section.editor || section.preset || section.id === "places"),
+      ))
+      ? target
+      : undefined;
+  let title: string = titles[surface];
   const rows: RuneNode[] = [];
   function fields(keys: readonly string[]) {
     for (const key of keys) if (rules[key]) rows.push(field(key));
   }
   if (selection.state === "overview") {
-    fields([surface + ".show"]);
+    if (rules[surface + ".show"]) rows.push(field(surface + ".show", anchor));
     if (section.preset) rows.push(preset(s, section.preset, rules));
     rows.push(...windowControl(s), ...overview(s));
     fields(section.keys);
@@ -176,23 +174,20 @@ export function customize(
       rows.push(preset(s, "layout", rules), preset(s, "words", rules));
     } else if (surface === "statusLine") fields(["layout.separator", "words.onlyCurrentModel"]);
   } else {
-    const title =
+    title =
       selection.state === "colors"
         ? "All colors"
         : selection.target.item?.kind === "divider"
           ? "Divider"
           : parts[selection.target.part];
-    rows.push(
-      ui.row({ align: "center", gap: 8 }, [
-        ui.text(title, { ...body, weight: "semibold" }),
-        button("← Overview", s.overview),
-      ]),
-    );
     if (selection.state === "colors") {
       const keys = COLOR_ROLES.map((role) => "colors." + role);
       rows.push(
-        preset(s, "colors", rules),
-        button("Reset to OpenCode theme", () => reset(keys)),
+        preset(s, "colors", rules, anchor),
+        ui.settingsRow(
+          { id: "reset.colors", title: "Colors" },
+          button("Reset to OpenCode theme", () => reset(keys)),
+        ),
       );
       fields(keys);
     } else {
@@ -208,22 +203,18 @@ export function customize(
       if (surface !== "toast") fields(inspector(part, surface));
     }
   }
-  const anchor =
-    target === "studio" ||
-    (target?.startsWith("section.") &&
-      SECTIONS.some(
-        (section) =>
-          "section." + section.id === target &&
-          (section.editor || section.preset || section.id === "places"),
-      ))
-      ? target
-      : "editor." + surface;
+  const heading = ui.row({ align: "center", gap: 8 }, [
+    ui.text(title, { size: 13, lineHeight: 16, weight: "medium" }),
+    ...(selection.state === "overview" ? [] : [button("← Overview", s.overview)]),
+  ]);
   return ui.col({ w: "full", gap: 10, key: "studio" }, [
-    ui.settingsRow({ id: anchor, title: "Customize" }),
     toolbar,
     ui.row({ w: "full", align: "start", gap: 16, wrap: true }, [
       preview(s, editors, view),
-      ui.col({ minW: 288, grow: 1, shrink: true, gap: 6 }, rows),
+      ui.col({ key: "inspector", w: 288, minW: 288, grow: 1, shrink: true, gap: 12 }, [
+        heading,
+        ui.settingsList({ key: "inspector.rows", w: "full" }, rows),
+      ]),
     ]),
   ]);
 }

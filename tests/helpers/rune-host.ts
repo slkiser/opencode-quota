@@ -152,7 +152,11 @@ export function keyed(tree: Tree, key: string) {
   if (!found) throw new Error("Missing control " + key);
   return found;
 }
-export function host(initial: RuneSession | null = first, selectedServer: string | null = null) {
+export function host(
+  initial: RuneSession | null = first,
+  selectedServer: string | null = null,
+  composerDirectory = "",
+) {
   let session = initial;
   const routed = signal<RuneSession | undefined>();
   const updated = signal<RuneSession>();
@@ -178,6 +182,7 @@ export function host(initial: RuneSession | null = first, selectedServer: string
   const contribution = { Refresh: redraw, Withdraw: withdrawn };
   const visibility = signal<boolean>();
   const services: RuneServices = {
+    Composer: { Directory: () => composerDirectory },
     App: { VisibilityChanged: visibility },
     Servers: { Current: () => session?.serverId ?? selectedServer },
     Sessions: { Routed: () => session, RoutedChanged: routed, Changed: updated },
@@ -293,8 +298,11 @@ export function host(initial: RuneSession | null = first, selectedServer: string
     select: (options) => options,
     switch: (options) => options,
     field: (options) => options,
-    settingsRow: (options, control) => box(options, control ? [control] : []),
-    settingsList: box,
+    settingsRow: (options, control) => ({
+      ...box(options, control ? [control] : []),
+      kind: "settingsRow",
+    }),
+    settingsList: (options, rows) => ({ ...box(options, rows), kind: "settingsList" }),
     text: (text, options) => ({ text, ...options }),
     hex: (color) => ({ hex: color }),
   };

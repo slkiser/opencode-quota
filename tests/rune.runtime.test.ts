@@ -240,6 +240,104 @@ describe("shipped Rune window in a restricted VM", () => {
     h.dispose();
   });
 
+  it("collapses locally when Rune refuses to shrink a shared pane and expands on a rail press", async () => {
+    const app = await loaded(answer("Orchid"));
+    const full = app.render()!;
+    const collapse = full.children![0].children![0];
+    expect(collapse).toMatchObject({
+      role: "button",
+      focusable: true,
+      hover: "surface-hover",
+      label: "Collapse quota",
+    });
+    collapse.onPress!();
+    expect(app.compact).toHaveBeenCalledWith("quota", true);
+    const rail = app.render()!;
+    expect(rail.maxW).toBe(52);
+    expect(named(rail, "›")).toBeDefined();
+    rail.children![1].onPress!();
+    expect(app.compact).toHaveBeenLastCalledWith("quota", false);
+    expect(named(app.render()!, "▾ Quota left")).toBeDefined();
+    collapse.onPress!();
+    expect(named(app.render({ ...props, compact: true })!, "›")).toBeDefined();
+    // Native divider drag exits compact mode without a button press.
+    expect(named(app.render()!, "▾ Quota left")).toBeDefined();
+    app.route({ ...first, id: "next" });
+    collapse.onPress!();
+    expect(app.compact).toHaveBeenCalledTimes(3);
+    app.dispose();
+  });
+
+  it("keeps the inline grid responsive in narrow panes and caps the entire wide panel", async () => {
+    const app = await loaded(comparison({ "layout.barWidth": "fill" }));
+    const widths = [260, 340, 500, 900].map((width) => {
+      const panel = app.render({ ...props, width })!;
+      expect(panel).toMatchObject({ w: "full", maxW: 440 });
+      const bars = tracks(panel);
+      const size = Number(bars[0].w);
+      expect(bars.every((bar) => bar.w === size)).toBe(true);
+      expect(
+        size +
+          Number(named(panel, "5h").w) +
+          Number(named(panel, "38%").w) +
+          Number(named(panel, "3h").w) +
+          42,
+      ).toBe(Math.min(width, 440));
+      return size;
+    });
+    expect(widths[0]).toBeGreaterThan(0);
+    expect(widths[1] - widths[0]).toBe(80);
+    expect(widths[2]).toBe(widths[3]);
+    app.dispose();
+  });
+
+  it("retains local providers on the way to Settings while refreshing the folder without session events", async () => {
+    const app = host(first, "local", "/unrelated-draft");
+    const snapshot = { ...answer("Live local"), sessionID: first.id };
+    app.calls[0].finish(snapshot);
+    await settle();
+    app.route(null);
+    expect(app.call("snapshot")).toMatchObject({
+      input: {},
+      options: { directory: first.directory },
+    });
+    expect(app.title.show()?.label).toContain("Live local");
+    expect(app.render()).toBeNull();
+    app.page();
+    await settle();
+    app.call("settingsSchema").reply({ rules: SETTINGS_SCHEMA, path: "/tmp/settings.jsonc" });
+    await settle();
+    app.call("settings").reply(snapshot.settings);
+    await settle();
+    expect(named(app.page(), "Live local")).toBeDefined();
+    for (const call of app.calls.slice(1)) {
+      expect(call.options).toMatchObject({ server: "local", directory: first.directory });
+      expect(call.input).not.toHaveProperty("sessionID");
+    }
+    app.emit(
+      changed,
+      { snapshot: { ...answer("Old session", 2), sessionID: first.id } },
+      { directory: first.directory },
+    );
+    expect(named(app.page(), "Live local")).toBeDefined();
+    app.call("snapshot").finish(answer("Updated local", 3));
+    await settle();
+    expect(named(app.page(), "Updated local")).toBeDefined();
+    app.route({ ...first, id: "next", directory: "/two" });
+    expect(app.title.show()).toBeNull();
+    expect(app.call("snapshot").options).toMatchObject({ directory: "/two" });
+    app.dispose();
+  });
+
+  it("uses the local composer folder on initial Home, never a remote draft folder", () => {
+    const local = host(null, "local", "/draft");
+    expect(local.call("snapshot").options).toMatchObject({ directory: "/draft" });
+    local.dispose();
+    const remote = host(null, "ssh:remote", "/private");
+    expect(remote.call("snapshot").options).not.toHaveProperty("directory");
+    remote.dispose();
+  });
+
   it("uses native compact mode and invalidates the panel memo on each toggle", async () => {
     const h = host();
     h.calls[0].finish(answer("Active"));
@@ -1064,6 +1162,38 @@ function sharedWindows() {
 }
 
 describe("Rune Customize", () => {
+  it("keeps Customize controls in a native card with its heading and navigation above the rows", async () => {
+    const app = await studio();
+    const inspector = () => keyed(app.page(), "inspector");
+    const studioRows = () =>
+      nodes(keyed(app.page(), "studio")).filter((n) => n.kind === "settingsRow");
+    const card = () => keyed(inspector(), "inspector.rows");
+    expect(studioRows().some((n) => n.title === "Edit element" || n.title === "Customize")).toBe(
+      false,
+    );
+    expect(card().kind).toBe("settingsList");
+    expect(card().children!.map((n) => n.id)).toEqual(studioRows().map((n) => n.id));
+    expect(card().children![0].title).toBe("Show");
+    expect(keyed(card(), "preset.layout")).toBeDefined();
+    expect(keyed(card(), "preset.words")).toBeDefined();
+    expect(named(inspector().children![0], "Sidebar")).toBeDefined();
+    named(app.page(), "Edit title").onPress!();
+    expect(keyed(card(), "colors.title")).toBeDefined();
+    named(inspector().children![0], "← Overview").onPress!();
+    const bar = nodes(app.page()).find((n) => n.key?.startsWith("inspect.bar."))!;
+    bar.onPress!();
+    expect(named(inspector().children![0], "Progress bar")).toBeDefined();
+    named(inspector().children![0], "← Overview").onPress!();
+    named(app.page(), "All colors").onPress!();
+    expect(named(inspector().children![0], "All colors")).toBeDefined();
+    expect(named(inspector().children![0], "← Overview")).toBeDefined();
+    expect(card().children!.every((n) => n.kind === "settingsRow")).toBe(true);
+    const ids = card().children!.map((n) => n.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(nodes(app.page("studio")).find((n) => n.id === "studio")?.title).toBe("Show");
+    app.dispose();
+  });
+
   it("sizes keyboard frames for expanded providers, quota rows, dividers and compact providers", async () => {
     const app = await studio();
     named(app.page(), "+ Divider").onPress!();
