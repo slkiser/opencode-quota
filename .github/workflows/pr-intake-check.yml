@@ -53,14 +53,15 @@ jobs:
 
             // Match local references in the description, ignoring template instructions.
             const body = (pullRequest.body ?? "").replace(/<!--[\s\S]*?-->/g, "").replace(/\r/g, "");
+            const linkTargets = body.replace(/\[[^\]\n]*\]\(([^)\n]+)\)/g, " $1 ");
             const references = /(?:^|[\s([])(?:(?:fixes|refs)\s+#|https:\/\/github\.com\/slkiser\/opencode-quota\/issues\/)([1-9]\d*)\b/gi;
-            const numbers = new Set(Array.from(body.matchAll(references), (match) => Number(match[1])));
+            const numbers = new Set(Array.from(linkTargets.matchAll(references), (match) => Number(match[1])));
             async function eligibleIssue(issue_number) {
               try {
                 const { data: issue } = await github.rest.issues.get({ ...context.repo, issue_number });
                 // A transferred issue can redirect to another repository.
                 if (issue.repository_url?.toLowerCase() !== "https://api.github.com/repos/slkiser/opencode-quota") return;
-                if (!issue.pull_request && !issue.labels.some(({ name }) => name === "needs info")) return issue;
+                if (!issue.pull_request && !issue.labels.some(({ name }) => ["needs info", "stale"].includes(name.toLowerCase()))) return issue;
               } catch (error) {
                 if (error.status !== 404 && error.status !== 410) throw error;
               }
@@ -92,7 +93,7 @@ jobs:
             }
             if (!linked) {
               if (!docsOnly) {
-                missing.push("Link an issue in slkiser/opencode-quota without `needs info` using `Fixes #<number>` or `Refs #<number>`.");
+                missing.push("Link an issue in slkiser/opencode-quota without `needs info` or `stale` using `Fixes #<number>` or `Refs #<number>`.");
               } else {
                 const explanation = body.split("\n").filter((line) =>
                   !/^\s*(?:#|[-*]?\s*(?:OpenCode version tested:|pnpm verify:|Not applicable|Nothing visible))/i.test(line)

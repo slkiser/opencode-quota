@@ -357,6 +357,38 @@ describe("GitHub workflows", () => {
     expect(await checkIssue({ body: short + "\nOpenCode 1", labels })).toEqual([]);
   });
 
+  it("checks title and typed length when inferring a category", async () => {
+    const short = formBody(
+      forms.bug!.map(([key, value]) => [key, value === "OpenCode 2" ? value : "x"]),
+    );
+    for (const fixture of [{ body: bugBody, title: "x" }, { body: short }]) {
+      const calls = await checkIssue(fixture);
+      expect(calls).toEqual([add("bug"), add(info), ask]);
+      expect(calls[2]?.body).toContain(thin);
+      expect(calls[2]?.body).toContain(fixture.title ? "title" : "40");
+    }
+  });
+
+  it("ignores required headings inside fenced logs", async () => {
+    for (const fence of ["```", "~~~"]) {
+      const body = bugBody
+        .replace("### What went wrong?", "### Logs\n" + fence + "text\n### What went wrong?")
+        .replace("### How can", fence + "\n### How can");
+      const calls = await checkIssue({ body, labels: ["bug"] });
+      expect(calls[1]?.body).toContain("What went wrong?");
+    }
+  });
+
+  it("clears bot labels even when the warning is missing", async () => {
+    const fixture = {
+      body: bugBody,
+      labels: ["bug", info, "stale"],
+      events: [added(), added("stale")],
+    };
+    expect(await checkIssue(fixture)).toEqual([remove(info), remove("stale")]);
+    expect(await checkIssue({ ...fixture, events: [] })).toEqual([]);
+  });
+
   it("asks once for a complete form on open, edit or reopen, including ambiguous or inexact headings", async () => {
     for (const action of ["opened", "edited", "reopened"]) {
       for (const body of [
@@ -400,9 +432,11 @@ describe("GitHub workflows", () => {
       };
       const inferred = category.length ? [] : [add("bug")];
       expect(await checkIssue(fixed)).toEqual([...inferred, remove(info), remove("stale")]);
-      expect(await checkIssue({ ...fixed, comments: [comment(marker, "someone")] })).toEqual(
-        inferred,
-      );
+      expect(await checkIssue({ ...fixed, comments: [comment(marker, "someone")] })).toEqual([
+        ...inferred,
+        remove(info),
+        remove("stale"),
+      ]);
       expect(
         await checkIssue({ ...fixed, events: [...fixed.events, added(info, "maintainer")] }),
       ).toEqual([...inferred, remove("stale")]);
@@ -605,6 +639,33 @@ describe("GitHub workflows", () => {
       expect(await checkPr(fixture)).toEqual([add(info), ask]);
       expect(await labelPr(fixture)).toEqual([]);
     }
+  });
+
+  it("ignores foreign Markdown captions and uses local destinations in both PR jobs", async () => {
+    const foreign = {
+      linked,
+      body: "[Fixes #12](https://github.com/other/repo/issues/12)\n" + proof,
+    };
+    expect(await checkPr(foreign)).toEqual([add(info), ask]);
+    expect(await labelPr(foreign)).toEqual([]);
+    const local = {
+      linked,
+      body: "[issue](https://github.com/slkiser/opencode-quota/issues/12)\n" + proof,
+    };
+    expect(await checkPr(local)).toEqual([]);
+    expect(await labelPr(local)).toEqual([add("feature")]);
+  });
+
+  it("rejects stale links and accepts closed upstream blockers in both PR jobs", async () => {
+    const stale = { ...complete, linked: { 12: { labels: ["feature", "stale"] } } };
+    expect(await checkPr(stale)).toEqual([add(info), ask]);
+    expect(await labelPr(stale)).toEqual([]);
+    const closed = {
+      ...complete,
+      linked: { 12: { state: "closed", labels: ["feature", "blocked: upstream"] } },
+    };
+    expect(await checkPr(closed)).toEqual([]);
+    expect(await labelPr(closed)).toEqual([add("feature")]);
   });
 
   it("exempts only explained documentation changes and checks both sides of renames", async () => {
