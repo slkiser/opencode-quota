@@ -66,6 +66,8 @@ export type ToastHost = {
   display: (snapshot?: QuotaSnapshot) => SurfaceSettings;
   /** The terminal's columns, which a toast's width follows. */
   terminalWidth: () => number;
+  /** Let the settings window make room for a preview while OpenCode draws it. */
+  previewVisible?: (visible: boolean) => void;
   quota: Pick<QuotaClient, "refresh" | "snapshot">;
   /** Subagent (child) sessions never show quota toasts. */
   isChildSession: (sessionID: string) => boolean;
@@ -89,7 +91,7 @@ export type Toasts = {
    * The Toast page's preview: the toast a turn would show in `sessionID` now. It replaces the
    * page's earlier preview and stays open until `closePreview` or another toast (see above).
    */
-  preview(sessionID: string): void;
+  preview(sessionID: string, intent?: "test"): void;
   /**
    * The Toast page closed: closes its preview, when that is still the toast on screen. A copy
    * that OpenCode holds back still shows (see above).
@@ -231,8 +233,10 @@ export function createToasts(host: ToastHost): Toasts {
       open.shown = open.next;
       open.next = undefined;
     }
+    const visible = open.shown?.onScreen() ?? false;
+    host.previewVisible?.(visible);
     if (open.next === undefined) {
-      if (!open.shown?.onScreen()) return;
+      if (!visible) return;
       open.next = host.show({ ...open.toast, duration: PREVIEW_COPY_MS }, open.lines);
     }
     open.timer = setTimeout(() => keepPreview(open), PREVIEW_STEP_MS);
@@ -244,6 +248,7 @@ export function createToasts(host: ToastHost): Toasts {
     preview = undefined;
     if (!open) return;
     clearTimeout(open.timer);
+    host.previewVisible?.(false);
     if (!open.shown?.onScreen() && !open.next?.onScreen()) return;
     host.show({ ...open.toast, duration: PREVIEW_CLOSE_MS }, open.lines);
   }
@@ -302,10 +307,13 @@ export function createToasts(host: ToastHost): Toasts {
       showNotices();
     },
 
-    preview(sessionID) {
+    preview(sessionID, intent) {
       const snapshot = host.quota.snapshot(sessionID);
       const display = host.display(snapshot);
-      const lines = snapshot && display.toast.show ? toastLines(quotaInput(snapshot, display)) : [];
+      const lines =
+        snapshot && (display.toast.show || intent === "test")
+          ? toastLines(quotaInput(snapshot, display))
+          : [];
       const message = lines.map(lineText).join("\n");
       if (!message) {
         closePreview();

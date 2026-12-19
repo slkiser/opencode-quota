@@ -17,7 +17,7 @@
  */
 import { Plugin } from "@opencode/plugin/tui";
 import type { JSX } from "@opentui/solid";
-import { getOwner, type Owner, onCleanup, Show } from "solid-js";
+import { createSignal, getOwner, type Owner, onCleanup, Show } from "solid-js";
 import { OLD_USAGE_COMMANDS, parseUsageArguments, type UsageRange } from "../core/usage-ranges.js";
 import { QuotaRpc } from "../rpc.js";
 import {
@@ -131,7 +131,9 @@ const plugin = Plugin.define({
       owner: () => appOwner,
       root: () => api.renderer.root,
     });
+    const [previewOpen, setPreviewOpen] = createSignal(false);
     const toasts = createToasts({
+      previewVisible: setPreviewOpen,
       show: showToast,
       display: display.shown,
       terminalWidth: () => api.renderer.width,
@@ -144,6 +146,7 @@ const plugin = Plugin.define({
       display: display.shown,
       quota,
       editing: settings,
+      previewOpen,
     };
     const quotaWindow = createQuotaWindow(api, host, settings);
     /** `/quota_usage [range]`: the Usage tab, on the typed range or Today; a wrong range says why. */

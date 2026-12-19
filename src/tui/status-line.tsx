@@ -20,7 +20,7 @@ import {
   statusLineWidth,
   statusMarkers,
 } from "../view/text.js";
-import { LineText, type SurfaceHost } from "./sidebar.js";
+import { EDITING_NOTE, LineText, type SurfaceHost } from "./sidebar.js";
 import { roleColor } from "./theme.js";
 
 /**
@@ -70,6 +70,7 @@ export function StatusLine(props: {
     const snapshot = host.quota.snapshot(props.sessionID);
     return snapshot && statusLineInput(snapshot, display(), nowMs());
   };
+  const quiet = () => host.editing.studioSurface?.() === "statusLine";
   const big = () => display().statusLine.detail === "one";
   const layout = () => {
     const current = input();
@@ -88,6 +89,7 @@ export function StatusLine(props: {
     return line ? columnsOf(lineText(line)) : 0;
   };
   const basis = () => {
+    if (quiet()) return columnsOf(EDITING_NOTE) + 1;
     const current = input();
     if (!current || current.groups.length === 0) return 0;
     // One spare column, like `room` below.
@@ -128,7 +130,7 @@ export function StatusLine(props: {
       flexShrink={1}
       flexBasis={basis()}
       minWidth={0}
-      maxWidth={display().statusLine.width || undefined}
+      maxWidth={quiet() ? undefined : display().statusLine.width || undefined}
       overflow="hidden"
       onSizeChange={function (this: BoxRenderable) {
         // In OpenCode's footer the box can end up one column narrower than measured here
@@ -137,6 +139,7 @@ export function StatusLine(props: {
         const row = this.parent?.width ?? 0;
         queueMicrotask(() => {
           setRoom(width);
+          if (width > 0 && props.sessionID) host.editing.measureSurface?.("statusLine", width);
           setRowWidth(row);
         });
       }}
@@ -146,7 +149,7 @@ export function StatusLine(props: {
         if (direction === "up" || direction === "left") step(-1);
       }}
     >
-      <Show when={big() ? input() : undefined}>
+      <Show when={!quiet() && big() ? input() : undefined}>
         {(current: () => StatusInput) => (
           // The room is 0 until OpenCode measures the box; until then the line is drawn whole.
           <Show when={bigStatusLine(current(), room() || undefined)}>
@@ -156,7 +159,7 @@ export function StatusLine(props: {
           </Show>
         )}
       </Show>
-      <Show when={layout()}>
+      <Show when={!quiet() ? layout() : undefined}>
         {(current: () => StatusLayout) => (
           <>
             <Show when={statusMarkers(current()).before}>
@@ -197,6 +200,11 @@ export function StatusLine(props: {
             </Show>
           </>
         )}
+      </Show>
+      <Show when={quiet()}>
+        <text fg={host.theme().text.muted} selectable={false} wrapMode="none">
+          {EDITING_NOTE}
+        </text>
       </Show>
     </box>
   );
