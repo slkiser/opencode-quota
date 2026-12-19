@@ -9,6 +9,7 @@ import type {
   RuneNode,
   RuneView,
   RuneBox,
+  RuneDrop,
   RuneUI,
   RuneProps,
   RuneServices,
@@ -77,9 +78,14 @@ type Call = {
 };
 export type Tree = RuneBox & {
   kind?: string;
+  data?: string;
+  group?: string;
+  onDrop?(event: RuneDrop): void;
+  onKey?(event: { keyName?: string }): void;
   id?: string;
   title?: string;
   description?: string;
+  color?: string | object;
   weight?: string;
   value?: string;
   options?: { value: string; label: string }[];
@@ -118,6 +124,10 @@ function editor(initial = "") {
     FocusChanged,
     Text: () => text,
     Focused: () => focused,
+    Focus() {
+      focused = true;
+      FocusChanged.emit(true);
+    },
     Version: () => text.length,
     SetText(next: string) {
       text = next;
@@ -156,6 +166,7 @@ export function host(initial: RuneSession | null = first, selectedServer: string
     togglePanel = vi.fn(),
     refreshDialog = vi.fn();
   const editors: ReturnType<typeof editor>[] = [];
+  let settingsOpen = false;
   let settings!: Spec<"AddSettingsPage">;
   const show = vi.fn((_spec: Parameters<RuneServices["Toast"]["Show"]>[0]) => ({
     Dismiss: vi.fn(),
@@ -165,7 +176,9 @@ export function host(initial: RuneSession | null = first, selectedServer: string
   const redraw = vi.fn();
   const withdrawn = vi.fn();
   const contribution = { Refresh: redraw, Withdraw: withdrawn };
+  const visibility = signal<boolean>();
   const services: RuneServices = {
+    App: { VisibilityChanged: visibility },
     Servers: { Current: () => session?.serverId ?? selectedServer },
     Sessions: { Routed: () => session, RoutedChanged: routed, Changed: updated },
     Server: {
@@ -221,7 +234,16 @@ export function host(initial: RuneSession | null = first, selectedServer: string
     },
     AddSettingsPage(spec) {
       settings = spec;
-      return contribution;
+      return {
+        ...contribution,
+        Refresh() {
+          redraw();
+          if (settingsOpen)
+            void Promise.resolve().then(() => {
+              if (settingsOpen && settings === spec) spec.render(view, {});
+            });
+        },
+      };
     },
     AddPanel(spec) {
       panel = spec;
@@ -259,6 +281,9 @@ export function host(initial: RuneSession | null = first, selectedServer: string
   };
   const box = (options: RuneBox, children: RuneNode[]) => ({ ...options, children });
   const ui: RuneUI = {
+    dragItem: (options, children) => ({ ...options, children, kind: "dragItem" }),
+    dropZone: (options, children) => ({ ...options, children, kind: "dropZone" }),
+    frame: (options, children) => ({ ...options, children, kind: "frame" }),
     box: (options, children = []) => ({ ...box(options, children), kind: "box" }),
     divider: (options) => ({ ...options, kind: "divider" }),
     row: (options, children) => ({ ...box(options, children), kind: "row" }),
@@ -334,8 +359,15 @@ export function host(initial: RuneSession | null = first, selectedServer: string
     openSettings,
     togglePanel,
     refreshDialog,
-    page: (target?: string) => settings.render(view, { target }) as Tree,
-    actions: () => settings.renderActions(view) as Tree,
+    page(target?: string) {
+      settingsOpen = true;
+      return settings.render(view, { target }) as Tree;
+    },
+    closeSettings() {
+      settingsOpen = false;
+    },
+    visibility,
+    actions: () => keyed(settings.render(view, {}) as Tree, "studio.actions"),
     call(method: string) {
       const call = calls.filter((item) => item.method === method).at(-1);
       if (!call) throw new Error("Missing RPC " + method);

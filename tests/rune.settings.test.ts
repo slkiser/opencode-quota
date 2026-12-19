@@ -46,7 +46,9 @@ async function loaded(values: Record<string, unknown> = {}, file = path) {
   h.call("status").reply({ text: "Local setup report" });
   h.call("noticeList").reply({ notices: [{ id: "test", message: "Current notice" }] });
   await settle();
-  const control = (key: string) => keyed(h.page(), key);
+  const control = (key: string) =>
+    nodes(h.page()).find((node) => node.key === key) ??
+    keyed(h.page(key.replace(/\.hex$/u, "")), key);
   const save = () => named(h.actions(), "Save").onPress!();
   const patch = () => h.call("saveSettings").input;
   return { ...h, saved, control, save, patch };
@@ -58,9 +60,13 @@ describe("Rune settings", () => {
     h.commands.settings.run();
     expect(h.openSettings).toHaveBeenCalledWith("quota");
     expect(h.settings.id).toBe("quota");
-    const rows = new Set(nodes(h.page()).map((item) => item.id));
-    for (const section of SECTIONS) expect(rows.has("section." + section.id)).toBe(true);
+    // The host supplies the search target before looking for its row in the active inspector.
+    for (const section of SECTIONS) {
+      const rows = new Set(nodes(h.page("section." + section.id)).map((item) => item.id));
+      expect(rows.has("section." + section.id)).toBe(true);
+    }
     for (const entry of h.settings.entries) {
+      const rows = new Set(nodes(h.page(entry.id)).map((item) => item.id));
       expect(typeof entry.keywords).toBe("string");
       expect(rows.has(entry.id), entry.id).toBe(true);
     }
@@ -162,10 +168,22 @@ describe("Rune settings", () => {
       snapshot.providers[0].rows[0].id = id;
       h.emit(changed, { snapshot }, { directory: "/one" });
       const page = h.page();
-      expect(keyed(page, "editor.sidebar." + id + ".name").editor).toBeDefined();
+      expect(keyed(page, "inspect.label." + id).onPress).toBeDefined();
       expect(keyed(page, "colors.good.hex").editor).toBe(focused);
       expect(focused.Focused()).toBe(true);
       expect(focused.Text()).toBe("#123456");
+      expect(h.editors.length).toBeLessThanOrEqual(count + 2);
+      expect(subscriptions()).toBe(nodes(page).filter((node) => node.editor).length * 3);
+    }
+    for (let revision = 12; revision <= 21; revision++) {
+      const snapshot = answer("OpenAI", revision);
+      snapshot.settings = h.saved;
+      const id = "openai.row" + revision;
+      snapshot.providers[0].rows[0].id = id;
+      h.emit(changed, { snapshot }, { directory: "/one" });
+      keyed(h.page(), "inspect.label." + id).onPress!();
+      const page = h.page();
+      expect(keyed(page, "editor.sidebar." + id + ".name").editor).toBeDefined();
       expect(h.editors.length).toBeLessThanOrEqual(count + 2);
       expect(subscriptions()).toBe(nodes(page).filter((node) => node.editor).length * 3);
     }
@@ -246,18 +264,24 @@ describe("Rune settings", () => {
   });
   it("moves and hides rows, keeps custom names on reset, picks provider windows and applies presets", async () => {
     const h = await loaded();
+    h.control("inspect.label.openai.week").onPress!();
     h.control("editor.sidebar.openai.week.down").onPress!();
     expect(
       nodes(h.page())
-        .filter((n) => n.id?.startsWith("editor.sidebar.openai."))
-        .map((n) => n.id),
+        .filter((n) => n.kind === "dragItem" && n.group === "row:openai")
+        .map((n) => "editor.sidebar." + n.data!.slice("row:".length)),
     ).toEqual(["editor.sidebar.openai.short", "editor.sidebar.openai.week"]);
     h.control("editor.sidebar.openai.week.name").editor!.type("Weekly cap");
+    h.control("inspect.label.openai.short").onPress!();
     h.control("editor.sidebar.openai.short").onChange!({ checked: false });
     expect(h.control("editor.sidebar.openai.short").checked).toBe(false);
     h.control("reset.sidebar").onPress!();
+    h.control("inspect.label.openai.short").onPress!();
     expect(h.control("editor.sidebar.openai.short").checked).toBe(true);
+    h.control("flip").onPress!();
+    h.control("inspect.provider.openai").onPress!();
     h.control("editor.collapsed.openai.window").onChange!({ value: "week" });
+    h.control("surface.statusLine").onPress!();
     h.control("editor.statusLine.all").onChange!({ value: "five_hour" });
     h.control("preset.words").onChange!({ value: "short" });
     h.save();
@@ -291,9 +315,10 @@ describe("Rune settings", () => {
   it("previews scroll timing and turn notifications, then reverts both on discard", async () => {
     const h = await loaded();
     const timers = vi.getTimerCount();
-    h.control("statusLine.autoScrollSeconds").editor!.type("4");
-    expect(vi.getTimerCount()).toBe(timers + 1);
     h.control("toast.afterReply").onChange!({ value: "always" });
+    expect(vi.getTimerCount()).toBe(timers + 1);
+    h.control("statusLine.autoScrollSeconds").editor!.type("4");
+    expect(vi.getTimerCount()).toBe(timers + 2);
     h.emit("session.execution.succeeded", { sessionID: "a" });
     h.call("refresh").finish({ ...answer("OpenAI", 2), settings: h.saved });
     await settle();

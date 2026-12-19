@@ -35,6 +35,7 @@ export type Screen = Scope & {
   move(page: number): void;
   open(tab?: "limits" | "cost" | "tokens"): void;
   refresh(): void;
+  testToast(description: string, seconds: number): void;
   activity: "idle" | "refreshing";
 } & (
     | { state: "loading"; message: string; snapshot?: undefined }
@@ -275,32 +276,48 @@ export function createWindowToasts(ctx: RuneContext) {
     allFailKey: () => route?.scope.directory ?? "",
     show({ title, message, variant, duration }, _lines, input) {
       if (!route) return;
-      const handle = toast.Show({
-        title: title ?? en["toast.title"],
-        description: input ? toastSentences(input).join("\n") : message,
-        actions: [
-          {
-            label: "Open quota",
-            run() {
-              if (pending.has(dismiss) && route?.active()) ctx.GetService("Dialog").Open("quota");
-            },
-          },
-        ],
-        duration: duration / 1000,
-        variant: variant === "success" ? "success" : variant === "info" ? "default" : "error",
-      });
-      // Desktop ignores duration and keeps error toasts until explicitly dismissed.
-      const dismiss = () => {
-        pending.delete(dismiss);
-        clearTimeout(timer);
-        handle.Dismiss();
-      };
-      const timer = setTimeout(dismiss, duration);
-      pending.add(dismiss);
+      show(
+        title ?? en["toast.title"],
+        input ? toastSentences(input).join("\n") : message,
+        duration,
+        variant === "success" ? "success" : variant === "info" ? "default" : "error",
+      );
     },
   });
+  function show(
+    title: string,
+    description: string,
+    duration: number,
+    variant: "success" | "default" | "error",
+  ) {
+    const handle = toast.Show({
+      title,
+      description,
+      actions: [
+        {
+          label: "Open quota",
+          run() {
+            if (pending.has(dismiss) && route?.active()) ctx.GetService("Dialog").Open("quota");
+          },
+        },
+      ],
+      duration: duration / 1000,
+      variant,
+    });
+    // Desktop ignores duration and keeps error toasts until explicitly dismissed.
+    const dismiss = () => {
+      pending.delete(dismiss);
+      clearTimeout(timer);
+      handle.Dismiss();
+    };
+    const timer = setTimeout(dismiss, duration);
+    pending.add(dismiss);
+  }
 
   return {
+    test(description: string, seconds: number) {
+      show(en["toast.title"], description, seconds * 1000, "default");
+    },
     notices(value: QuotaSnapshot) {
       if (!route) return;
       route.folder.latest = value;

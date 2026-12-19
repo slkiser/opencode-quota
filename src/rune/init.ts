@@ -102,7 +102,8 @@ export default plugin.defineWindow((ctx) => {
       quota,
       () => {
         const draft = preferences.draft();
-        if (draft?.saved()) syncScroll(Number(draft.value("statusLine.autoScrollSeconds")) || 0);
+        if (draft?.saved())
+          syncScroll(Number(preferences.preview()?.["statusLine.autoScrollSeconds"]) || 0);
         invalidate();
       },
       active,
@@ -148,6 +149,9 @@ export default plugin.defineWindow((ctx) => {
         preferences,
         dialog: quotaDialog,
         settings: surfaceSettings(snapshot, preferences.preview()),
+        testToast(description: string, seconds: number) {
+          if (active()) toasts.test(description, seconds);
+        },
         page,
         move,
         refresh,

@@ -44,6 +44,9 @@ export type RuneLayout = {
   maxW?: number;
 };
 export type RuneBox = RuneLayout & {
+  hoverGroup?: boolean;
+  revealOnHover?: boolean;
+  onHover?: (event: { entered?: boolean }) => void;
   opacity?: number;
   gap?: number;
   wrap?: boolean;
@@ -64,6 +67,7 @@ export type RuneEditor = {
   Text(): string;
   SetText(text: string): void;
   Focused(): boolean;
+  Focus(): void;
   Blur(): void;
   Version(): number;
   Changed: RuneSignal<string>;
@@ -71,7 +75,21 @@ export type RuneEditor = {
   FocusChanged: RuneSignal<boolean>;
 };
 export type RuneEntry = { id: string; title: string; description?: string; keywords?: string };
+export type RuneDrop = {
+  group?: string;
+  data?: string;
+  placement?: "before" | "inside" | "after";
+};
 export type RuneUI = {
+  dragItem?(props: RuneLayout & { group: string; data: string }, children: RuneNode[]): RuneNode;
+  dropZone?(
+    props: RuneLayout & { group: string; onDrop(event: RuneDrop): void },
+    children: RuneNode[],
+  ): RuneNode;
+  frame?(
+    props: RuneBox & { keys: string[]; onKey(event: { keyName?: string }): void },
+    children: RuneNode[],
+  ): RuneNode;
   switch(
     props: RuneLayout & {
       checked: boolean;
@@ -141,6 +159,7 @@ export type RunePill = {
 };
 export type RuneRender = (view: RuneView, props: RuneProps) => RuneNode | null;
 export type RuneServices = {
+  App: { VisibilityChanged?: RuneSignal<boolean> };
   Server: RuneServer;
   Servers: { Current(): string | null };
   Sessions: {
@@ -180,7 +199,7 @@ export type RuneContext = {
     icon: string;
     entries: RuneEntry[];
     render(view: RuneView, props: { target?: string }): RuneNode | null;
-    renderActions(view: RuneView): RuneNode | null;
+    renderActions?(view: RuneView): RuneNode | null;
   }): RuneContribution;
   AddPanel(spec: {
     id: string;

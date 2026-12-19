@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { QuotaSnapshot } from "../src/core/types.js";
+import { SETTINGS_SCHEMA } from "../src/settings/schema.js";
 import { columnsOf } from "../src/view/columns.js";
 import { providerSnapshot, quotaRow } from "./helpers/fake-answers.js";
 import {
@@ -1036,4 +1037,358 @@ it("uses compact aliases for external providers by suffix or display name", asyn
   const groups = h.render({ ...props, width: 52, compact: true })!.children!.slice(1);
   expect(groups.map((group) => group.children![0].text)).toEqual(["GH", "OAI", "ANT", "Gem", "DS"]);
   h.dispose();
+});
+
+async function studio(snapshot = comparison()) {
+  const app = await loaded(snapshot);
+  app.page();
+  await settle();
+  app.call("settingsSchema").reply({ rules: SETTINGS_SCHEMA, path: "/tmp/settings.jsonc" });
+  await settle();
+  app.call("settings").reply(snapshot.settings);
+  await settle();
+  app.call("status").reply({ text: "Local setup report" });
+  app.call("noticeList").reply({ notices: [] });
+  await settle();
+  return app;
+}
+
+describe("Rune Customize Studio", () => {
+  it("reverts the live panel, rail and strip when the settings page closes without saving", async () => {
+    const app = await studio(comparison({ "statusLine.detail": "full" }));
+    keyed(app.page("layout.bar"), "layout.bar").onChange!({ value: "rounded-blocks" });
+    const radii = () =>
+      [
+        app.render(),
+        app.render({ ...props, compact: true }),
+        app.strip({ ...props, width: 800 }),
+      ].map((tree) => tracks(tree)[0].radius);
+    expect(radii()).toEqual([3, 3, 3]);
+    expect(tracks(app.page())[0].radius).toBe(3);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(radii()).toEqual([3, 3, 3]);
+    app.closeSettings();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(radii()).toEqual([1, 1, 1]);
+    app.page();
+    await settle();
+    expect(radii()).toEqual([3, 3, 3]);
+    named(app.actions(), "Discard").onPress!();
+    named(app.actions(), "Discard").onPress!();
+    expect(radii()).toEqual([1, 1, 1]);
+    expect(app.calls.some((call) => call.method === "saveSettings")).toBe(false);
+    app.dispose();
+  });
+
+  it("opens a search hit once, keeps manual navigation and distinguishes minimization from closing", async () => {
+    const app = await studio();
+    expect(app.settings.entries.find((entry) => entry.id === "studio")?.keywords).toContain(
+      "divider",
+    );
+    const target = "layout.evenUse";
+    keyed(app.page(target), target).onChange!({ checked: false });
+    named(app.page(target), "← Overview").onPress!();
+    expect(keyed(app.page(target), "sidebar.show").checked).toBe(true);
+    keyed(app.page(target), "sidebar.show").onChange!({ checked: false });
+    app.visibility.emit(false);
+    app.closeSettings();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(app.render()).toBeNull();
+    app.visibility.emit(true);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(app.render()).not.toBeNull();
+    app.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("uses native, scoped drag payloads, respecting hidden and offline slots and row owners", async () => {
+    const app = await studio(
+      comparison({ "sidebar.providerOrder": ["openai", "offline", "other"] }),
+    );
+    const drop = (
+      source: string,
+      target: string,
+      placement: "before" | "inside" | "after" = "inside",
+    ) => {
+      const page = app.page();
+      const drag = keyed(page, "drag." + source);
+      const zone = keyed(page, target);
+      expect(drag.kind).toBe("dragItem");
+      expect(zone.kind).toBe("dropZone");
+      zone.onDrop!({ data: drag.data, group: drag.group, placement });
+    };
+    expect(
+      named(app.page(), "Saved while offline: offline (keeps its spot when back)"),
+    ).toBeDefined();
+    expect(keyed(app.page(), "drag.provider:other").group).toBe("provider");
+    expect(keyed(app.page(), "drag.row:openai.week").group).toBe("row:openai");
+    drop("row:openai.week", "drop.row.other.other.week");
+    expect(named(app.actions(), "Save").disabled).toBe(true);
+    drop("row:openai.week", "drop.row.openai.openai.short", "before");
+    expect(
+      nodes(app.render())
+        .filter((n) => n.text?.endsWith("%"))
+        .map((n) => n.text),
+    ).toEqual(["82%", "38%", "12%"]);
+    drop("provider:openai", "drop.provider.other", "after");
+    expect(
+      nodes(app.render())
+        .filter((n) => n.text?.endsWith("%"))
+        .map((n) => n.text),
+    ).toEqual(["12%", "82%", "38%"]);
+    drop("provider:other", "hidden.provider");
+    expect(JSON.stringify(app.render())).not.toContain("Orchid");
+    drop("provider:other", "drop.provider.openai");
+    expect(named(app.render()!, "Orchid")).toBeDefined();
+    drop("row:openai.short", "hidden.row.openai");
+    expect(JSON.stringify(app.render())).not.toContain("38%");
+    keyed(app.page(), "editor.sidebar.openai.short").onChange!({ checked: true });
+    expect(named(app.render()!, "38%")).toBeDefined();
+    named(app.actions(), "Save").onPress!();
+    expect(app.call("saveSettings").input).toEqual({
+      patch: {
+        sidebar: {
+          providerOrder: ["other", "offline", "openai"],
+          rowOrder: { openai: ["openai.week", "openai.short"] },
+        },
+      },
+    });
+    app.dispose();
+  });
+
+  it("inserts independent dividers, drags, colors and removes them, then discards", async () => {
+    const app = await studio();
+    const lines = () => nodes(app.render()).filter((node) => node.kind === "divider");
+    named(app.page(), "+ Divider").onPress!();
+    expect(lines()).toHaveLength(1);
+    keyed(app.page(), "drop.provider.other").onDrop!({
+      group: "provider",
+      data: keyed(app.page(), "drag.divider:0").data,
+      placement: "before",
+    });
+    expect(keyed(app.page(), "divider.1")).toBeDefined();
+    keyed(app.page(), "drop.provider.openai").onDrop!({
+      group: "provider",
+      data: keyed(app.page(), "drag.insert").data,
+      placement: "before",
+    });
+    expect(lines()).toHaveLength(2);
+    keyed(app.page(), "divider.2").onPress!();
+    keyed(app.page(), "colors.separator.hex").editor!.type("#aabbcc");
+    expect(lines().map((node) => node.color)).toEqual([{ hex: "#aabbcc" }, { hex: "#aabbcc" }]);
+    named(app.page(), "Remove divider").onPress!();
+    expect(lines()).toHaveLength(1);
+    named(app.actions(), "Discard").onPress!();
+    named(app.actions(), "Discard").onPress!();
+    expect(lines()).toHaveLength(0);
+    app.dispose();
+  });
+
+  it("keeps simulation visual for external accounts and routes clicks to individual inspectors", async () => {
+    const snapshot = comparison();
+    snapshot.providers.push(
+      providerSnapshot("ext-work", "Partner", [
+        quotaRow("ext-work.first.week", { account: "Team", window: "week", percentRemaining: 67 }),
+      ]),
+    );
+    const app = await studio(snapshot);
+    expect(JSON.stringify(app.page())).not.toContain("Saved while offline");
+    for (const [mode, value] of [
+      ["Warning", "35%"],
+      ["Low", "10%"],
+      ["Error", "Timed out"],
+      ["Live", "67%"],
+    ]) {
+      keyed(app.page(), "preview." + mode).onPress!();
+      const block = keyed(app.page(), "drop.provider.ext-work.first");
+      expect(named(block, value)).toBeDefined();
+      expect(named(app.render()!, "67%")).toBeDefined();
+      expect(named(app.actions(), "Save").disabled).toBe(true);
+    }
+    keyed(app.page(), "inspect.account.ext-work.first").onPress!();
+    expect(keyed(app.page(), "colors.account")).toBeDefined();
+    expect(nodes(app.page()).some((node) => node.key === "layout.bar")).toBe(false);
+    keyed(app.page(), "inspect.label.ext-work.first.week").onPress!();
+    const label = keyed(app.page(), "editor.sidebar.ext-work.first.week.name").editor!;
+    await settle();
+    expect(label.Focused()).toBe(true);
+    label.type("My weekly limit");
+    expect(named(app.render()!, "My weekly limit")).toBeDefined();
+    label.type("");
+    label.Submitted.emit("");
+    expect(keyed(app.page(), "inspect.label.ext-work.first.week")).toBeDefined();
+    expect(named(app.actions(), "Save").disabled).toBe(true);
+    app.dispose();
+  });
+
+  it("switches to the compact rail, chooses its window, reorders and restores providers independently", async () => {
+    const app = await studio();
+    const rail = () => app.render({ ...props, compact: true })!;
+    expect(named(app.page(), "▾ Quota left")).toBeDefined();
+    keyed(app.page(), "flip").onPress!();
+    expect(named(app.page(), "▸ Quota")).toBeDefined();
+    keyed(app.page(), "inspect.provider.openai").onPress!();
+    keyed(app.page(), "editor.collapsed.openai.window").onChange!({ value: "week" });
+    expect(named(rail(), "82%")).toBeDefined();
+    keyed(app.page(), "editor.collapsed.openai.week.up").onPress!();
+    keyed(app.page(), "drop.provider.other").onDrop!({
+      group: "provider",
+      data: "provider:openai",
+      placement: "after",
+    });
+    expect(
+      nodes(rail())
+        .filter((n) => n.text?.endsWith("%"))
+        .map((n) => n.text),
+    ).toEqual(["12%", "82%"]);
+    keyed(app.page(), "hidden.provider").onDrop!({ group: "provider", data: "provider:other" });
+    expect(JSON.stringify(rail())).not.toContain("12%");
+    keyed(app.page(), "restore.other").onPress!();
+    expect(named(rail(), "12%")).toBeDefined();
+    keyed(app.page(), "collapsed.runsOut").onChange!({ checked: true });
+    keyed(app.page(), "flip").onPress!();
+    expect(named(app.page(), "▾ Quota left")).toBeDefined();
+    named(app.actions(), "Save").onPress!();
+    expect(app.call("saveSettings").input).toEqual({
+      patch: {
+        collapsed: {
+          window: { openai: "week" },
+          rowOrder: { openai: ["openai.week", "openai.short"] },
+          providerOrder: ["other", "openai"],
+          runsOut: true,
+        },
+      },
+    });
+    app.dispose();
+  });
+
+  it("selects and moves status pills horizontally, previews and recolors overflow without paging the desktop", async () => {
+    const app = await studio();
+    keyed(app.page(), "surface.statusLine").onPress!();
+    expect(nodes(app.page()).some((n) => n.kind === "dropZone")).toBe(false);
+    keyed(app.page(), "pill.openai").onPress!();
+    keyed(app.page(), "editor.statusLine.openai.down").onPress!();
+    const strip = () => app.strip({ ...props, width: 800 })!;
+    expect(
+      nodes(strip())
+        .filter((n) => n.text?.endsWith("%"))
+        .map((n) => n.text),
+    ).toEqual(["12%", "38%"]);
+    keyed(app.page(), "overflow").onChange!({ checked: true });
+    nodes(app.page()).find((node) => node.label === "Previous providers")!.onPress!();
+    keyed(app.page(), "colors.arrows.hex").editor!.type("#aa1122");
+    expect(named(app.page(), "‹").color).toEqual({ hex: "#aa1122" });
+    expect(nodes(strip()).some((n) => n.label === "Previous providers")).toBe(false);
+    named(app.actions(), "Discard").onPress!();
+    named(app.actions(), "Discard").onPress!();
+    expect(
+      nodes(strip())
+        .filter((n) => n.text?.endsWith("%"))
+        .map((n) => n.text),
+    ).toEqual(["38%", "12%"]);
+    app.dispose();
+  });
+
+  it("shows the simulated color even when pace or equal thresholds give a different level", async () => {
+    const app = await studio(
+      comparison({ "colors.levelBy": "pace", "colors.lowBelow": 20, "colors.warningBelow": 20 }),
+    );
+    const live = JSON.stringify(app.render());
+    for (const [mode, fill] of [
+      ["Warning", "status-warning"],
+      ["Low", "status-danger-strong"],
+    ]) {
+      keyed(app.page(), "preview." + mode).onPress!();
+      expect(tracks(app.page())[0].children![0].fill).toBe(fill);
+      expect(JSON.stringify(app.render())).toBe(live);
+      expect(named(app.actions(), "Save").disabled).toBe(true);
+    }
+    app.dispose();
+  });
+
+  it("dispatches the draft's plain sentences and seconds through the real host Toast service", async () => {
+    const app = await studio();
+    keyed(app.page(), "surface.toast").onPress!();
+    keyed(app.page(), "toast.seconds").editor!.type("6");
+    keyed(app.page(), "choose.provider").onChange!({ value: "openai" });
+    keyed(app.page(), "editor.toast.openai.week.name").editor!.type("My week");
+    const sentence = nodes(app.page()).find((node) => node.text?.includes("My week"))!.text!;
+    expect(tracks(app.page())).toHaveLength(0);
+    named(app.page(), "Test toast").onPress!();
+    expect(app.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Quota",
+        description: expect.stringContaining(sentence),
+        duration: 6,
+      }),
+    );
+    expect(app.calls.map((c) => c.method)).not.toContain("saveSettings");
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(app.show.mock.results[0].value.Dismiss).toHaveBeenCalledOnce();
+    app.dispose();
+  });
+
+  it("renders every color role and previews a custom value and theme reset on all three live surfaces", async () => {
+    const app = await studio(comparison({ "statusLine.detail": "full" }));
+    named(app.page(), "All colors").onPress!();
+    const roles = [
+      "good",
+      "warning",
+      "low",
+      "empty",
+      "title",
+      "provider",
+      "account",
+      "label",
+      "percent",
+      "reset",
+      "value",
+      "error",
+      "statusName",
+      "separator",
+      "arrows",
+    ];
+    for (const [index, role] of roles.entries()) {
+      const color = "#ab" + String(index).padStart(4, "0");
+      keyed(app.page(), "colors." + role + ".hex").editor!.type(color);
+      expect(JSON.stringify(app.page())).toContain('"hex":"' + color + '"');
+    }
+    const surfaces = () => [
+      app.render(),
+      app.render({ ...props, compact: true }),
+      app.strip({ ...props, width: 800 }),
+    ];
+    for (const tree of surfaces()) expect(JSON.stringify(tree)).toContain("#ab0008");
+    named(app.page(), "Reset to OpenCode theme").onPress!();
+    for (const tree of surfaces()) expect(JSON.stringify(tree)).not.toContain("#ab0008");
+    expect(named(app.actions(), "Save").disabled).toBe(true);
+    app.dispose();
+  });
+
+  it("falls back to keyboard, buttons and a colored line when optional host helpers are missing", async () => {
+    const app = await studio();
+    delete app.ui.dragItem;
+    delete app.ui.dropZone;
+    delete app.ui.divider;
+    const frame = nodes(keyed(app.page(), "studio")).find((node) => node.kind === "frame")!;
+    frame.onKey!({ keyName: "alt+ArrowDown" });
+    expect(
+      nodes(app.render())
+        .filter((n) => n.text?.endsWith("%"))
+        .map((n) => n.text),
+    ).toEqual(["12%", "38%", "82%"]);
+    delete app.ui.frame;
+    keyed(app.page(), "inspect.provider.other").onPress!();
+    keyed(app.page(), "editor.sidebar.other.down").onPress!();
+    expect(
+      nodes(app.render())
+        .filter((n) => n.text?.endsWith("%"))
+        .map((n) => n.text),
+    ).toEqual(["38%", "82%", "12%"]);
+    named(app.page(), "+ Divider").onPress!();
+    expect(nodes(app.render()).some((n) => n.kind === "box" && n.h === 1 && n.w === "full")).toBe(
+      true,
+    );
+    app.dispose();
+  });
 });
