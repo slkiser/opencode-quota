@@ -709,6 +709,28 @@ describe("quota window: the Settings tabs on the keyboard", () => {
     },
   );
 
+  it("previews a rounded bar with the draft fill and empty colors including both caps", async () => {
+    const { tui, windowTree } = await openSettings("Layout", "All places");
+    const line = () => settingLine(windowTree(), "layout.bar");
+    tui.display.server.set("colors.good", "blue");
+    tui.display.server.set("colors.empty", "accent");
+    for (const [shape, fill] of [
+      ["rounded-blocks", "██"],
+      ["rounded-shades", "▓▓"],
+    ]) {
+      tui.display.server.set("layout.bar", shape);
+      const preview = findAll(line(), (node) => node.type === "span");
+      expect(preview.map(({ props }) => [props.children, props.style.fg])).toEqual([
+        [`\uE0B6${fill}`, "blue"],
+        ["░\uE0B4", "accent"],
+      ]);
+      expect(words(line())).toContain(`\uE0B6${fill}░\uE0B4 ${shape}`);
+    }
+    tui.display.server.set("layout.bar", "none");
+    expect(words(line())).toContain("no bars");
+    expect(findAll(line(), (node) => node.type === "span")).toEqual([]);
+  });
+
   it("closes with unsaved changes only after Save or Discard", async () => {
     const { tui, windowTree } = await openSettings("Layout", "All places");
     clickable(settingLine(windowTree(), "layout.barWidth"), "›").props.onMouseUp();

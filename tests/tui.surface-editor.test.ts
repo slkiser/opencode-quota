@@ -239,3 +239,26 @@ it("preserves absent providers and rows in their saved slots when moving visible
   expect(moved.sidebar.providerOrder).toEqual(["b", "ext-away", "a", "c"]);
   expect(moved.sidebar.rowOrder.a).toEqual(["a.y", "a.away", "a.x"]);
 });
+
+it("keeps divider and offline slots while dragging or moving sidebar providers", () => {
+  const editor = surfaceEditor("sidebar", TREE);
+  const display = defaultSettings();
+  display.sidebar.providerOrder = ["---", "a", "---", "ext-away", "---", "b"];
+  expect(
+    editor
+      .lines(display, NOW)
+      .filter((line) => !line.row)
+      .map((line) => line.id),
+  ).toEqual(["a", "b", "c"]);
+  const dragged = editor.drag("a", 4)(display);
+  expect(dragged.sidebar.providerOrder).toEqual(["---", "b", "---", "ext-away", "---", "a", "c"]);
+  expect(editor.move("c", -1)(dragged).sidebar.providerOrder).toEqual([
+    "---",
+    "b",
+    "---",
+    "ext-away",
+    "---",
+    "c",
+    "a",
+  ]);
+});

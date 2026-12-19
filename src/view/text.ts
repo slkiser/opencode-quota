@@ -17,6 +17,7 @@ import {
   type Level,
   LOW_CACHE_MARK,
   percentWord,
+  roundedBar,
   sessionTokensText,
   shownEvenLeft,
   shownPercent,
@@ -35,6 +36,7 @@ import {
   compactName,
   type Group,
   pickRow,
+  sidebarItems,
   statusGroups,
   type Surface,
   visibleGroups,
@@ -112,7 +114,8 @@ export function barSegments(
   ];
   if (evenLeft === undefined || shape === "none" || width < EVEN_USE_MIN_CELLS) return bar;
   // The words turn the mark around too, but only once: rounding it here would move it a cell.
-  const mark = evenUseCell(shownEvenLeft(words, evenLeft), width);
+  const cell = evenUseCell(shownEvenLeft(words, evenLeft), width);
+  const mark = roundedBar(shape) ? Math.max(1, Math.min(width - 2, cell)) : cell;
   const marked: Segment[] = [];
   let start = 0;
   for (const segment of bar) {
@@ -211,6 +214,7 @@ function clip(segments: Segment[], width: number): Segment[] {
 
 type SidebarInput = {
   groups: Group[];
+  providerOrder?: readonly string[];
   layout: Layout;
   words: Words;
   nowMs: number;
@@ -352,18 +356,28 @@ export function sidebarLines(input: SidebarInput): Line[] {
   };
 
   const lines: Line[] = [];
-  groups.forEach(({ group, rows }, index) => {
-    if (index > 0) {
-      for (let gap = 0; gap < layout.providerGap; gap++) lines.push({ id: "", segments: [] });
+  const items = sidebarItems(groups, input.providerOrder ?? [], ({ group }) => group.providerId);
+  for (const item of items) {
+    if (item.kind === "divider") {
+      lines.push({
+        id: "",
+        segments: [{ text: "─".repeat(Math.max(0, width)), role: "separator" }],
+      });
+      continue;
     }
-    lines.push(groupLine(group, nowMs, width, true));
-    for (const row of rows) {
-      lines.push(rowLine(row));
-      if (!row.pace) continue;
-      const text = `${" ".repeat(barColumn)}${row.pace.words}`;
-      lines.push({ id: row.id, segments: clip([{ text, role: "warning" }], width) });
-    }
-  });
+    item.groups.forEach(({ group, rows }, index) => {
+      if (index > 0) {
+        for (let gap = 0; gap < layout.providerGap; gap++) lines.push({ id: "", segments: [] });
+      }
+      lines.push(groupLine(group, nowMs, width, true));
+      for (const row of rows) {
+        lines.push(rowLine(row));
+        if (!row.pace) continue;
+        const text = `${" ".repeat(barColumn)}${row.pace.words}`;
+        lines.push({ id: row.id, segments: clip([{ text, role: "warning" }], width) });
+      }
+    });
+  }
   if (input.sessionTokens) {
     for (let gap = 0; gap < layout.providerGap; gap++) lines.push({ id: "", segments: [] });
     lines.push(sessionLine(input.sessionTokens, width));
@@ -979,7 +993,15 @@ export function sidebarPanel(
   if (!snapshot) return { title, lines: [] };
   const sessionTokens = settings.sidebar.sessionTokens ? snapshot.sessionTokens : undefined;
   const input = surfaceInput("sidebar", snapshot, settings, nowMs);
-  return { title, lines: sidebarLines({ ...input, width, sessionTokens }) };
+  return {
+    title,
+    lines: sidebarLines({
+      ...input,
+      providerOrder: settings.sidebar.providerOrder,
+      width,
+      sessionTokens,
+    }),
+  };
 }
 
 /** §4.3: what the status line lays out (`statusLayout`, `bigStatusLine`). */

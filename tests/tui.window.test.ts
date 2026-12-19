@@ -142,6 +142,24 @@ describe("quota window: Limits", () => {
     expect(bar[0].text).toHaveLength(Math.round(cells.length * 0.3));
   });
 
+  it.each(["rounded-blocks", "rounded-shades"] as const)(
+    "renders %s with a protected marker in Limits",
+    (shape) => {
+      const display = defaultSettings();
+      display.layout.bar = shape;
+      const snapshot: QuotaSnapshot = {
+        version: 6,
+        providers: [CLAUDE],
+        resetNotices: [],
+        generatedAtMs: NOW,
+      };
+      const line = limitsLines({ snapshot, display, nowMs: NOW, width: WIDE })[1];
+      expect(lineText(line)).toMatch(
+        shape === "rounded-blocks" ? /\uE0B6█+░+┃░+\uE0B4/u : /\uE0B6▓+░+┃░+\uE0B4/u,
+      );
+    },
+  );
+
   it("leaves the even-use marker out with Even-use mark off, in every bar shape", () => {
     const snapshot: QuotaSnapshot = {
       version: 6,

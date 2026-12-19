@@ -12,6 +12,7 @@ import type {
   Words,
 } from "../core/types.js";
 import { ALL_PROVIDERS } from "../core/windows.js";
+import { SIDEBAR_DIVIDER_ID } from "../settings/display.js";
 
 export type Surface = "sidebar" | "collapsed" | "statusLine" | "toast";
 
@@ -36,6 +37,35 @@ export type SurfaceRows = {
 export type WindowChoice = "lowest" | QuotaWindow;
 
 export type RowSettings = Record<Surface, SurfaceRows>;
+
+type SidebarItem<T> = { kind: "divider" } | { kind: "providers"; groups: T[] };
+
+/** Split already visible, ordered groups into runs with normal provider spacing inside each.
+ * Only start a new run when its first visible account arrives, skipping empty sections. */
+export function sidebarItems<T>(
+  groups: readonly T[],
+  order: readonly string[],
+  providerId: (group: T) => string,
+): SidebarItem<T>[] {
+  const sections = new Map<string, number>();
+  let section = 0;
+  for (const id of order) {
+    if (id === SIDEBAR_DIVIDER_ID) section++;
+    else sections.set(id, section);
+  }
+  const items: SidebarItem<T>[] = [];
+  let previous = 0;
+  for (const group of groups) {
+    // Unlisted providers follow every entry in the saved order.
+    const current = sections.get(providerId(group)) ?? section;
+    if (current !== previous) items.push({ kind: "divider" });
+    const last = items.at(-1);
+    if (last?.kind === "providers") last.groups.push(group);
+    else items.push({ kind: "providers", groups: [group] });
+    previous = current;
+  }
+  return items;
+}
 
 /** A row as a place shows it: `label` is your name for it, or its own; `named` says you named it. */
 export type VisibleRow = { row: QuotaRow; label: string; named: boolean };

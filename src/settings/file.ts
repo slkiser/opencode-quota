@@ -15,6 +15,7 @@ import {
   writeResolvedConfigText,
 } from "../lib/config-write-target.js";
 import { type LockFence, LockLostError, withFileLock } from "../lib/file-lock.js";
+import { isRecord } from "../lib/json-guards.js";
 import {
   applyEdits,
   createScanner,
@@ -43,6 +44,7 @@ import {
   type Settings,
   type SettingsIssue,
   type SettingsPatch,
+  SETTINGS_SCHEMA,
   settingsFrom,
 } from "./schema.js";
 
@@ -241,15 +243,26 @@ function planEdits(
       !Array.isArray(value)
     ) {
       for (const [id, item] of Object.entries(value)) {
-        const checked = item === null ? { issues: [] } : checkSetting(key, { [id]: item });
+        const path = [...key.split("."), id];
+        if (item === null) {
+          edits.push({ path, value: undefined });
+          continue;
+        }
+        const checked = checkSetting(key, { [id]: item });
         issues.push(...checked.issues);
-        if (checked.issues.length === 0)
-          edits.push({ path: [...key.split("."), id], value: item === null ? undefined : item });
+        if (isRecord(checked.value) && Object.hasOwn(checked.value, id))
+          edits.push({ path, value: checked.value[id] });
       }
     } else {
       const checked = checkSetting(key, value);
       if (checked.issues.length > 0) issues.push(...checked.issues);
-      else edits.push({ path: key.split("."), value });
+      else {
+        const rule = SETTINGS_SCHEMA[key as keyof typeof SETTINGS_SCHEMA];
+        edits.push({
+          path: key.split("."),
+          value: rule.kind === "strings" ? checked.value : value,
+        });
+      }
     }
   }
   return { edits, issues };

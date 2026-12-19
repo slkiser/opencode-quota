@@ -18,12 +18,19 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from
 import type { QuotaSnapshot } from "../../core/types.js";
 import { searchSettings } from "../../settings/search.js";
 import { columnsOf } from "../../view/columns.js";
-import { fit } from "../../view/format.js";
+import { DEFAULT_WORDS, fit } from "../../view/format.js";
 import type { Surface, WindowChoice } from "../../view/select.js";
+import { barSegments } from "../../view/text.js";
 import { rpcErrorMessage } from "../client.js";
-import { type DisplayStore, isSurfaceTab, type SettingsTab } from "../display.js";
+import {
+  type DisplaySettings,
+  type DisplayStore,
+  isSurfaceTab,
+  type SettingsTab,
+} from "../display.js";
 import { KEY_LAYERS } from "../key-layers.js";
 import type { SurfaceHost } from "../sidebar.js";
+import { segmentColor } from "../theme.js";
 import type { Toasts } from "../toasts.js";
 import { type OptionLine, stepSelection, type Typed } from "./option-line.js";
 import { Rail, railRoom } from "./rail.js";
@@ -221,6 +228,8 @@ export function OptionRow(props: {
   /** The first line of a list has no gap above its group heading. */
   first?: boolean;
   valueWidth?: number;
+  /** Bar shape shows a sample in the draft's quota colors before the shape name. */
+  barPreview?: DisplaySettings;
   /**
    * The line's room: the title, then the value, narrow to fit it (`lineColumns`); a note that
    * doesn't fit after the value goes on a line under it.
@@ -234,6 +243,19 @@ export function OptionRow(props: {
   const arrow = () => (props.active ? fg() : props.theme.text.action.primary.selected);
   const note = () => line.note?.() ?? "";
   const columns = () => lineColumns(props.width, props.valueWidth);
+  function value(): JSX.Element {
+    const width = columns().value;
+    const display = props.barPreview;
+    if (!display || display.layout.bar === "none") return fit(line.value(), width);
+    const cells = 5;
+    const sample = barSegments(display.layout.bar, 60, cells, undefined, DEFAULT_WORDS);
+    return [
+      ...sample.map((part) => (
+        <span style={{ fg: segmentColor(props.theme, display, part) }}>{part.text}</span>
+      )),
+      fit(` ${line.value()}`, width - cells),
+    ];
+  }
   /** Where the value starts: past the 3 spaces, the title, its space and the "‹ ". */
   const valueColumn = () => 3 + columns().title + 1 + 2;
   const noteInline = () => {
@@ -279,7 +301,7 @@ export function OptionRow(props: {
           when={props.input}
           fallback={
             <Cell fg={line.tick ? noteColor(true) : fg()} onUp={props.click(props.use)}>
-              {fit(line.value(), columns().value)}
+              {value()}
             </Cell>
           }
         >
@@ -793,6 +815,7 @@ export function createSettingsEditor(
               theme={theme()}
               active={selected() === line.id}
               first={index() === 0}
+              barPreview={line.id === "layout.bar" ? shown() : undefined}
               width={props.width}
               click={click}
               press={(event) => {
