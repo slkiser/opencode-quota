@@ -595,6 +595,121 @@ function pageList(tree: unknown): Node | undefined {
   ).at(-1);
 }
 
+describe("the OpenCode sidebar while Customize is open", () => {
+  const toggle = "session.sidebar.toggle";
+
+  function start() {
+    const host = fakeHost();
+    stubJsx({ renderables: host });
+    return host;
+  }
+
+  it("hides once across tab changes and redraws, then restores once on Esc", async () => {
+    const host = start();
+    const hide = host.settings.sidebarShown();
+    host.quotaWindow.open("settings");
+    expect(host.dispatch).toHaveBeenCalledExactlyOnceWith(toggle);
+    hide();
+    const first = draw(host.quotaWindow);
+    host.quotaWindow.open("providers");
+    first.dispose();
+    const second = draw(host.quotaWindow);
+    await flush();
+    expect(words(second.tree)).not.toContain("Sidebar hidden.");
+    host.quotaWindow.open("settings");
+    expect(host.dispatch).toHaveBeenCalledTimes(1);
+    host.press("window", "escape");
+    second.dispose();
+    await flush();
+    expect(host.dispatch.mock.calls).toEqual([[toggle], [toggle]]);
+  });
+
+  it("leaves an already hidden sidebar alone and keeps the manual Show sidebar action", () => {
+    const host = start();
+    host.quotaWindow.open("settings");
+    host.quotaWindow.open("providers");
+    const view = draw(host.quotaWindow);
+    expect(words(view.tree)).toContain("Sidebar hidden.");
+    host.press("window", "escape");
+    view.dispose();
+    expect(host.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("does not toggle a manually reopened sidebar on close", () => {
+    const host = start();
+    const hide = host.settings.sidebarShown();
+    host.quotaWindow.open("settings");
+    hide();
+    host.settings.sidebarShown();
+    const view = draw(host.quotaWindow);
+    host.press("window", "escape");
+    view.dispose();
+    expect(host.dispatch).toHaveBeenCalledExactlyOnceWith(toggle);
+  });
+
+  it("restores on final unmount even when the replacement mounted before cleanup", async () => {
+    const host = start();
+    const hide = host.settings.sidebarShown();
+    host.quotaWindow.open("settings");
+    hide();
+    const first = draw(host.quotaWindow);
+    const second = draw(host.quotaWindow);
+    first.dispose();
+    await flush();
+    expect(host.dispatch).toHaveBeenCalledExactlyOnceWith(toggle);
+    second.dispose();
+    await flush();
+    expect(host.dispatch.mock.calls).toEqual([[toggle], [toggle]]);
+  });
+
+  it("keeps the fallback note and closes normally when the host rejects the command", () => {
+    const host = start();
+    host.settings.sidebarShown();
+    host.dispatch.mockImplementation(() => {
+      throw new Error("unsupported command");
+    });
+    host.quotaWindow.open("settings");
+    const view = draw(host.quotaWindow);
+    const panel = createRoot((dispose) => ({
+      dispose,
+      tree: SidebarPanel({
+        host: host.surface as unknown as SurfaceHost,
+        sessionID: "ses_1",
+        open: () => true,
+        setOpen: () => {},
+      }),
+    }));
+    expect(words(panel.tree)).toEqual(["Quota · editing in Customize"]);
+    panel.dispose();
+    host.press("window", "escape");
+    view.dispose();
+    expect(host.settings.studioSurface()).toBeUndefined();
+    expect(host.dispatch).toHaveBeenCalledExactlyOnceWith(toggle);
+  });
+
+  it.each(["Save", "Discard"])(
+    "waits until %s closes the confirmation to restore",
+    async (action) => {
+      const host = start();
+      const hide = host.settings.sidebarShown();
+      host.quotaWindow.open("settings");
+      hide();
+      await flush();
+      host.display.server.set("sidebar.show", false);
+      const view = draw(host.quotaWindow);
+      host.press("window", "escape");
+      const confirm = draw(host.quotaWindow);
+      expect(words(confirm.tree)).toContain("Keep your changes?");
+      expect(host.dispatch).toHaveBeenCalledExactlyOnceWith(toggle);
+      clickable(confirm.tree, action).props.onMouseUp();
+      await flush();
+      expect(host.dispatch.mock.calls).toEqual([[toggle], [toggle]]);
+      view.dispose();
+      confirm.dispose();
+    },
+  );
+});
+
 describe("quota window: the Settings tabs on the keyboard", () => {
   beforeEach(() => {
     vi.useRealTimers();
