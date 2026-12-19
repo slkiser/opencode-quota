@@ -1623,7 +1623,7 @@ describe("Customize in the mounted Settings window", () => {
         SidebarPanel({ host: surface, sessionID: "ses_1", open: () => true, setOpen: () => {} }),
       );
     const status = () => words(StatusLine({ host: surface, sessionID: "ses_1" }));
-    const note = "Quota · editing in Customize Studio";
+    const note = "Quota · editing in Customize";
     expect(sidebar()).toEqual([note]);
     expect(status()).not.toContain(note);
     use("panel");

@@ -42,7 +42,7 @@ export type SurfaceHost = {
   previewOpen?: () => boolean;
 };
 
-export const EDITING_NOTE = "Quota · editing in Customize Studio";
+export const EDITING_NOTE = "Quota · editing in Customize";
 
 /** Columns the panel uses until it knows its real width. */
 const DEFAULT_SIDEBAR_WIDTH = 36;

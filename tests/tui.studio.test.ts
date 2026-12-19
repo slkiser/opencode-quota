@@ -67,7 +67,7 @@ function model(studio: Studio = studioFor(), settings = defaultSettings(), width
   return studioCanvas(snapshot, settings, studio, width, now);
 }
 
-describe("Customize studio", () => {
+describe("Customize", () => {
   it("splits at 92 terminal columns, stacking the inspector below the mock on narrower terminals", () => {
     const wide = studioColumns(92 - 10, 36);
     expect(wide.split).toBe(true);
