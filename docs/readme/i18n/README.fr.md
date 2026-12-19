@@ -99,7 +99,7 @@ Voir [les différences entre les commandes du terminal](../troubleshooting.md#te
 
 ## Paramètres
 
-Ouvrez **Customize Studio** avec `/quota_settings` dans la TUI ou via **Settings → Quota** (**Quota Settings**) dans Rune Desktop. Modifiez la barre latérale dépliée ou repliée, la ligne d’état et les notifications dans un aperçu à taille réelle. Faites glisser les fournisseurs, les lignes et les séparateurs de la barre latérale, testez les couleurs en direct et simulez des avertissements, un quota faible ou des erreurs.
+Ouvrez `/quota_settings` dans la TUI ou **Settings → Quota** (**Quota Settings**) dans Rune Desktop pour personnaliser la barre latérale dépliée ou repliée, la ligne d’état et les notifications dans un aperçu à taille réelle. Faites glisser les fournisseurs, les lignes et les séparateurs de la barre latérale, testez les couleurs en direct et simulez des avertissements, un quota faible ou des erreurs.
 
 Quota enregistre les paramètres dans `opencode-quota/settings.jsonc` du dossier de configuration d’OpenCode et conserve vos commentaires. Modifiez directement le fichier pour définir les fournisseurs personnalisés, le chemin de Claude CLI ou le chemin d’export.
 

@@ -99,7 +99,7 @@ npx @slkiser/opencode-quota@latest status
 
 ## 设置
 
-在 TUI 中输入 `/quota_settings`，或在 Rune Desktop 中选择 **Settings → Quota**（**Quota Settings**），即可打开 **Customize Studio**。在 1:1 预览中编辑展开或折叠的侧边栏、状态行和通知。拖动侧边栏中的提供商、行和分隔线，实时预览配色，还能模拟警告、配额不足和错误。
+在 TUI 中输入 `/quota_settings`，或在 Rune Desktop 中选择 **Settings → Quota**（**Quota Settings**），即可在 1:1 预览中自定义侧边栏的展开和折叠视图、状态行和通知。拖动侧边栏中的提供商、行和分隔线，实时预览配色，还能模拟警告、配额不足和错误。
 
 Quota 会将设置保存到 OpenCode 配置文件夹中的 `opencode-quota/settings.jsonc`，并保留注释。要设置自定义提供商、Claude CLI 路径或导出路径，请直接编辑该文件。
 

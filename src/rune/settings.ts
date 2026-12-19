@@ -486,7 +486,7 @@ export function registerSettings(desktop: Desktop, editors: Editors): RuneContri
     );
     entries.unshift({
       id: "studio",
-      title: "Customize Studio",
+      title: "Customize",
       keywords: "sidebar collapsed toast status line preview drag reorder divider hidden",
     });
     contribution?.Withdraw();

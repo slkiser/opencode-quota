@@ -1063,7 +1063,7 @@ function sharedWindows() {
   return snapshot;
 }
 
-describe("Rune Customize Studio", () => {
+describe("Rune Customize", () => {
   it("sizes keyboard frames for expanded providers, quota rows, dividers and compact providers", async () => {
     const app = await studio();
     named(app.page(), "+ Divider").onPress!();

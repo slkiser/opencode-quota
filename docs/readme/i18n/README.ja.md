@@ -99,7 +99,7 @@ npx @slkiser/opencode-quota@latest status
 
 ## 設定
 
-TUI では `/quota_settings`、Rune Desktop では **Settings → Quota**（**Quota Settings**）で **Customize Studio** を開きます。実際の表示と同じプレビューで、サイドバーの展開・折りたたみ表示、ステータス行、通知を編集できます。サイドバーのプロバイダー、行、区切り線をドラッグして並べ替え、色の変更をその場で確認したり、警告、クォータ残量低下、エラーを再現したりできます。
+TUI では `/quota_settings`、Rune Desktop では **Settings → Quota**（**Quota Settings**）を開くと、実際の表示と同じプレビューで、サイドバーの展開・折りたたみ表示、ステータス行、通知をカスタマイズできます。サイドバーのプロバイダー、行、区切り線をドラッグして並べ替え、色の変更をその場で確認したり、警告、クォータ残量低下、エラーを再現したりできます。
 
 Quota はコメントを残したまま、OpenCode の設定フォルダー内の `opencode-quota/settings.jsonc` に設定を保存します。カスタムプロバイダー、Claude CLI のパス、エクスポート先はファイルを直接編集して設定します。
 

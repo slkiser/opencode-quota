@@ -99,7 +99,7 @@ See [how terminal commands differ](docs/readme/troubleshooting.md#terminal-comma
 
 ## Settings
 
-Open **Customize Studio** with `/quota_settings` in the TUI or **Settings → Quota** (**Quota Settings**) in Rune Desktop. Edit Sidebar, Collapsed, Status line and Toast in a 1:1 preview. Drag sidebar providers, rows and dividers, change colors live and simulate warnings, low quota or errors.
+Open `/quota_settings` in the TUI or **Settings → Quota** (**Quota Settings**) in Rune Desktop to customize Sidebar, Collapsed, Status line and Toast in a 1:1 preview. Drag sidebar providers, rows and dividers, change colors live and simulate warnings, low quota or errors.
 
 Quota saves to `opencode-quota/settings.jsonc` in OpenCode's config folder and preserves your comments. Edit the file directly for custom providers, the Claude CLI path or the export path.
 

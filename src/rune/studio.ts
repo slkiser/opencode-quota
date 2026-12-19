@@ -219,7 +219,7 @@ export function customize(
       ? target
       : "editor." + surface;
   return ui.col({ w: "full", gap: 10, key: "studio" }, [
-    ui.settingsRow({ id: anchor, title: "Customize Studio" }),
+    ui.settingsRow({ id: anchor, title: "Customize" }),
     toolbar,
     ui.row({ w: "full", align: "start", gap: 16, wrap: true }, [
       preview(s, editors, view),
