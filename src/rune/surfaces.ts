@@ -22,6 +22,7 @@ import { addPanel } from "./panel.js";
 import { details } from "./rows.js";
 import type { Scope, localEvents } from "./rpc-transport.js";
 import type { SettingsState } from "./settings-state.js";
+import type { createSideWidth } from "./side-width.js";
 import { strip } from "./strip.js";
 
 export type Screen = Scope & {
@@ -35,6 +36,7 @@ export type Screen = Scope & {
   move(page: number): void;
   open(tab?: "limits" | "cost" | "tokens"): void;
   refresh(): void;
+  testToast(description: string, seconds: number): void;
   activity: "idle" | "refreshing";
 } & (
     | { state: "loading"; message: string; snapshot?: undefined }
@@ -106,7 +108,7 @@ function pillLabel(group: PickedGroup, groups: PickedGroup[], composer = false) 
   );
 }
 
-export function addSurfaces(desktop: Desktop) {
+export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSideWidth>) {
   const { ctx, current, layout } = desktop;
   const open = () => current()?.open();
   function settings() {
@@ -141,7 +143,7 @@ export function addSurfaces(desktop: Desktop) {
     },
   });
   return [
-    addPanel(desktop),
+    addPanel(desktop, side),
     ctx.AddTitlebarItem({
       id: "quota",
       run: open,
@@ -200,8 +202,8 @@ export function addSurfaces(desktop: Desktop) {
         }
         const screen = current(props);
         if (!screen) return null;
-        const panelOnScreen =
-          !!screen.sessionID && layout.PanelState("quota", screen.sessionID) === "visible";
+        // The slot still observes panel changes when the strip itself returns null.
+        const panelOnScreen = !!screen.sessionID && side.window(screen.sessionID, width);
         if (!statusStripShows(screen.settings, { home: !screen.sessionID, panelOnScreen }))
           return null;
         return view.Memo("quota-strip", screen.version + ":" + resize, () =>
@@ -275,32 +277,48 @@ export function createWindowToasts(ctx: RuneContext) {
     allFailKey: () => route?.scope.directory ?? "",
     show({ title, message, variant, duration }, _lines, input) {
       if (!route) return;
-      const handle = toast.Show({
-        title: title ?? en["toast.title"],
-        description: input ? toastSentences(input).join("\n") : message,
-        actions: [
-          {
-            label: "Open quota",
-            run() {
-              if (pending.has(dismiss) && route?.active()) ctx.GetService("Dialog").Open("quota");
-            },
-          },
-        ],
-        duration: duration / 1000,
-        variant: variant === "success" ? "success" : variant === "info" ? "default" : "error",
-      });
-      // Desktop ignores duration and keeps error toasts until explicitly dismissed.
-      const dismiss = () => {
-        pending.delete(dismiss);
-        clearTimeout(timer);
-        handle.Dismiss();
-      };
-      const timer = setTimeout(dismiss, duration);
-      pending.add(dismiss);
+      show(
+        title ?? en["toast.title"],
+        input ? toastSentences(input).join("\n") : message,
+        duration,
+        variant === "success" ? "success" : variant === "info" ? "default" : "error",
+      );
     },
   });
+  function show(
+    title: string,
+    description: string,
+    duration: number,
+    variant: "success" | "default" | "error",
+  ) {
+    const handle = toast.Show({
+      title,
+      description,
+      actions: [
+        {
+          label: "Open quota",
+          run() {
+            if (pending.has(dismiss) && route?.active()) ctx.GetService("Dialog").Open("quota");
+          },
+        },
+      ],
+      duration: duration / 1000,
+      variant,
+    });
+    // Desktop ignores duration and keeps error toasts until explicitly dismissed.
+    const dismiss = () => {
+      pending.delete(dismiss);
+      clearTimeout(timer);
+      handle.Dismiss();
+    };
+    const timer = setTimeout(dismiss, duration);
+    pending.add(dismiss);
+  }
 
   return {
+    test(description: string, seconds: number) {
+      show(en["toast.title"], description, seconds * 1000, "default");
+    },
     notices(value: QuotaSnapshot) {
       if (!route) return;
       route.folder.latest = value;

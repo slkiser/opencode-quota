@@ -99,11 +99,11 @@ npx @slkiser/opencode-quota@latest status
 
 ## 设置
 
-在 TUI 中打开 `/quota_settings`，或在 Desktop 中打开 **Settings → Quota**。**Quota Settings** 命令也能打开同一设置页面。
+在 TUI 中输入 `/quota_settings`，或在 Rune Desktop 中选择 **Settings → Quota**（**Quota Settings**），即可在 1:1 预览中自定义侧边栏的展开和折叠视图、状态行和通知。拖动侧边栏中的提供商、行和分隔线，实时预览配色，还能模拟警告、配额不足和错误。
 
 Quota 会将设置保存到 OpenCode 配置文件夹中的 `opencode-quota/settings.jsonc`，并保留注释。要设置自定义提供商、Claude CLI 路径或导出路径，请直接编辑该文件。
 
-[设置、默认值及其在 TUI 和 Desktop 中的位置](../configuration.md)
+在 `sidebar.providerOrder` 中加入 `"---"` 即可插入分隔线。进度条默认为方头（`blocks`），将 `layout.bar` 改为 `rounded-blocks` 或 `rounded-shades` 即可切换为圆头。终端需使用含圆头字形的 Nerd Font 或打过 Powerline 补丁的字体。 [设置、默认值及其在 TUI 和 Desktop 中的位置](../configuration.md)
 
 ## 提供商
 
@@ -170,7 +170,7 @@ Quota 会将设置保存到 OpenCode 配置文件夹中的 `opencode-quota/setti
 
 ### 外部来源
 
-配套插件、账号轮换工具和脚本可将 JSON 文件写入与 `snapshot-v6.json` 同级的 `sources/` 文件夹。OpenCode Quota 会自动显示配额。详见[来源格式](../external-integration.md#source-format-version-1)。
+配套插件、账号轮换工具和脚本可将 JSON 文件写入与 `snapshot-v6.json` 同级的 `sources/` 文件夹。OpenCode Quota 会自动显示配额。详见[来源格式](../external-integration.md#publish-quota-from-a-plugin-or-tool)。
 
 ## 更新
 

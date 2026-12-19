@@ -99,11 +99,11 @@ See [how terminal commands differ](docs/readme/troubleshooting.md#terminal-comma
 
 ## Settings
 
-Open `/quota_settings` in the TUI or **Settings → Quota** in Desktop. The **Quota Settings** command opens the same page.
+Open `/quota_settings` in the TUI or **Settings → Quota** (**Quota Settings**) in Rune Desktop to customize Sidebar, Collapsed, Status line and Toast in a 1:1 preview. Drag sidebar providers, rows and dividers, change colors live and simulate warnings, low quota or errors.
 
 Quota saves to `opencode-quota/settings.jsonc` in OpenCode's config folder and preserves your comments. Edit the file directly for custom providers, the Claude CLI path or the export path.
 
-[Settings, defaults and where they appear in TUI and Desktop](docs/readme/configuration.md)
+Add `"---"` to `sidebar.providerOrder` for a divider. For rounded ends, change `layout.bar` from square `blocks` (default) to `rounded-blocks` or `rounded-shades`. Terminals need a Nerd Font or Powerline-patched font with rounded glyphs. [Settings, defaults and where they appear in TUI and Desktop](docs/readme/configuration.md)
 
 ## Providers
 
@@ -170,7 +170,7 @@ Track another provider through its quota API or a local estimate. [Ask your agen
 
 ### External sources
 
-Companion plugins, account rotators and scripts can drop a JSON file in `sources/` beside `snapshot-v6.json`. OpenCode Quota displays the quota automatically. See the [source format](docs/readme/external-integration.md#source-format-version-1).
+Companion plugins, account rotators and scripts can drop a JSON file in `sources/` beside `snapshot-v6.json`. OpenCode Quota displays the quota automatically. See the [source format](docs/readme/external-integration.md#publish-quota-from-a-plugin-or-tool).
 
 ## Updating
 

@@ -108,59 +108,78 @@ export function grid(rows: SurfaceRow[], width: number, large = false) {
   return { label, value, reset, room: Math.max(0, rest - label), large };
 }
 
+export type RowPart = "label" | "value" | "bar" | "percent" | "reset" | "runsOut";
+export type Decorate = (part: RowPart, node: RuneNode) => RuneNode;
+
 export function quotaRow(
   settings: SurfaceSettings,
   row: SurfaceRow,
   sizes: ReturnType<typeof grid>,
   resetAt?: string,
+  decorate: Decorate = (_, node) => node,
 ) {
   const { label, room, value, reset, large } = sizes;
   const fields = [
-    ui.text(row.name, {
-      ...body,
-      w: label,
-      truncate: true,
-      noWrap: true,
-      help: row.name,
-      color: ink(settings, "label", row),
-    }),
+    decorate(
+      "label",
+      ui.text(row.name, {
+        ...body,
+        w: label,
+        truncate: true,
+        noWrap: true,
+        help: row.name,
+        color: ink(settings, "label", row),
+      }),
+    ),
   ];
   if (row.percent === undefined) {
     fields.push(
-      ui.text(row.value, {
-        ...body,
-        grow: 1,
-        minW: 0,
-        shrink: true,
-        truncate: true,
-        help: row.value,
-        color: ink(settings, "value", row),
-      }),
+      decorate(
+        "value",
+        ui.text(row.value, {
+          ...body,
+          grow: 1,
+          minW: 0,
+          shrink: true,
+          truncate: true,
+          help: row.value,
+          color: ink(settings, "value", row),
+        }),
+      ),
     );
   } else {
     const bar = track(settings, row, room, large);
     fields.push(
-      bar && trackWidth(settings, room) === room
-        ? bar
-        : ui.row({ w: room, align: "center" }, bar ? [bar] : []),
+      decorate(
+        "bar",
+        bar && trackWidth(settings, room) === room
+          ? bar
+          : ui.row({ w: room, align: "center" }, bar ? [bar] : []),
+      ),
     );
-    const number = ui.text(row.value, {
-      ...body,
-      w: value,
-      textAlign: "end",
-      noWrap: true,
-      color: ink(settings, "percent", row),
-    });
+    const number = decorate(
+      "percent",
+      ui.text(row.value, {
+        ...body,
+        w: value,
+        textAlign: "end",
+        noWrap: true,
+        color: ink(settings, "percent", row),
+      }),
+    );
     fields.push(number);
     if (reset) {
       const joined = joinsPercent(row.reset);
-      const time = ui.text(row.reset, {
-        ...body,
-        w: reset + (joined ? GAP : 0),
-        textAlign: settings.words.reset === "percent" ? "start" : "end",
-        noWrap: true,
-        color: ink(settings, "reset", row),
-      });
+      const time = decorate(
+        "reset",
+        ui.text(row.reset, {
+          ...body,
+          w: reset + (joined ? GAP : 0),
+          textAlign: settings.words.reset === "percent" ? "start" : "end",
+          noWrap: true,
+          color: ink(settings, "reset", row),
+        }),
+      );
       if (joined) fields[fields.length - 1] = ui.row({ gap: 0 }, [number, time]);
       else fields.push(time);
     }
@@ -178,10 +197,13 @@ export function quotaRow(
   }
   if (row.pace)
     below.push(
-      ui.text(row.pace.words, {
-        size: 11.5,
-        color: ink(settings, row.pace.fast ? "warning" : "reset", row),
-      }),
+      decorate(
+        "runsOut",
+        ui.text(row.pace.words, {
+          size: 11.5,
+          color: ink(settings, row.pace.fast ? "warning" : "reset", row),
+        }),
+      ),
     );
   return below.length
     ? ui.col({ w: "full" }, [

@@ -49,7 +49,12 @@ function item(settings: SurfaceSettings, group: PickedGroup, detail: StripDetail
   return { fields, width };
 }
 
-export function strip(screen: Screen, view: RuneView, width: number) {
+type StripEditing = {
+  overflow: boolean;
+  select(group: PickedGroup): void;
+};
+
+export function strip(screen: Screen, view: RuneView, width: number, edit?: StripEditing) {
   const { snapshot, settings } = screen;
   if (!snapshot) return null;
   const { detail, width: limit } = settings.statusLine;
@@ -66,6 +71,7 @@ export function strip(screen: Screen, view: RuneView, width: number) {
   const room = Math.max(1, Math.min(width - 24, limit ? limit * COLUMN : width));
   const separator = settings.layout.separator;
   const previous = 18;
+  const overflow = edit?.overflow;
   const next = points("+" + groups.length + " ›") + GAP;
   const widths = (level: StripDetail) =>
     groups.map((group) => item(settings, group, level, one).width);
@@ -76,7 +82,7 @@ export function strip(screen: Screen, view: RuneView, width: number) {
       reset: widths("reset"),
       numbers: widths("numbers"),
     },
-    room,
+    room: overflow ? Math.max(1, room - previous - next) : room,
     separator: separator ? points(separator) + 2 * GAP : GAP,
     previous,
     next,
@@ -84,14 +90,21 @@ export function strip(screen: Screen, view: RuneView, width: number) {
     detail: detail === "one" ? "full" : detail,
   });
   const end = page.start + page.count;
-  screen.paged(page.hiddenAfter ? end : 0);
+  if (!edit) screen.paged(page.hiddenAfter ? end : 0);
   const children: RuneNode[] = [];
   const arrow = (text: string, label: string, to: number, w: number) =>
-    ui.row({ label, w: w - GAP, onPress: view.Handler(() => screen.move(to)) }, [
-      ui.text(text, { ...body, noWrap: true, color: ink(settings, "arrows") }),
-    ]);
-  if (page.start) children.push(arrow("‹", en["strip.previous"], page.start - 1, previous));
-  const available = room - (page.start ? previous : 0) - (page.hiddenAfter ? next : 0);
+    ui.row(
+      {
+        label,
+        w: w - GAP,
+        onPress: view.Handler(() => screen.move(to)),
+      },
+      [ui.text(text, { ...body, noWrap: true, color: ink(settings, "arrows") })],
+    );
+  if (page.start || overflow)
+    children.push(arrow("‹", en["strip.previous"], Math.max(0, page.start - 1), previous));
+  const available =
+    room - (page.start || overflow ? previous : 0) - (page.hiddenAfter || overflow ? next : 0);
   for (const group of groups.slice(page.start, end)) {
     if (group !== groups[page.start] && separator)
       children.push(
@@ -131,14 +144,22 @@ export function strip(screen: Screen, view: RuneView, width: number) {
           align: "center",
           label: help,
           help,
-          onPress: view.Handler(() => screen.open()),
+          ...(edit ? { key: "pill." + group.id } : {}),
+          onPress: view.Handler(() => (edit ? edit.select(group) : screen.open())),
         },
         fields,
       ),
     );
   }
-  if (page.hiddenAfter)
-    children.push(arrow("+" + page.hiddenAfter + " ›", en["strip.next"], end, next));
+  if (page.hiddenAfter || overflow)
+    children.push(
+      arrow(
+        "+" + (page.hiddenAfter || 1) + " ›",
+        en["strip.next"],
+        page.hiddenAfter ? end : 0,
+        next,
+      ),
+    );
   return ui.row(
     { w: "full", h: 26, px: 12, gap: GAP, justify: "end", align: "center", clip: true },
     children,
