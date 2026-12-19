@@ -418,7 +418,13 @@ export function createQuotaWindow(
     let ownBox: BoxRenderable | undefined;
     let ownScroll: ScrollBoxRenderable | undefined;
     onCleanup(() => {
-      if (windowBox === ownBox) windowBox = undefined;
+      if (windowBox === ownBox) {
+        windowBox = undefined;
+        // OpenCode can replace the composer in the same turn. Only the last unmount closes it.
+        queueMicrotask(() => {
+          if (!windowBox) settings.restoreSidebar();
+        });
+      }
       if (scroll === ownScroll) scroll = undefined;
     });
 

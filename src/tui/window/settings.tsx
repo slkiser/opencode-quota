@@ -348,6 +348,8 @@ export function OptionRow(props: {
 
 export type SettingsEditor = ReturnType<typeof createSettingsEditor>;
 
+type SidebarState = { state: "idle" } | { state: "unchanged" } | { state: "hidden-by-settings" };
+
 export function createSettingsEditor(
   api: WindowHost,
   display: DisplayStore,
@@ -385,6 +387,24 @@ export function createSettingsEditor(
   const [revealed, setRevealed] = createSignal<string>();
   let searchInput: Renderable | undefined;
   const [sidebars, setSidebars] = createSignal(0);
+  const [sidebar, setSidebar] = createSignal<SidebarState>({ state: "idle" });
+
+  function toggleSidebar(): boolean {
+    try {
+      api.keymap.dispatch("session.sidebar.toggle");
+      return true;
+    } catch {
+      // Hosts without this command can still show the editing note in the sidebar.
+      return false;
+    }
+  }
+
+  function restoreSidebar(): void {
+    const restore = sidebar().state === "hidden-by-settings" && sidebars() === 0;
+    setSidebar({ state: "idle" });
+    if (restore) toggleSidebar();
+  }
+
   let lastPress = { id: "", atMs: 0 };
   /** Windows showing the Toast page: OpenCode can draw the window again before the old one goes. */
   let toastPages = 0;
@@ -507,7 +527,11 @@ export function createSettingsEditor(
       const current = surface();
       return current === undefined || shown()[current].show;
     };
-    const sidebarHidden = () => props.tab !== "studio" && info().watchesSidebar && sidebars() === 0;
+    const sidebarHidden = () =>
+      props.tab !== "studio" &&
+      info().watchesSidebar &&
+      sidebars() === 0 &&
+      sidebar().state !== "hidden-by-settings";
     const active = () => selected() === SWITCH_ID;
     return (
       <Show when={surface() || sidebarHidden()}>
@@ -545,7 +569,7 @@ export function createSettingsEditor(
               <Button
                 label="Show sidebar"
                 run={() => {
-                  api.keymap.dispatch("session.sidebar.toggle");
+                  toggleSidebar();
                   setTimeout(props.refocus, 50);
                 }}
               />
@@ -1196,6 +1220,7 @@ export function createSettingsEditor(
       return () => setSidebars((count) => count - 1);
     },
     sidebarOnScreen: (): boolean => sidebars() > 0,
+    restoreSidebar,
     tabOpen: (surface: Surface): boolean => currentSurface() === surface,
     studioSurface: () => (tab() === "studio" ? studio().surface : undefined),
     measureSurface(surface: "sidebar" | "statusLine", width: number) {
@@ -1230,7 +1255,16 @@ export function createSettingsEditor(
       setRevealed(undefined);
       enter({ state: "browse" });
       typingInput = undefined;
+      // The window owns this decision across tab changes and composer redraws.
+      if (next === "studio" && sidebar().state === "idle") {
+        setSidebar(
+          sidebars() > 0 && toggleSidebar()
+            ? { state: "hidden-by-settings" }
+            : { state: "unchanged" },
+        );
+      }
       if (next === undefined) {
+        restoreSidebar();
         updateStudio(studioFor());
         discard();
         setConfirming(false);
