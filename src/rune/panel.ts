@@ -296,8 +296,8 @@ export function addPanel(desktop: Desktop) {
                 [ui.text(title, { ...body, weight: "semibold", color: ink(settings, "title") })],
               )
             : ui.button({ ...collapse, text: title, size: "small", variant: "ghost" });
-          return ui.col(
-            { gap: 8, px: 12, py: 10, h: "full", w: "full", maxW: PANEL_WIDTH, scrollY: true },
+          const content = ui.col(
+            { gap: 8, px: 12, py: 10, w: "full", maxW: PANEL_WIDTH, shrink: false },
             [
               ui.row({ align: "center", justify: "between", w: "full" }, [
                 heading,
@@ -311,6 +311,7 @@ export function addPanel(desktop: Desktop) {
               ...expanded(screen, width - 24),
             ],
           );
+          return ui.col({ w: "full", h: "full", scrollY: true }, [content]);
         },
       );
     },

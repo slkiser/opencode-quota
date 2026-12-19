@@ -243,7 +243,7 @@ describe("shipped Rune window in a restricted VM", () => {
   it("collapses locally when Rune refuses to shrink a shared pane and expands on a rail press", async () => {
     const app = await loaded(answer("Orchid"));
     const full = app.render()!;
-    const collapse = full.children![0].children![0];
+    const collapse = keyed(full, "collapse");
     expect(collapse).toMatchObject({
       role: "button",
       focusable: true,
@@ -272,7 +272,12 @@ describe("shipped Rune window in a restricted VM", () => {
     const app = await loaded(comparison({ "layout.barWidth": "fill" }));
     const widths = [260, 340, 500, 900].map((width) => {
       const panel = app.render({ ...props, width })!;
-      expect(panel).toMatchObject({ w: "full", maxW: 440 });
+      expect(panel).toMatchObject({ w: "full", h: "full", scrollY: true });
+      expect(panel.maxW).toBeUndefined();
+      expect(panel.children).toHaveLength(1);
+      const content = panel.children![0];
+      expect(content).toMatchObject({ w: "full", maxW: 440 });
+      expect(content.scrollY).toBeFalsy();
       const bars = tracks(panel);
       const size = Number(bars[0].w);
       expect(bars.every((bar) => bar.w === size)).toBe(true);
@@ -344,7 +349,7 @@ describe("shipped Rune window in a restricted VM", () => {
     await settle();
     const full = h.render()!;
     expect(JSON.stringify(full)).toContain("1.20K");
-    full.children![0].children![0].onPress!();
+    keyed(full, "collapse").onPress!();
     expect(h.compact).toHaveBeenCalledWith("quota", true);
     const folded = h.render({ ...props, compact: true })!;
     expect(JSON.stringify(folded)).toContain("Active");
@@ -668,7 +673,7 @@ describe("native Rune quota layouts", () => {
         }),
       );
       await settle();
-      const [title, leading, first, between, second] = app.render()!.children!;
+      const [title, leading, first, between, second] = app.render()!.children![0].children!;
       expect(named(title, "▾ Quota left")).toBeDefined();
       const color = { hex: "#789abc" };
       const divider = native ? { kind: "divider", color } : { kind: "box", h: 1, fill: color };
@@ -695,7 +700,8 @@ describe("native Rune quota layouts", () => {
     const widths = [];
     for (const width of [320, 420, 320]) {
       const tree = h.render({ ...props, width })!;
-      expect(tree).toMatchObject({ px: 12, py: 10, gap: 8, scrollY: true });
+      expect(tree).toMatchObject({ w: "full", h: "full", scrollY: true });
+      expect(tree.children![0]).toMatchObject({ px: 12, py: 10, gap: 8, maxW: 440 });
       expect(named(tree, "▾ Quota left")).toMatchObject({
         weight: "semibold",
         color: "text-strong",
@@ -1162,6 +1168,26 @@ function sharedWindows() {
 }
 
 describe("Rune Customize", () => {
+  it("opens Session tokens from a sample row only in the sidebar preview when the snapshot has no tokens", async () => {
+    const snapshot = comparison({ "sidebar.sessionTokens": true });
+    delete snapshot.sessionTokens;
+    const app = await studio(snapshot);
+    const session = keyed(app.page(), "inspect.session.Session");
+    expect(named(session, "Session")).toBeDefined();
+    expect(named(session, "42 in · 7 out")).toBeDefined();
+    expect(snapshot.sessionTokens).toBeUndefined();
+    expect(nodes(app.render()).some((node) => node.text === "Session")).toBe(false);
+    session.onPress!();
+    const inspector = keyed(app.page(), "inspector");
+    expect(named(inspector, "Session tokens")).toBeDefined();
+    for (const key of ["words.sessionTokens", "colors.label", "colors.value"])
+      expect(keyed(inspector, key)).toBeDefined();
+    expect(named(app.actions(), "Save").disabled).toBe(true);
+    keyed(inspector, "sidebar.sessionTokens").onChange!({ checked: false });
+    expect(nodes(app.page()).some((node) => node.key === "inspect.session.Session")).toBe(false);
+    app.dispose();
+  });
+
   it("keeps Customize controls in a native card with its heading and navigation above the rows", async () => {
     const app = await studio();
     const inspector = () => keyed(app.page(), "inspector");

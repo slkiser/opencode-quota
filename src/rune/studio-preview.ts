@@ -294,8 +294,20 @@ export function preview(s: Studio, editors: Editors, view: RuneView) {
   const sample = color
     ? { ...settings, colors: { ...settings.colors, good: color, warning: color, low: color } }
     : settings;
-  const screen: Screen = snapshot
-    ? { ...s.screen, state: "ready", message: undefined, snapshot, settings: sample }
+  // Settings can have a folder but no routed session. Keep the row clickable
+  // without adding example tokens to the live panel or a test toast.
+  const displaySnapshot =
+    surface === "sidebar" && settings.sidebar.sessionTokens && snapshot && !snapshot.sessionTokens
+      ? { ...snapshot, sessionTokens: { input: 42, cachedInput: 0, output: 7 } }
+      : snapshot;
+  const screen: Screen = displaySnapshot
+    ? {
+        ...s.screen,
+        state: "ready",
+        message: undefined,
+        snapshot: displaySnapshot,
+        settings: sample,
+      }
     : s.screen;
   const actions: RuneNode[] = [];
   const none = ui.text(en["limits.none"], { ...body, color: "text-weak", wrap: true });
