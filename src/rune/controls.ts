@@ -1,7 +1,12 @@
 import type { RuneContext, RuneEditor, RuneConnection } from "./host-types.js";
 import { ui } from "./theme.js";
 
-type Field = { editor: RuneEditor; change(text: string): void; connections: RuneConnection[] };
+type Field = {
+  editor: RuneEditor;
+  change(text: string): void;
+  submit?: () => void;
+  connections: RuneConnection[];
+};
 
 // Desktop owns editors for the window lifetime. Reuse disconnected editors when
 // rows change, leaving every field still on screen (and its focus) intact.
@@ -18,7 +23,7 @@ export function createEditors(ctx: RuneContext, refresh: () => void) {
     for (const [key, field] of fields) release(key, field);
     rendered.clear();
   }
-  function bind(key: string, initial: string, change: (text: string) => void) {
+  function bind(key: string, initial: string, change: (text: string) => void, submit?: () => void) {
     rendered.add(key);
     let field = fields.get(key);
     if (!field) {
@@ -28,11 +33,18 @@ export function createEditors(ctx: RuneContext, refresh: () => void) {
       const created: Field = { editor, change, connections: [] };
       created.connections.push(
         editor.Changed.Connect((text) => created.change(text)),
-        editor.Submitted.Connect((text) => created.change(text)),
+        editor.Submitted.Connect((text) => {
+          created.change(text);
+          created.submit?.();
+        }),
         editor.FocusChanged.Connect(refresh),
       );
       fields.set(key, created);
       field = created;
+      if (submit)
+        void Promise.resolve().then(() => {
+          if (fields.get(key) === created) editor.Focus();
+        });
     }
     const { editor } = field;
     if (!editor.Focused() && editor.Text() !== initial) {
@@ -40,6 +52,7 @@ export function createEditors(ctx: RuneContext, refresh: () => void) {
       editor.SetText(initial);
     }
     field.change = change;
+    field.submit = submit;
     return editor;
   }
   return {
@@ -50,14 +63,15 @@ export function createEditors(ctx: RuneContext, refresh: () => void) {
       change: (text: string) => void,
       invalid = false,
       placeholder?: string,
+      inline?: { width: number; submit(): void },
     ) {
       return ui.field({
         key,
         label,
-        editor: bind(key, text, change),
+        editor: bind(key, text, change, inline?.submit),
         invalid,
         placeholder,
-        w: 132,
+        w: inline?.width ?? 132,
         shrink: true,
         minW: 0,
       });

@@ -15,7 +15,7 @@ There are no project settings. Comments and trailing commas are allowed. Every k
 
 The file holds only the settings you change, so the rest follow their defaults, also when a newer version changes one. Without the file nothing is written; the first Save, Plugin tab switch or agent change creates it. Settings from 4.x or 5.x convert on the first start: see [Updating](updating.md#moving-from-5x).
 
-The TUI quota window's tabs are Usage, Limits, Plugin, then the Settings tabs **Layout** (**All places**, then a page each for Sidebar, Collapsed, Status line and Toast), **Colors** and **Providers**. `/quota_usage`, `/quota`, `/quota_status` and `/quota_settings` open it on Usage, Limits, Plugin and Layout. While you edit, the sidebar, status line, toasts and quota window show your unsaved changes. **Save** writes them and keeps the file's comments, **Discard** drops them, and **Reset page** (**Reset tab** on Colors and Providers) puts that page back to its defaults on Save, except row names. The **Plugin** tab (`/quota_status`) has the **Old command names**, **Quota file (JSON)** and **OpenTelemetry metrics** switches, which save as soon as you change them. A file edit or a Save reaches every open TUI within a few seconds.
+In the TUI, `/quota_usage`, `/quota`, `/quota_status` and `/quota_settings` open **Usage**, **Limits**, **Plugin** and **Customize**. In the **Customize** view, click the sidebar title to switch between expanded and collapsed views. Drag providers, rows and dividers, or select an element to change its settings. **All colors** lists every role. **Simulate** previews warning, low and error states without changing your settings. **Save** keeps the file’s comments, **Discard** drops edits and **Reset** restores the selected surface’s defaults except row names. The **Plugin** switches for old command names, JSON export and OpenTelemetry metrics save immediately. File edits and saves reach every open TUI within a few seconds.
 
 Three settings are file only: `providers.custom` ([custom providers](providers.md#custom-providers)), `providers.anthropic.binaryPath` and `system.exportPath`. Credentials never go in this file: see [API keys](providers.md#api-keys).
 
@@ -38,12 +38,12 @@ Nest the keys in the file:
 ## TUI surfaces
 
 - **Sidebar:** the `Quota` panel in a session's sidebar. Click its title to collapse it to one line per provider (**Collapsed**).
-- **Status line:** under the message box when no sidebar panel with quota is on screen. **Next to the sidebar** on its page shows it there too.
+- **Status line:** under the message box when no sidebar panel with quota is on screen. **Next to sidebar** on its page shows it there too.
 - **Toasts:** after compaction, when every provider fails, and after a reply once a shown limit is getting low.
 
 In OpenCode Desktop (`2.6.0+`, experimental), the command palette opens **Quota** on **Limits**, **Quota Usage** on **Cost**, and **Quota Settings** on the settings page. **Cost** and **Tokens** show daily charts and breakdowns by model, provider or day. Choose a date range for all sessions, or count a whole session with or without its subagents. Select a model for its cache hit rate and price per million tokens.
 
-Desktop previews display edits as you make them. **Save** writes your changes, **Discard** asks for confirmation and **Reset section** restores defaults while keeping custom row names. **Plugin** switches save immediately. The **Providers** section lists provider switches and shows where each custom provider sends its requests.
+Rune Desktop previews unsaved changes in the side panel, compact rail and bottom strip while **Settings → Quota** is open. Drag items to **Hidden** and select them there to restore them. Select a status item and use **‹ ›** to move it. **Test toast** sends the preview as a plain-text Desktop notification. **Discard** asks for confirmation. **Plugin** switches save immediately. **Providers** lists provider switches and shows where custom providers send requests.
 
 Desktop shows `sidebar` in the Quota side panel, `collapsed` in a titlebar pill (and in the Quota side tab when folded), `statusLine` in a strip at the bottom of the window and a pill above the message box (the strip also shows while the Quota tab does; `statusLine.withSidePanel: false` hides it then; `statusLine.composerPill: false` hides only the pill), and `toast` in its notifications. Web has none of these; there `/quota`, `/quota_usage` and `/quota_status` post a report in the chat.
 
@@ -75,7 +75,7 @@ In `sidebar.providerOrder`, add `"---"` wherever you want a divider in the expan
 | `toast.afterCompaction` | `true` | Show quota after compaction. |
 | `toast.whenAllFail` | `true` | Show quota when every provider fails. |
 | `toast.resetNotice` | `"off"` | `off`, `weekly`, or `all`. |
-| `toast.layout` | `"grouped"` | `grouped` (a line per row under its provider) or `detailed` (two lines per row, the 5.x look). |
+| `toast.layout` | `"grouped"` | TUI only. `grouped` (a line per row under its provider) or `detailed` (two lines per row, the 5.x look). |
 | `toast.seconds` | `9` | Whole number 1–120. |
 
 ### Colors
@@ -84,7 +84,7 @@ Roles are `good`, `warning`, `low`, `empty`, `title`, `provider`, `account`, `la
 
 | Setting | Default | Values |
 | --- | --- | --- |
-| `colors.levelBy` | `"left"` | `left` or `pace`. With `pace`, the level colors follow how fast a limit is used against even use until its reset: `good` at or under even use (an untouched limit included), `warning` up to 5 points faster than even use, `low` faster than that. Before a tenth of the window has passed, a fast pace says too little, so the row follows the share left, and a nearly used-up limit is still `low`. A row without a reset time or a known window length follows the share left. Whether a toast shows after a reply (`toast.afterReply: "low"`) still goes by the share left. **Bar colors follow** on the Colors tab. |
+| `colors.levelBy` | `"left"` | `left` or `pace`. With `pace`, the level colors follow how fast a limit is used against even use until its reset: `good` at or under even use (an untouched limit included), `warning` up to 5 points faster than even use, `low` faster than that. Before a tenth of the window has passed, a fast pace says too little, so the row follows the share left, and a nearly used-up limit is still `low`. A row without a reset time or a known window length follows the share left. Whether a toast shows after a reply (`toast.afterReply: "low"`) still goes by the share left. **Bar colors follow** in the bar inspector. |
 | `colors.warningBelow` | `50` | Whole number 0–100, percent left below which quota is getting low. |
 | `colors.lowBelow` | `20` | Whole number 0–100, percent left below which quota is almost out. |
 
@@ -94,15 +94,15 @@ Roles are `good`, `warning`, `low`, `empty`, `title`, `provider`, `account`, `la
 | --- | --- | --- |
 | `layout.bar` | `"blocks"` | `blocks`, `rounded-blocks`, `shades`, `rounded-shades`, `line`, `squares`, `dots`, `none`. Rounded ends in the terminal need a Nerd Font or a Powerline-patched font with rounded glyphs. |
 | `layout.barWidth` | `"fill"` | `fill` takes the space the other columns leave, at most 20 cells on the sidebar and 10 on the collapsed panel; or a whole number 1–30. |
-| `layout.evenUse` | `true` | The `┃` mark where even use until the reset would be, in the bars of every place, the Limits tab included. It is not the bar's value. **Even-use mark** on Layout's All places page. |
-| `layout.indent` | `1` | Whole number 0–4. |
-| `layout.labelWidth` | `8` | Whole number 3–20: the most columns a row name takes. |
+| `layout.evenUse` | `true` | The `┃` mark where even use until the reset would be, in the bars of every place, the Limits tab included. It is not the bar's value. Select a bar to toggle **Even-use mark**. |
+| `layout.indent` | `1` | TUI only. Whole number 0–4. |
+| `layout.labelWidth` | `8` | TUI only. Whole number 3–20: the most columns a row name takes. |
 | `layout.providerGap` | `1` | Whole number 0–2. |
 | `layout.separator` | `" · "` | Up to 5 characters. |
 
 ### Words
 
-Every place follows these, so in the TUI they are on **Layout → All places**. JSON output never changes with them.
+These settings apply across surfaces. JSON output never changes with them.
 
 | Setting | Default | Values |
 | --- | --- | --- |

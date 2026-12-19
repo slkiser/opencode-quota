@@ -99,11 +99,11 @@ Consulta [las diferencias entre los comandos de terminal](../troubleshooting.md#
 
 ## Ajustes
 
-Abre `/quota_settings` en la TUI o **Settings → Quota** en Desktop. El comando **Quota Settings** abre la misma página.
+Abre `/quota_settings` en la TUI o **Settings → Quota** (**Quota Settings**) en Rune Desktop para personalizar la barra lateral abierta o contraída, la línea de estado y las notificaciones en una vista previa 1:1. Arrastra proveedores, filas y separadores en la barra lateral, prueba colores en directo y simula avisos, cuota baja o errores.
 
 Quota guarda los ajustes en `opencode-quota/settings.jsonc` dentro de la carpeta de configuración de OpenCode y conserva tus comentarios. Edita el archivo directamente para configurar proveedores personalizados, la ruta de Claude CLI o la ruta de exportación.
 
-[Ajustes, valores predeterminados y ubicación en la TUI y Desktop](../configuration.md)
+Añade `"---"` a `sidebar.providerOrder` para insertar un separador. Para redondear los extremos de las barras, cambia `layout.bar` de `blocks` (extremos rectos por defecto) a `rounded-blocks` o `rounded-shades`. En la terminal necesitas una Nerd Font o una fuente adaptada para Powerline con glifos redondeados. [Ajustes, valores predeterminados y ubicación en la TUI y Desktop](../configuration.md)
 
 ## Proveedores
 
@@ -170,7 +170,7 @@ Consulta la cuota de otro proveedor mediante su API de cuota o una estimación l
 
 ### Fuentes externas
 
-Los plugins complementarios, las herramientas de rotación de cuentas y los scripts pueden guardar un archivo JSON en la carpeta `sources/` junto a `snapshot-v6.json`. OpenCode Quota muestra la cuota automáticamente. Consulta el [formato de las fuentes](../external-integration.md#source-format-version-1).
+Los plugins complementarios, las herramientas de rotación de cuentas y los scripts pueden guardar un archivo JSON en la carpeta `sources/` junto a `snapshot-v6.json`. OpenCode Quota muestra la cuota automáticamente. Consulta el [formato de las fuentes](../external-integration.md#publish-quota-from-a-plugin-or-tool).
 
 ## Actualizar
 

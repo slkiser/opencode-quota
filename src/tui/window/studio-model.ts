@@ -115,6 +115,23 @@ export type Placement = {
   snapshot?: QuotaSnapshot;
 };
 
+/** Account groups can repeat a row or omit earlier windows. Moves use the saved
+ * provider-wide order, followed by any unlisted rows in snapshot order. */
+export function rowSlots(
+  settings: SurfaceSettings,
+  surface: Surface,
+  placement: Placement,
+  owner: string,
+) {
+  const live = placement.rows.get(owner) ?? [];
+  const all =
+    placement.snapshot?.providers.find((p) => p.providerId === owner)?.rows.map((row) => row.id) ??
+    live;
+  const slots = completeOrder(settings[surface].rowOrder[owner] ?? [], all);
+  const visible = slots.filter((key) => live.includes(key));
+  return { live, slots, visible };
+}
+
 export function placeItem<T extends SurfaceSettings>(
   settings: T,
   surface: Surface,
@@ -124,13 +141,7 @@ export function placeItem<T extends SurfaceSettings>(
 ): T {
   if (source.kind === "row") {
     const { owner, id } = source;
-    const live = placement.rows.get(owner) ?? [];
-    const all =
-      placement.snapshot?.providers
-        .find((p) => p.providerId === owner)
-        ?.rows.map((row) => row.id) ?? live;
-    const slots = completeOrder(settings[surface].rowOrder[owner] ?? [], all);
-    const visible = slots.filter((key) => live.includes(key));
+    const { live, slots, visible } = rowSlots(settings, surface, placement, owner);
     const from = visible.indexOf(id);
     const to =
       typeof destination === "number"

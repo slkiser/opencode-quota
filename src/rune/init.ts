@@ -8,6 +8,7 @@ import type { RuneSession, RuneContribution, RuneProps, RuneContext } from "./ho
 import { localClient, localEvents, type Scope } from "./rpc-transport.js";
 import { createSettingsPageState } from "./settings-state.js";
 import { registerSettings } from "./settings.js";
+import { createSideWidth } from "./side-width.js";
 import { addSurfaces, type Screen, createWindowToasts } from "./surfaces.js";
 
 const plugin: {
@@ -38,10 +39,12 @@ export default plugin.defineWindow((ctx) => {
   const sessions = ctx.GetService("Sessions");
   const servers = ctx.GetService("Servers");
   const layout = ctx.GetService("Layout");
+  const side = createSideWidth(ctx.id, layout);
   const theme = ctx.GetService("Theme");
   const dialog = ctx.GetService("Dialog");
   const listen = localEvents(server);
   let windowState: WindowState = { state: "offline" };
+  let localDirectory: string | undefined;
   let version = 0;
   const contributions: RuneContribution[] = [];
   function invalidate() {
@@ -70,17 +73,30 @@ export default plugin.defineWindow((ctx) => {
     if (windowState.state === "disposed") return;
     const session = sessions.Routed();
     const key = routeKey(session);
-    const previousTab =
-      windowState.state === "watching" && dialog.IsOpen("quota")
-        ? windowState.read().dialog.tab()
-        : "limits";
+    const previous = windowState.state === "watching" ? windowState.read() : undefined;
+    const previousTab = previous && dialog.IsOpen("quota") ? previous.dialog.tab() : "limits";
     const toasts = windowState.state === "watching" ? windowState.toasts : createWindowToasts(ctx);
     if (windowState.state === "watching") windowState.stop();
-    const scope: Scope =
-      session && isLocal(session.serverId) && session.directory
-        ? { directory: session.directory, sessionID: session.id }
-        : {};
+    // Settings has no routed session. Keep the local workspace for every RPC, but
+    // stop listening for turns and never attach another session's tokens or model.
+    let scope: Scope = {};
+    if (session && isLocal(session.serverId) && session.directory) {
+      localDirectory = session.directory;
+      scope = { directory: localDirectory, sessionID: session.id };
+    } else if (!session && isLocal(servers.Current())) {
+      localDirectory ??= ctx.GetService("Composer")?.Directory() || undefined;
+      if (localDirectory) scope = { directory: localDirectory };
+    }
     const { directory, sessionID } = scope;
+    const initial =
+      !session && directory && previous?.directory === directory ? previous.snapshot : undefined;
+    let pending = initial && {
+      ...initial,
+      sessionID: undefined,
+      sessionTokens: undefined,
+      currentModelProviderIds: undefined,
+      currentModelRowPrefixes: undefined,
+    };
     const active = (): boolean => windowState === watch && routeKey(sessions.Routed()) === key;
     const client = localClient(server, listen, scope);
     const quota = createGuiQuota(
@@ -92,6 +108,7 @@ export default plugin.defineWindow((ctx) => {
         directory: () => directory,
         onSnapshot(snapshot) {
           if (!active()) return;
+          pending = undefined;
           if (snapshot.settings) preferences.receive(snapshot.settings);
           if (sessionID && !sessions.Routed()?.parentId) toasts.notices(snapshot);
           syncScroll(surfaceSettings(snapshot, preferences.preview()).statusLine.autoScrollSeconds);
@@ -102,7 +119,8 @@ export default plugin.defineWindow((ctx) => {
       quota,
       () => {
         const draft = preferences.draft();
-        if (draft?.saved()) syncScroll(Number(draft.value("statusLine.autoScrollSeconds")) || 0);
+        if (draft?.saved())
+          syncScroll(Number(preferences.preview()?.["statusLine.autoScrollSeconds"]) || 0);
         invalidate();
       },
       active,
@@ -140,7 +158,7 @@ export default plugin.defineWindow((ctx) => {
     }
 
     function read(): Screen {
-      const snapshot = quota.snapshot(directory, sessionID);
+      const snapshot = quota.snapshot(directory, sessionID) ?? pending;
       const failure = quota.failure(directory);
       const common = {
         ...scope,
@@ -148,6 +166,9 @@ export default plugin.defineWindow((ctx) => {
         preferences,
         dialog: quotaDialog,
         settings: surfaceSettings(snapshot, preferences.preview()),
+        testToast(description: string, seconds: number) {
+          if (active()) toasts.test(description, seconds);
+        },
         page,
         move,
         refresh,
@@ -182,6 +203,7 @@ export default plugin.defineWindow((ctx) => {
       toasts,
       read,
       stop() {
+        side.cancel();
         unwatch();
         stopTurns();
         dialogEditors.detach();
@@ -230,5 +252,5 @@ export default plugin.defineWindow((ctx) => {
   ];
   connect();
   const desktop = { ctx, layout, current };
-  contributions.push(...addSurfaces(desktop), registerSettings(desktop, settingsEditors));
+  contributions.push(...addSurfaces(desktop, side), registerSettings(desktop, settingsEditors));
 });

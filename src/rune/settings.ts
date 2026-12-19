@@ -5,23 +5,19 @@ import {
   desktopSettingsIndex,
   fileOnlyKeys,
   PROVIDER_KEYS,
-  presetNames,
   rangeWords,
   resetKeys,
-  rowGroups,
   SECTIONS,
   sectionRows,
-  SUBHEADINGS,
   TUI_ONLY,
   typedNumber,
 } from "../gui/settings-model.js";
 import { isSettingsFilePath } from "../rpc.js";
 import { SETTINGS_SCHEMA, type ColorRole, type SettingRule } from "../settings/display.js";
-import { PRESET_CHOICES, presetChoice } from "../view/presets.js";
 import type { Editors } from "./controls.js";
-import type { RuneNode, RuneEntry, RuneContribution } from "./host-types.js";
+import type { RuneNode, RuneEntry, RuneContribution, RuneView } from "./host-types.js";
 import type { SettingsState } from "./settings-state.js";
-import { treeRows } from "./settings-tree.js";
+import { customize } from "./studio.js";
 import type { Desktop, Screen } from "./surfaces.js";
 import { body, ink, ui } from "./theme.js";
 
@@ -51,7 +47,7 @@ function actions(state: SettingsState, draft: SettingsDraft) {
     ? t(count === 1 ? "settings.unsaved.one" : "settings.unsaved.other", { count })
     : t("settings.unsaved.none");
   return ui.row(
-    { gap: 6, wrap: true, align: "center" },
+    { key: "studio.actions", gap: 4, align: "center" },
     action.state === "confirm"
       ? [
           note(t("settings.discard.title")),
@@ -59,7 +55,9 @@ function actions(state: SettingsState, draft: SettingsDraft) {
           button(t("settings.discard"), state.discard),
         ]
       : [
-          note(invalid ? t("settings.invalid") : status, invalid > 0),
+          ...(invalid || count
+            ? [note(invalid ? t("settings.invalid") : status, invalid > 0)]
+            : []),
           button(t("settings.discard"), state.discard, saving || (!count && !invalid)),
           ui.button({
             text: t("settings.save"),
@@ -79,12 +77,23 @@ function setting(
   key: string,
   rule: SettingRule,
   instant = false,
+  compact = false,
+  anchor = key,
 ) {
   const state = screen.preferences;
   const draft = state.draft()!;
   const value = draft.unset(key) ? null : draft.value(key);
   const control = controlFor(key, rule, value);
-  const label = title(key);
+  const label =
+    compact && key.endsWith(".show")
+      ? "Show"
+      : key === "statusLine.detail"
+        ? "Detail"
+        : key === "toast.seconds"
+          ? "Seconds"
+          : key === "statusLine.autoScrollSeconds"
+            ? "Auto-scroll (seconds)"
+            : title(key);
   const description = "setting." + key + ".description";
   const parts = [
     Object.hasOwn(en, description) ? t(description) : "",
@@ -119,7 +128,7 @@ function setting(
         label,
         value: String(value),
         placeholder: t("settings.custom"),
-        maxW: 230,
+        maxW: compact ? 150 : 230,
         options: choices.map(({ words, value }) => ({
           value: String(value),
           label: Object.hasOwn(en, words.key) ? t(words.key, words.params) : String(value),
@@ -179,9 +188,13 @@ function setting(
   if (invalid !== undefined)
     controls.push(note(t("settings.invalid") + (control.kind === "color" ? " #rrggbb" : ""), true));
   return row(
-    key,
+    anchor,
     (draft.changedKeys().includes(key) ? "• " : "") + label,
-    parts.filter(Boolean).join(" · "),
+    compact
+      ? TUI_ONLY.has(key) || key === "toast.layout"
+        ? t("settings.tuiOnly")
+        : undefined
+      : parts.filter(Boolean).join(" · "),
     controls.length === 1 ? controls[0] : ui.col({ gap: 4 }, controls),
   );
 }
@@ -256,7 +269,13 @@ function providerRows(
   return rows;
 }
 
-function renderPage(desktop: Desktop, screen: Screen, editors: Editors, target?: string) {
+function renderPage(
+  desktop: Desktop,
+  screen: Screen,
+  editors: Editors,
+  view: RuneView,
+  target?: string,
+) {
   const { ctx, layout } = desktop;
   const state = screen.preferences;
   const page = state.page();
@@ -275,8 +294,20 @@ function renderPage(desktop: Desktop, screen: Screen, editors: Editors, target?:
   const content: RuneNode[] = [];
   const action = state.action();
   if ("message" in action) content.push(note(action.message, action.state === "error"));
+  content.push(
+    customize(
+      screen,
+      editors,
+      view,
+      rules,
+      actions(state, draft),
+      (key, anchor) => setting(screen, editors, key, rules[key], false, true, anchor),
+      target,
+    ),
+  );
   for (const section of SECTIONS) {
-    const { id, preset, editor } = section;
+    const { id } = section;
+    if (section.editor || section.preset || id === "places") continue;
     const heading = "section." + id;
     const reset =
       section.instant || id === "file" || id === "opencode"
@@ -296,41 +327,10 @@ function renderPage(desktop: Desktop, screen: Screen, editors: Editors, target?:
               }),
           });
     const rows: RuneNode[] = [row(heading, t(heading), t(heading + ".description"), reset)];
-    if (preset) {
-      const key = "preset." + preset;
-      const names = presetNames(preset);
-      rows.push(
-        row(
-          key,
-          t(key),
-          t("preset.description"),
-          ui.select({
-            key,
-            label: t(key),
-            value: presetChoice(preset, draft.value),
-            placeholder: t("settings.custom"),
-            options: names.map((value) => ({ value, label: t(key + "." + value) })),
-            onChange: ({ value }) =>
-              state.edit(() => {
-                if (!names.includes(value)) return;
-                for (const [name, next] of Object.entries(PRESET_CHOICES[preset][value])) {
-                  if (!rules[name]) continue;
-                  state.invalid.delete(name);
-                  draft.set(name, next);
-                }
-              }),
-          }),
-        ),
-      );
-    }
     if (id === "providers") rows.push(...providerRows(screen, editors, rules, target));
     else
-      for (const group of rowGroups(sectionRows(section, rules), SUBHEADINGS)) {
-        if (group.heading) rows.push(row(group.heading, t(group.heading)));
-        for (const { key, rule } of group.rows)
-          rows.push(setting(screen, editors, key, rule, section.instant));
-      }
-    if (editor) rows.push(...treeRows(state, editors, editor, screen.snapshot, rules));
+      for (const { key, rule } of sectionRows(section, rules))
+        rows.push(setting(screen, editors, key, rule, section.instant));
     if (id === "checking") {
       const prices = state.prices();
       rows.push(
@@ -424,8 +424,42 @@ export function registerSettings(desktop: Desktop, editors: Editors): RuneContri
   let signature = "";
   let previousRules: Record<string, SettingRule> | undefined;
   let previousSettings: ReturnType<SettingsDraft["saved"]>;
+  // 1.21 has no page-close event, and Dialog.AnyOpen excludes Settings. Request
+  // a render only while previewing edits. A missing response suspends the overlay
+  // without destroying work when Desktop hides a window or switches pages.
+  let check: ReturnType<typeof setInterval> | undefined;
+  let probe: "rendered" | "waiting" = "rendered";
+  let visible = true;
+  const visibility = ctx.GetService("App").VisibilityChanged?.Connect((shown) => {
+    visible = shown;
+    probe = "rendered";
+  });
+  function stopChecking() {
+    if (check !== undefined) clearInterval(check);
+    check = undefined;
+    probe = "rendered";
+  }
+  function watch(state?: SettingsState) {
+    if (!state?.draft()?.count() || state.previewMode() === "suspended") {
+      stopChecking();
+      return;
+    }
+    if (check !== undefined) return;
+    check = setInterval(() => {
+      if (!visible) return;
+      if (probe === "waiting") {
+        stopChecking();
+        editors.detach();
+        state.setPreview("suspended");
+        return;
+      }
+      probe = "waiting";
+      contribution?.Refresh();
+    }, 750);
+  }
   function register() {
     const screen = current();
+    watch(screen?.preferences);
     const page = screen?.preferences.page();
     const saved = screen?.preferences.draft()?.saved() ?? screen?.snapshot?.settings;
     const rules = page?.state === "ready" ? page.schema.rules : SETTINGS_SCHEMA;
@@ -451,6 +485,11 @@ export function registerSettings(desktop: Desktop, editors: Editors): RuneContri
         keywords: [key, section, ...(keywords ?? [])].filter(Boolean).join(" "),
       }),
     );
+    entries.unshift({
+      id: "studio",
+      title: "Customize",
+      keywords: "sidebar collapsed toast status line preview drag reorder divider hidden",
+    });
     contribution?.Withdraw();
     contribution = ctx.AddSettingsPage({
       id: "quota",
@@ -458,21 +497,26 @@ export function registerSettings(desktop: Desktop, editors: Editors): RuneContri
       description: t("settings.intro"),
       icon: "window-analytics",
       entries,
-      render(_view, props) {
+      render(view, props) {
+        probe = "rendered";
         const shown = current();
+        if (shown?.preferences.previewMode() === "suspended")
+          void Promise.resolve().then(() => shown.preferences.setPreview("active"));
         return editors.render(() =>
           shown
-            ? renderPage(desktop, shown, editors, props.target)
+            ? renderPage(desktop, shown, editors, view, props.target)
             : note(t("settings.unavailable"), true),
         );
-      },
-      renderActions() {
-        const state = current()?.preferences;
-        const shown = state?.page();
-        return state && shown?.state === "ready" ? actions(state, shown.draft) : null;
       },
     });
   }
   register();
-  return { Refresh: register, Withdraw: () => contribution?.Withdraw() };
+  return {
+    Refresh: register,
+    Withdraw() {
+      stopChecking();
+      visibility?.Disconnect();
+      contribution?.Withdraw();
+    },
+  };
 }
