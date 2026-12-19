@@ -8,6 +8,7 @@ import type { RuneSession, RuneContribution, RuneProps, RuneContext } from "./ho
 import { localClient, localEvents, type Scope } from "./rpc-transport.js";
 import { createSettingsPageState } from "./settings-state.js";
 import { registerSettings } from "./settings.js";
+import { createSideWidth } from "./side-width.js";
 import { addSurfaces, type Screen, createWindowToasts } from "./surfaces.js";
 
 const plugin: {
@@ -38,6 +39,7 @@ export default plugin.defineWindow((ctx) => {
   const sessions = ctx.GetService("Sessions");
   const servers = ctx.GetService("Servers");
   const layout = ctx.GetService("Layout");
+  const side = createSideWidth(ctx.id, layout);
   const theme = ctx.GetService("Theme");
   const dialog = ctx.GetService("Dialog");
   const listen = localEvents(server);
@@ -201,6 +203,7 @@ export default plugin.defineWindow((ctx) => {
       toasts,
       read,
       stop() {
+        side.cancel();
         unwatch();
         stopTurns();
         dialogEditors.detach();
@@ -249,5 +252,5 @@ export default plugin.defineWindow((ctx) => {
   ];
   connect();
   const desktop = { ctx, layout, current };
-  contributions.push(...addSurfaces(desktop), registerSettings(desktop, settingsEditors));
+  contributions.push(...addSurfaces(desktop, side), registerSettings(desktop, settingsEditors));
 });

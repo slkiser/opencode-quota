@@ -268,16 +268,212 @@ describe("shipped Rune window in a restricted VM", () => {
     app.dispose();
   });
 
+  it("wakes Rune after render, coalesces quick tab switches and settles a no-op resize", async () => {
+    const app = await loaded(comparison());
+    const { side } = app;
+    const render = () => app.render({ ...props, pane: "side", active: true, width: side.width });
+    side.width = 946;
+    render();
+    side.tabs.set("opencode-quota:quota", "listed");
+    side.tabs.set("file:open", "visible");
+    app.strip();
+    side.tabs.set("opencode-quota:quota", "visible");
+    side.tabs.delete("file:open");
+    render();
+    expect(side.resize).not.toHaveBeenCalled();
+    await settle();
+    expect(side.resize.mock.calls).toEqual([[0]]);
+    // The host kept 946. The next change is the user's first divider drag.
+    await vi.advanceTimersByTimeAsync(20);
+    side.width = 915;
+    app.strip();
+    side.tabs.set("file:open", "visible");
+    app.strip();
+    await settle();
+    expect(side.resize).toHaveBeenLastCalledWith(946);
+    side.width = 946;
+    app.strip();
+    side.tabs.delete("file:open");
+    app.strip();
+    await settle();
+    expect(side.resize.mock.calls).toEqual([[0], [946], [915]]);
+    app.dispose();
+  });
+
+  it.each(["dispose", "route"] as const)("cancels a queued resize on %s", async (action) => {
+    const app = await loaded(comparison());
+    app.side.width = 946;
+    app.render({ ...props, pane: "side", active: true });
+    if (action === "dispose") app.dispose();
+    else app.route({ ...first, id: "next" });
+    await settle();
+    expect(app.side.resize).not.toHaveBeenCalled();
+    if (action === "route") app.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps a compact panel compact even with a visible bottom terminal", async () => {
+    const app = await loaded(comparison());
+    const { side } = app;
+    const render = (compact = false) =>
+      app.render({ ...props, pane: "side", active: true, compact })!;
+    side.width = 946;
+    render();
+    await settle();
+    side.width = 320;
+    keyed(render(), "collapse").onPress!();
+    side.tabs.set("terminal:bottom", "visible");
+    // The compact prop can arrive before the 52pt width.
+    render(true);
+    app.strip();
+    await settle();
+    expect(side.resize.mock.calls).toEqual([[0]]);
+    app.dispose();
+  });
+
+  it("lets the native compact divider promote and drag without restoring the old width", async () => {
+    const app = await loaded(comparison());
+    const { side } = app;
+    const render = (compact = false) =>
+      app.render({ ...props, pane: "side", active: true, compact })!;
+    side.width = 946;
+    render();
+    await settle();
+    side.width = 320;
+    render();
+    side.width = 405;
+    keyed(render(), "collapse").onPress!();
+    side.width = 52;
+    render(true);
+    side.width = 320;
+    app.strip();
+    render();
+    await settle();
+    expect(side.resize.mock.calls).toEqual([[0]]);
+    side.width = 439;
+    app.strip();
+    keyed(render(), "collapse").onPress!();
+    side.width = 52;
+    named(render(true), "›").onPress!();
+    app.strip();
+    side.width = 946;
+    render();
+    await settle();
+    expect(side.resize.mock.calls).toEqual([[0], [439]]);
+    app.dispose();
+  });
+
+  it("ignores navigation toggles and hidden pane widths even with a bottom tab", async () => {
+    const app = await loaded(comparison());
+    const { side } = app;
+    const slot = () => app.strip({ ...props, width: 1600 });
+    side.width = 946;
+    app.render({ ...props, active: true, pane: "side" });
+    await settle();
+    side.width = 320;
+    slot();
+    side.width = 405;
+    slot();
+    side.width = 645;
+    slot();
+    side.tabs.set("opencode-quota:quota", "listed");
+    side.tabs.set("file:open", "visible");
+    slot();
+    await settle();
+    side.width = 946;
+    slot();
+    side.width = 706;
+    slot();
+    side.tabs.delete("file:open");
+    side.width = 821;
+    slot();
+    side.open = false;
+    side.tabs.set("terminal:bottom", "visible");
+    side.width = 581;
+    slot();
+    side.open = true;
+    side.tabs.delete("terminal:bottom");
+    side.tabs.set("opencode-quota:quota", "visible");
+    app.render({ ...props, active: true, pane: "side" });
+    await settle();
+    expect(side.resize.mock.calls).toEqual([[0], [946], [405]]);
+    side.width = 405;
+    slot();
+    side.tabs.set("file:open", "visible");
+    slot();
+    await settle();
+    expect(side.resize).toHaveBeenLastCalledWith(946);
+    app.dispose();
+  });
+
+  it("keeps the first viewport measurement when the window slot runs before the panel", async () => {
+    const app = await loaded(comparison());
+    const { side } = app;
+    side.width = 946;
+    app.strip({ ...props, width: 1546 });
+    const render = () => app.render({ ...props, active: true, pane: "side", width: side.width });
+    render();
+    await settle();
+    side.width = 320;
+    render();
+    side.width = 420;
+    render();
+    app.strip({ ...props, width: 1646 });
+    side.tabs.set("file:open", "visible");
+    app.strip({ ...props, width: 1646 });
+    await settle();
+    side.width = 946;
+    app.strip({ ...props, width: 1646 });
+    side.tabs.delete("file:open");
+    app.strip({ ...props, width: 1646 });
+    await settle();
+    expect(side.resize.mock.calls).toEqual([[0], [946], [0]]);
+    app.dispose();
+  });
+
+  it("captures a same-bucket drag on a cached session without panel render or focus", async () => {
+    const app = await loaded(comparison());
+    const { side } = app;
+    const slot = (sessionId = first.id) => app.strip({ ...props, sessionId, width: 1546 });
+    side.width = 946;
+    app.render({ ...props, active: true, pane: "side" });
+    await settle();
+    side.width = 320;
+    slot();
+    side.width = 416;
+    slot();
+    app.route({ ...first, id: "next" });
+    side.tabs.set("opencode-quota:quota", "closed");
+    slot("next");
+    app.route(first);
+    side.tabs.set("opencode-quota:quota", "visible");
+    slot();
+    side.width = 431;
+    slot();
+    side.tabs.set("file:open", "visible");
+    slot();
+    await settle();
+    side.width = 946;
+    slot();
+    side.tabs.delete("file:open");
+    slot();
+    await settle();
+    expect(side.resize.mock.calls).toEqual([[0], [946], [431]]);
+    app.dispose();
+  });
+
   it("returns space to chat and restores the other tab from the hidden bottom slot without a Quota render", async () => {
     const app = await loaded(comparison({ "statusLine.show": false }));
     const { side } = app;
     side.tabs.set("file:open", "listed");
     const render = () => app.render({ ...props, pane: "side", active: true, width: side.width });
     render();
+    await settle();
     expect(side.resize).not.toHaveBeenCalled();
     side.width = 946;
     render();
     render();
+    await settle();
     expect(side.resize.mock.calls).toEqual([[0]]);
     side.width = 320;
     render();
@@ -288,6 +484,7 @@ describe("shipped Rune window in a restricted VM", () => {
     side.tabs.set("file:open", "visible");
     expect(app.strip()).toBeNull();
     app.strip();
+    await settle();
     expect(side.resize.mock.calls).toEqual([[0], [946]]);
     side.width = 946;
     app.strip();
@@ -296,19 +493,24 @@ describe("shipped Rune window in a restricted VM", () => {
     side.tabs.set("opencode-quota:quota", "visible");
     side.tabs.set("file:open", "listed");
     render();
+    await settle();
     expect(side.resize.mock.calls).toEqual([[0], [946], [568]]);
     side.width = 568;
     render();
     side.tabs.set("file:open", "visible");
     app.strip();
+    await settle();
     expect(side.resize).toHaveBeenLastCalledWith(820);
     side.width = 820;
     app.strip();
     side.tabs.delete("file:open");
     app.strip();
+    await settle();
     expect(side.resize).toHaveBeenLastCalledWith(568);
     side.width = 568;
+    side.tabs.set("file:open", "visible");
     app.render({ ...props, pane: "bottom", active: true });
+    await settle();
     expect(side.resize).toHaveBeenLastCalledWith(820);
     app.dispose();
   });
@@ -322,6 +524,7 @@ describe("shipped Rune window in a restricted VM", () => {
         app.render({ ...props, pane: "side", active: true, width: side.width, compact })!;
       side.width = 946;
       render();
+      await settle();
       side.width = 320;
       render();
       side.width = 405;
@@ -329,15 +532,19 @@ describe("shipped Rune window in a restricted VM", () => {
       side.width = native ? 52 : 405;
       app.strip();
       const rail = render(native);
+      await settle();
       expect(side.resize.mock.calls).toEqual([[0]]);
       named(rail, "›").onPress!();
       side.width = 946;
       render();
+      await settle();
       expect(side.resize.mock.calls).toEqual([[0], [405]]);
       side.width = 405;
       render();
       side.tabs.set("opencode-quota:quota", "listed");
+      side.tabs.set("file:open", "visible");
       app.strip();
+      await settle();
       expect(side.resize).toHaveBeenLastCalledWith(946);
       app.dispose();
     },
@@ -349,6 +556,7 @@ describe("shipped Rune window in a restricted VM", () => {
     const render = () => app.render({ ...props, active: true, pane: "side", width: side.width });
     side.width = 946;
     render();
+    await settle();
     side.width = 320;
     app.strip({ ...props, width: 1546 });
     side.width = 416;
@@ -363,9 +571,11 @@ describe("shipped Rune window in a restricted VM", () => {
     side.width = 810;
     side.tabs.set("opencode-quota:quota", "listed");
     app.strip({ ...props, sessionId: "next", width: 1646 });
+    await settle();
     expect(side.resize.mock.calls).toEqual([[0]]);
     side.tabs.set("opencode-quota:quota", "visible");
     app.render({ ...props, sessionId: "next", active: true, pane: "side", width: side.width });
+    await settle();
     expect(side.resize.mock.calls).toEqual([[0], [431]]);
     app.dispose();
   });
@@ -374,16 +584,22 @@ describe("shipped Rune window in a restricted VM", () => {
     const app = await loaded(comparison());
     const { side } = app;
     side.width = 946;
-    for (const pane of ["bottom", "split"] as const) app.render({ ...props, active: true, pane });
+    for (const pane of ["bottom", "split"] as const) {
+      app.render({ ...props, active: true, pane });
+      await settle();
+      expect(side.resize).not.toHaveBeenCalled();
+    }
     app.render({ ...props, active: false, pane: "side" });
     side.narrow = true;
     app.render({ ...props, active: true, pane: "side" });
     side.narrow = false;
     side.tabs.set("review:review", "visible");
     app.render({ ...props, active: true, pane: "side" });
+    await settle();
     expect(side.resize).not.toHaveBeenCalled();
     side.tabs.set("review:review", "listed");
     app.render({ ...props, active: true, pane: "side" });
+    await settle();
     expect(side.resize.mock.calls).toEqual([[0]]);
     app.dispose();
   });

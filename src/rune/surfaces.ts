@@ -22,7 +22,7 @@ import { addPanel } from "./panel.js";
 import { details } from "./rows.js";
 import type { Scope, localEvents } from "./rpc-transport.js";
 import type { SettingsState } from "./settings-state.js";
-import { createSideWidth } from "./side-width.js";
+import type { createSideWidth } from "./side-width.js";
 import { strip } from "./strip.js";
 
 export type Screen = Scope & {
@@ -108,9 +108,8 @@ function pillLabel(group: PickedGroup, groups: PickedGroup[], composer = false) 
   );
 }
 
-export function addSurfaces(desktop: Desktop) {
+export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSideWidth>) {
   const { ctx, current, layout } = desktop;
-  const side = createSideWidth(ctx.id, layout);
   const open = () => current()?.open();
   function settings() {
     const dialog = ctx.GetService("Dialog");

@@ -168,6 +168,7 @@ export function host(
   const side = {
     width: 0,
     narrow: false,
+    open: true,
     resize: vi.fn<(width: number) => void>(),
     tabs: new Map<string, ReturnType<RuneServices["Layout"]["PanelState"]>>([
       ["opencode-quota:quota", "visible"],
@@ -225,6 +226,7 @@ export function host(
       OpenSettings: openSettings,
       TogglePanel: togglePanel,
       Narrow: () => side.narrow,
+      RegionOpen: () => side.open,
       SideWidth: () => side.width,
       ResizeSide: side.resize,
       StoredPanels: () => [...side.tabs.keys()],

@@ -257,10 +257,10 @@ export function addPanel(desktop: Desktop, side: ReturnType<typeof createSideWid
     render(view, props) {
       const screen = current(props);
       if (!screen?.sessionID || !screen.settings.sidebar.show) return null;
-      const { settings, preferences } = screen;
+      const { settings, preferences, sessionID } = screen;
       if (props.compact || localRail !== preferences) localRail = undefined;
       const compact = props.compact || localRail === preferences;
-      side.panel(screen.sessionID, props, compact);
+      side.panel(sessionID, props, compact);
       const width = props.width && props.width > 0 ? Math.floor(props.width) : 320;
       return view.Memo(
         "quota-panel",
@@ -269,6 +269,7 @@ export function addPanel(desktop: Desktop, side: ReturnType<typeof createSideWid
           const toggle = view.Handler(() => {
             if (current(props)?.preferences !== preferences) return;
             localRail = compact ? undefined : preferences;
+            side.toggle(sessionID, !compact);
             layout.SetPanelCompact("quota", !compact);
             panel.Refresh();
           });

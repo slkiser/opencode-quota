@@ -184,6 +184,7 @@ export type RuneServices = {
     TogglePanel(id: string): void;
     Narrow(): boolean;
     SetPanelCompact(id: string, compact: boolean): void;
+    RegionOpen?(sessionId?: string): boolean;
     SideWidth?(): number;
     ResizeSide?(width: number): void;
     StoredPanels?(sessionId?: string): string[];
