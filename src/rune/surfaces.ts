@@ -22,6 +22,7 @@ import { addPanel } from "./panel.js";
 import { details } from "./rows.js";
 import type { Scope, localEvents } from "./rpc-transport.js";
 import type { SettingsState } from "./settings-state.js";
+import { createSideWidth } from "./side-width.js";
 import { strip } from "./strip.js";
 
 export type Screen = Scope & {
@@ -109,6 +110,7 @@ function pillLabel(group: PickedGroup, groups: PickedGroup[], composer = false) 
 
 export function addSurfaces(desktop: Desktop) {
   const { ctx, current, layout } = desktop;
+  const side = createSideWidth(ctx.id, layout);
   const open = () => current()?.open();
   function settings() {
     const dialog = ctx.GetService("Dialog");
@@ -142,7 +144,7 @@ export function addSurfaces(desktop: Desktop) {
     },
   });
   return [
-    addPanel(desktop),
+    addPanel(desktop, side),
     ctx.AddTitlebarItem({
       id: "quota",
       run: open,
@@ -201,8 +203,8 @@ export function addSurfaces(desktop: Desktop) {
         }
         const screen = current(props);
         if (!screen) return null;
-        const panelOnScreen =
-          !!screen.sessionID && layout.PanelState("quota", screen.sessionID) === "visible";
+        // The slot still observes panel changes when the strip itself returns null.
+        const panelOnScreen = !!screen.sessionID && side.window(screen.sessionID, width);
         if (!statusStripShows(screen.settings, { home: !screen.sessionID, panelOnScreen }))
           return null;
         return view.Memo("quota-strip", screen.version + ":" + resize, () =>

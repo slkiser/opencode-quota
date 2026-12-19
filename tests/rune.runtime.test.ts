@@ -268,7 +268,127 @@ describe("shipped Rune window in a restricted VM", () => {
     app.dispose();
   });
 
-  it("keeps the inline grid responsive in narrow panes and caps the entire wide panel", async () => {
+  it("returns space to chat and restores the other tab from the hidden bottom slot without a Quota render", async () => {
+    const app = await loaded(comparison({ "statusLine.show": false }));
+    const { side } = app;
+    side.tabs.set("file:open", "listed");
+    const render = () => app.render({ ...props, pane: "side", active: true, width: side.width });
+    render();
+    expect(side.resize).not.toHaveBeenCalled();
+    side.width = 946;
+    render();
+    render();
+    expect(side.resize.mock.calls).toEqual([[0]]);
+    side.width = 320;
+    render();
+    side.width = 568;
+    render();
+    expect(app.strip()).toBeNull();
+    side.tabs.set("opencode-quota:quota", "listed");
+    side.tabs.set("file:open", "visible");
+    expect(app.strip()).toBeNull();
+    app.strip();
+    expect(side.resize.mock.calls).toEqual([[0], [946]]);
+    side.width = 946;
+    app.strip();
+    side.width = 820;
+    app.strip();
+    side.tabs.set("opencode-quota:quota", "visible");
+    side.tabs.set("file:open", "listed");
+    render();
+    expect(side.resize.mock.calls).toEqual([[0], [946], [568]]);
+    side.width = 568;
+    render();
+    side.tabs.set("file:open", "visible");
+    app.strip();
+    expect(side.resize).toHaveBeenLastCalledWith(820);
+    side.width = 820;
+    app.strip();
+    side.tabs.delete("file:open");
+    app.strip();
+    expect(side.resize).toHaveBeenLastCalledWith(568);
+    side.width = 568;
+    app.render({ ...props, pane: "bottom", active: true });
+    expect(side.resize).toHaveBeenLastCalledWith(820);
+    app.dispose();
+  });
+
+  it.each([true, false])(
+    "preserves an expanded width through compact mode (native %s)",
+    async (native) => {
+      const app = await loaded(comparison());
+      const { side } = app;
+      const render = (compact = false) =>
+        app.render({ ...props, pane: "side", active: true, width: side.width, compact })!;
+      side.width = 946;
+      render();
+      side.width = 320;
+      render();
+      side.width = 405;
+      keyed(render(), "collapse").onPress!();
+      side.width = native ? 52 : 405;
+      app.strip();
+      const rail = render(native);
+      expect(side.resize.mock.calls).toEqual([[0]]);
+      named(rail, "›").onPress!();
+      side.width = 946;
+      render();
+      expect(side.resize.mock.calls).toEqual([[0], [405]]);
+      side.width = 405;
+      render();
+      side.tabs.set("opencode-quota:quota", "listed");
+      app.strip();
+      expect(side.resize).toHaveBeenLastCalledWith(946);
+      app.dispose();
+    },
+  );
+
+  it("keeps the exact drag width across a window resize and a session switch", async () => {
+    const app = await loaded(comparison());
+    const { side } = app;
+    const render = () => app.render({ ...props, active: true, pane: "side", width: side.width });
+    side.width = 946;
+    render();
+    side.width = 320;
+    app.strip({ ...props, width: 1546 });
+    side.width = 416;
+    render();
+    app.strip({ ...props, width: 1546 });
+    side.width = 431;
+    app.strip({ ...props, width: 1546 });
+    side.width = 531;
+    render();
+    app.strip({ ...props, width: 1646 });
+    app.route({ ...first, id: "next" });
+    side.width = 810;
+    side.tabs.set("opencode-quota:quota", "listed");
+    app.strip({ ...props, sessionId: "next", width: 1646 });
+    expect(side.resize.mock.calls).toEqual([[0]]);
+    side.tabs.set("opencode-quota:quota", "visible");
+    app.render({ ...props, sessionId: "next", active: true, pane: "side", width: side.width });
+    expect(side.resize.mock.calls).toEqual([[0], [431]]);
+    app.dispose();
+  });
+
+  it("leaves bottom, split, narrow, shared and inactive panels alone on first render", async () => {
+    const app = await loaded(comparison());
+    const { side } = app;
+    side.width = 946;
+    for (const pane of ["bottom", "split"] as const) app.render({ ...props, active: true, pane });
+    app.render({ ...props, active: false, pane: "side" });
+    side.narrow = true;
+    app.render({ ...props, active: true, pane: "side" });
+    side.narrow = false;
+    side.tabs.set("review:review", "visible");
+    app.render({ ...props, active: true, pane: "side" });
+    expect(side.resize).not.toHaveBeenCalled();
+    side.tabs.set("review:review", "listed");
+    app.render({ ...props, active: true, pane: "side" });
+    expect(side.resize.mock.calls).toEqual([[0]]);
+    app.dispose();
+  });
+
+  it("fills the measured side pane across narrow and manually enlarged widths", async () => {
     const app = await loaded(comparison({ "layout.barWidth": "fill" }));
     const widths = [260, 340, 500, 900].map((width) => {
       const panel = app.render({ ...props, width })!;
@@ -276,7 +396,8 @@ describe("shipped Rune window in a restricted VM", () => {
       expect(panel.maxW).toBeUndefined();
       expect(panel.children).toHaveLength(1);
       const content = panel.children![0];
-      expect(content).toMatchObject({ w: "full", maxW: 440 });
+      expect(content).toMatchObject({ w: "full" });
+      expect(content.maxW).toBeUndefined();
       expect(content.scrollY).toBeFalsy();
       const bars = tracks(panel);
       const size = Number(bars[0].w);
@@ -287,12 +408,12 @@ describe("shipped Rune window in a restricted VM", () => {
           Number(named(panel, "38%").w) +
           Number(named(panel, "3h").w) +
           42,
-      ).toBe(Math.min(width, 440));
+      ).toBe(width);
       return size;
     });
     expect(widths[0]).toBeGreaterThan(0);
     expect(widths[1] - widths[0]).toBe(80);
-    expect(widths[2]).toBe(widths[3]);
+    expect(widths[3] - widths[2]).toBe(400);
     app.dispose();
   });
 
@@ -701,7 +822,8 @@ describe("native Rune quota layouts", () => {
     for (const width of [320, 420, 320]) {
       const tree = h.render({ ...props, width })!;
       expect(tree).toMatchObject({ w: "full", h: "full", scrollY: true });
-      expect(tree.children![0]).toMatchObject({ px: 12, py: 10, gap: 8, maxW: 440 });
+      expect(tree.children![0]).toMatchObject({ px: 12, py: 10, gap: 8, w: "full" });
+      expect(tree.children![0].maxW).toBeUndefined();
       expect(named(tree, "▾ Quota left")).toMatchObject({
         weight: "semibold",
         color: "text-strong",

@@ -165,6 +165,14 @@ export function host(
   const events = new Map<string, ReturnType<typeof signal<RuneEvent>>>();
   const calls: Call[] = [];
   const compact = vi.fn();
+  const side = {
+    width: 0,
+    narrow: false,
+    resize: vi.fn<(width: number) => void>(),
+    tabs: new Map<string, ReturnType<RuneServices["Layout"]["PanelState"]>>([
+      ["opencode-quota:quota", "visible"],
+    ]),
+  };
   const openSettings = vi.fn(),
     copy = vi.fn(),
     togglePanel = vi.fn(),
@@ -216,9 +224,12 @@ export function host(
     Layout: {
       OpenSettings: openSettings,
       TogglePanel: togglePanel,
-      Narrow: () => false,
+      Narrow: () => side.narrow,
+      SideWidth: () => side.width,
+      ResizeSide: side.resize,
+      StoredPanels: () => [...side.tabs.keys()],
       SetPanelCompact: compact,
-      PanelState: () => "visible",
+      PanelState: (id) => side.tabs.get(id === "quota" ? "opencode-quota:quota" : id) ?? "closed",
     },
     Theme: { Current: () => ({ id: "dark" }) },
     Toast: { Show: show },
@@ -230,6 +241,7 @@ export function host(
   let dialog!: Spec<"AddDialog">;
   const commands: Record<string, Spec<"AddCommand">> = {};
   const ctx: RuneContext = {
+    id: "opencode-quota",
     GetService: (key) => services[key],
     Disposing: disposing,
     CreateEditor(initial) {
@@ -384,6 +396,7 @@ export function host(
     open,
     close,
     compact,
+    side,
     show,
     calls,
     redraw,

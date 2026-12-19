@@ -10,6 +10,7 @@ import { sidebarItems } from "../view/select.js";
 import { sidebarTitle } from "../view/text.js";
 import type { RuneNode } from "./host-types.js";
 import { details, grid, points, quotaRow, track, type Decorate } from "./rows.js";
+import type { createSideWidth } from "./side-width.js";
 import type { Desktop, Screen } from "./surfaces.js";
 import { body, ink, ui } from "./theme.js";
 
@@ -241,11 +242,7 @@ export function rail(screen: Screen, toggle: () => void, edit?: PanelEditing) {
   );
 }
 
-// The shared side pane takes all space left over after chat. Constrain the
-// grid and its pinned bar layers together without resizing other panel tabs.
-const PANEL_WIDTH = 440;
-
-export function addPanel(desktop: Desktop) {
+export function addPanel(desktop: Desktop, side: ReturnType<typeof createSideWidth>) {
   const { ctx, layout, current } = desktop;
   // Rune silently declines compact mode for a split or shared side pane.
   // Keep a local rail until Rune confirms it, then follow native divider drags.
@@ -255,16 +252,16 @@ export function addPanel(desktop: Desktop) {
     title: en["panel.tab"],
     icon: "window-analytics",
     enabled: (sessionId) => current({ sessionId })?.settings.sidebar.show === true,
+    // The same tab can return with identical render props after another tab held the pane.
+    onFocus: () => panel.Refresh(),
     render(view, props) {
       const screen = current(props);
       if (!screen?.sessionID || !screen.settings.sidebar.show) return null;
       const { settings, preferences } = screen;
       if (props.compact || localRail !== preferences) localRail = undefined;
       const compact = props.compact || localRail === preferences;
-      const width = Math.min(
-        PANEL_WIDTH,
-        props.width && props.width > 0 ? Math.floor(props.width) : 320,
-      );
+      side.panel(screen.sessionID, props, compact);
+      const width = props.width && props.width > 0 ? Math.floor(props.width) : 320;
       return view.Memo(
         "quota-panel",
         screen.version + (compact ? ":rail:" : ":full:") + width,
@@ -296,21 +293,18 @@ export function addPanel(desktop: Desktop) {
                 [ui.text(title, { ...body, weight: "semibold", color: ink(settings, "title") })],
               )
             : ui.button({ ...collapse, text: title, size: "small", variant: "ghost" });
-          const content = ui.col(
-            { gap: 8, px: 12, py: 10, w: "full", maxW: PANEL_WIDTH, shrink: false },
-            [
-              ui.row({ align: "center", justify: "between", w: "full" }, [
-                heading,
-                ui.button({
-                  text: en["view.limits"],
-                  size: "small",
-                  variant: "ghost",
-                  onPress: view.Handler(() => screen.open()),
-                }),
-              ]),
-              ...expanded(screen, width - 24),
-            ],
-          );
+          const content = ui.col({ gap: 8, px: 12, py: 10, w: "full", shrink: false }, [
+            ui.row({ align: "center", justify: "between", w: "full" }, [
+              heading,
+              ui.button({
+                text: en["view.limits"],
+                size: "small",
+                variant: "ghost",
+                onPress: view.Handler(() => screen.open()),
+              }),
+            ]),
+            ...expanded(screen, width - 24),
+          ]);
           return ui.col({ w: "full", h: "full", scrollY: true }, [content]);
         },
       );

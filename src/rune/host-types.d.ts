@@ -152,6 +152,9 @@ export type RuneUI = {
   ): RuneNode;
 };
 export type RuneProps = {
+  active?: boolean;
+  pane?: "side" | "split" | "bottom";
+  placement?: "side" | "mobile";
   sessionId?: string;
   directory?: string;
   server?: string;
@@ -181,6 +184,9 @@ export type RuneServices = {
     TogglePanel(id: string): void;
     Narrow(): boolean;
     SetPanelCompact(id: string, compact: boolean): void;
+    SideWidth?(): number;
+    ResizeSide?(width: number): void;
+    StoredPanels?(sessionId?: string): string[];
     PanelState(id: string, sessionId?: string): "visible" | "closed" | "selected" | "listed";
   };
   Dialog: { Open(id: string): void; Close(): void; IsOpen(id: string): boolean };
@@ -197,6 +203,7 @@ export type RuneServices = {
   };
 };
 export type RuneContext = {
+  readonly id: string;
   GetService<K extends keyof RuneServices>(key: K): RuneServices[K];
   Disposing: RuneSignal;
   CreateEditor(initial?: string): RuneEditor;
@@ -214,6 +221,7 @@ export type RuneContext = {
     title: string;
     icon: string;
     enabled(id: string): boolean;
+    onFocus?(props: RuneProps): void;
     render: RuneRender;
   }): RuneContribution;
   AddCommand(spec: { id: string; title: string; run(): void }): RuneContribution;
