@@ -23,6 +23,8 @@ export type SurfaceEditing = {
   /** A sidebar panel is on screen until the returned function runs. */
   sidebarShown(): () => void;
   sidebarOnScreen(): boolean;
+  studioSurface?(): Surface | undefined;
+  measureSurface?(surface: "sidebar" | "statusLine", width: number): void;
   /** The Settings tab of `surface` is open. */
   tabOpen(surface: Surface): boolean;
 };
@@ -37,7 +39,10 @@ export type SurfaceHost = {
   display: () => DisplaySettings;
   quota: QuotaClient;
   editing: SurfaceEditing;
+  previewOpen?: () => boolean;
 };
+
+export const EDITING_NOTE = "Quota · editing in Customize";
 
 /** Columns the panel uses until it knows its real width. */
 const DEFAULT_SIDEBAR_WIDTH = 36;
@@ -88,6 +93,10 @@ export function SidebarPanel(props: {
   const stop = host.quota.watch(props.sessionID);
   onCleanup(stop);
   onCleanup(host.editing.sidebarShown());
+  const quiet = () => {
+    const surface = host.editing.studioSurface?.();
+    return surface === "sidebar" || surface === "collapsed";
+  };
   const open = () => host.editing.panelOpen() ?? props.open();
   const [width, setWidth] = createSignal(DEFAULT_SIDEBAR_WIDTH);
   const [nowMs, setNowMs] = createSignal(Date.now());
@@ -108,21 +117,37 @@ export function SidebarPanel(props: {
         flexDirection="column"
         onSizeChange={function (this: BoxRenderable) {
           const measured = this.width;
-          if (measured > 0) queueMicrotask(() => setWidth(measured));
+          if (measured > 0)
+            queueMicrotask(() => {
+              setWidth(measured);
+              host.editing.measureSurface?.("sidebar", measured);
+            });
         }}
       >
-        <text
-          fg={roleColor(host.theme(), display(), "title")}
-          wrapMode="none"
-          selectable={false}
-          onMouseDown={() => props.setOpen(!open())}
+        <Show
+          when={!quiet()}
+          fallback={
+            <text fg={host.theme().text.muted} selectable={false} wrapMode="none">
+              {EDITING_NOTE}
+            </text>
+          }
         >
-          <b>{panel().title}</b>
-        </text>
-        <Show when={snapshot()} fallback={<text fg={host.theme().text.muted}>Loading quota…</text>}>
-          {panel().lines.map((line) => (
-            <LineText line={line} host={host} marked={line.id !== "" && line.id === marked()} />
-          ))}
+          <text
+            fg={roleColor(host.theme(), display(), "title")}
+            wrapMode="none"
+            selectable={false}
+            onMouseDown={() => props.setOpen(!open())}
+          >
+            <b>{panel().title}</b>
+          </text>
+          <Show
+            when={snapshot()}
+            fallback={<text fg={host.theme().text.muted}>Loading quota…</text>}
+          >
+            {panel().lines.map((line) => (
+              <LineText line={line} host={host} marked={line.id !== "" && line.id === marked()} />
+            ))}
+          </Show>
         </Show>
       </box>
     </Show>

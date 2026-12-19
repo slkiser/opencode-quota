@@ -90,6 +90,7 @@ export function valueAt(settings: unknown, path: string): FieldValue {
  * Providers.
  */
 export type SettingsTab =
+  | "studio"
   | "sidebar"
   | "collapsed"
   | "statusLine"
@@ -303,7 +304,7 @@ export const FIELDS: readonly Field[] = [
     values: [6, 8, 10, 12],
     ...LAYOUT,
   }),
-  field("layout.providerGap", "Between providers", SHOW.gap, { values: [0, 1], ...LAYOUT }),
+  field("layout.providerGap", "Between providers", SHOW.gap, { values: [0, 1, 2], ...LAYOUT }),
   field("layout.separator", "Separator", SHOW.separator, {
     group: "Status line",
     values: [" · ", " | ", " / ", "  "],

@@ -2,8 +2,8 @@
 /**
  * The quota window. `/quota`, `/quota_usage`, `/quota_status` and `/quota_settings` open it
  * above the message box of a session, where it covers the chat
- * with the same size on every tab: Usage, Limits, Plugin and the Settings tabs Layout, Colors
- * and Providers (`settings.tsx`); Layout has pages, All places and one per place. The tab bar is
+ * with the same size on every tab. Customize and Providers edit the settings. The optional
+ * keyboard lists expose all fields, including ones hidden by the current layout. The tab bar is
  * one line: the window's title and the plugin's version, the tabs, and "esc" at its right end to
  * close the window. When its tabs don't fit, it drops the "Settings" label, then shows the tabs
  * around the current one between ‹ and ›. Usage keeps its range list and Layout its page list
@@ -66,6 +66,10 @@ const TABS: ReadonlyArray<BarTab> = [
 ];
 /** Every tab in the order the tab bar shows them and tab and shift+tab go through them. */
 const BAR_TABS: ReadonlyArray<BarTab> = [...TABS, ...SETTINGS_GROUPS];
+const PRIMARY_TABS = BAR_TABS.filter(
+  (item) =>
+    item.pages.includes("studio") || item.pages.includes("providers") || TABS.includes(item),
+);
 
 const WINDOW_TITLE = "OpenCode Quota";
 const SETTINGS_LABEL = "Settings";
@@ -232,7 +236,9 @@ export function createQuotaWindow(
   let keyboardWanted = false;
   /** The terminal was resized in this turn of the event loop. */
   let resizedThisTurn = false;
+  const [terminalWidth, setTerminalWidth] = createSignal(api.renderer.width);
   const onResize = () => {
+    setTerminalWidth(api.renderer.width);
     resizedThisTurn = true;
     setTimeout(() => {
       resizedThisTurn = false;
@@ -327,7 +333,10 @@ export function createQuotaWindow(
       windowBox?.focus();
       return;
     }
-    if (settings.askBeforeClose()) return;
+    if (settings.askBeforeClose()) {
+      if (tab() === "studio") scroll?.scrollTo(0);
+      return;
+    }
     settings.setTab(undefined);
     setTab(undefined);
     keyboardWanted = false;
@@ -335,9 +344,18 @@ export function createQuotaWindow(
     focusBefore = null;
   }
 
+  // Keep direct access to the optional keyboard lists from the report tabs.
+  function visibleTabs() {
+    const current = barTabOf(tab());
+    return current?.pages.includes("studio") || current?.pages.includes("providers")
+      ? PRIMARY_TABS
+      : BAR_TABS;
+  }
   function switchTab(delta: number): void {
-    const index = Math.max(0, BAR_TABS.indexOf(barTabOf(tab()) ?? BAR_TABS[0]));
-    showTab(pageOf(BAR_TABS[(index + delta + BAR_TABS.length) % BAR_TABS.length]));
+    const current = barTabOf(tab());
+    const tabs = current && PRIMARY_TABS.includes(current) ? PRIMARY_TABS : BAR_TABS;
+    const index = Math.max(0, tabs.indexOf(barTabOf(tab()) ?? BAR_TABS[0]));
+    showTab(pageOf(tabs[(index + delta + tabs.length) % tabs.length]));
   }
 
   /**
@@ -400,7 +418,13 @@ export function createQuotaWindow(
     let ownBox: BoxRenderable | undefined;
     let ownScroll: ScrollBoxRenderable | undefined;
     onCleanup(() => {
-      if (windowBox === ownBox) windowBox = undefined;
+      if (windowBox === ownBox) {
+        windowBox = undefined;
+        // OpenCode can replace the composer in the same turn. Only the last unmount closes it.
+        queueMicrotask(() => {
+          if (!windowBox) settings.restoreSidebar();
+        });
+      }
       if (scroll === ownScroll) scroll = undefined;
     });
 
@@ -496,9 +520,9 @@ export function createQuotaWindow(
     const bodyWidth = () => width() - 2;
     const strip = () =>
       tabStrip(
-        BAR_TABS.map((item) => item.title),
+        visibleTabs().map((item) => item.title),
         TABS.length,
-        Math.max(0, BAR_TABS.indexOf(barTabOf(tab()) ?? BAR_TABS[0])),
+        Math.max(0, visibleTabs().indexOf(barTabOf(tab()) ?? BAR_TABS[0])),
         width() - columnsOf(titleText()) - TAB_GAP - CLOSE_WIDTH,
       );
     const label = (text: string) => (
@@ -521,7 +545,7 @@ export function createQuotaWindow(
       const { first, last, settingsLabel } = strip();
       const items: JSX.Element[] = [];
       for (let index = first; index <= last; index += 1) {
-        const item = BAR_TABS[index];
+        const item = visibleTabs()[index];
         if (index === TABS.length && index > first) {
           items.push(
             settingsLabel ? (
@@ -574,6 +598,12 @@ export function createQuotaWindow(
         }}
         focusable
         height={roomHeight()}
+        // Leave the top-right corner free for an active OpenCode preview toast.
+        maxWidth={
+          settings.tabOpen("toast") && host.previewOpen?.() && terminalWidth() >= 120
+            ? terminalWidth() - 66
+            : undefined
+        }
         border
         borderStyle="rounded"
         borderColor={hasKeyboard() ? theme().text.action.primary.selected : theme().border.base}
@@ -597,7 +627,7 @@ export function createQuotaWindow(
             </text>
             <Show when={strip().first > 0}>{arrow("‹", -1)}</Show>
             {stripItems()}
-            <Show when={strip().last < BAR_TABS.length - 1}>{arrow("›", 1)}</Show>
+            <Show when={strip().last < visibleTabs().length - 1}>{arrow("›", 1)}</Show>
           </box>
           <text fg={theme().text.muted} selectable={false} onMouseUp={settings.click(close)}>
             esc
@@ -653,6 +683,7 @@ export function createQuotaWindow(
                     <settings.Body
                       tab={shown()}
                       showPage={showTab}
+                      close={close}
                       host={host}
                       sessionID={props.sessionID}
                       box={() => windowBox}
@@ -690,15 +721,17 @@ export function createQuotaWindow(
         </Show>
         <box flexDirection="column" marginTop={1} flexShrink={0}>
           <Show when={!settings.searching()}>
-            <box flexDirection="row" gap={2}>
-              <settings.Buttons
-                tab={tab() ?? ""}
-                host={host}
-                sessionID={props.sessionID}
-                box={() => windowBox}
-                close={close}
-              />
-            </box>
+            <Show when={tab() !== "studio"}>
+              <box flexDirection="row" gap={2}>
+                <settings.Buttons
+                  tab={tab() ?? ""}
+                  host={host}
+                  sessionID={props.sessionID}
+                  box={() => windowBox}
+                  close={close}
+                />
+              </box>
+            </Show>
           </Show>
           <Show
             when={usageHints()}
