@@ -12,6 +12,7 @@ interface WorkflowStep {
 }
 
 interface Workflow {
+  on: Record<string, { types?: string[] }>;
   concurrency?: {
     group?: string;
     "cancel-in-progress"?: boolean | string;
@@ -19,198 +20,396 @@ interface Workflow {
   jobs: Record<
     string,
     {
+      if?: string;
       permissions?: Record<string, string>;
       steps?: WorkflowStep[];
     }
   >;
 }
 
-type IssueScriptCall = { method: string; labels?: string[]; name?: string };
+const bot = "github-actions[bot]";
+const repo = { owner: "slkiser", repo: "opencode-quota" };
+const choose = "https://github.com/slkiser/opencode-quota/issues/new/choose";
+const noForm = "<!-- no-form-issue-check -->";
+const thin = "<!-- thin-issue-check -->";
+const intake = "<!-- pr-intake-check -->";
+const info = "needs info";
+const title = "Sidebar shows a window twice";
+const added = (name = info, by = bot, hours = 24) => ({
+  event: "labeled",
+  label: { name },
+  actor: { login: by },
+  created_at: new Date(Date.now() - hours * 3600000).toISOString(),
+});
+const removed = (by: string) => ({ ...added(info, by), event: "unlabeled" });
+const comment = (body: string, by = bot) => ({ id: 42, body, user: { login: by } });
+const labels = (names: string[]) => names.map((name) => ({ name }));
 
-// Runs one actions/github-script step of the issue workflow against a fake issue.
-async function runIssueScript(
-  jobId: string,
-  issue: {
-    title: string;
-    body: string;
-    labels?: string[];
-    action?: string;
-    comments?: string[];
-  },
-): Promise<IssueScriptCall[]> {
-  const workflow = parse(
-    await readFile(".github/workflows/thin-issue-check.yml", "utf8"),
-  ) as Workflow;
-  const script = workflow.jobs[jobId]?.steps?.[0]?.with?.script;
-  if (typeof script !== "string") throw new Error(`no script in job ${jobId}`);
+interface Fixture {
+  title?: string;
+  body?: string;
+  labels?: string[];
+  action?: string;
+  draft?: boolean;
+  pull_request?: object;
+  state?: string;
+  files?: (string | { filename: string; previous_filename: string })[];
+  events?: ReturnType<typeof added>[];
+  comments?: ReturnType<typeof comment>[];
+  linked?: Record<number, { labels: string[]; pull_request?: object; repository_url?: string }>;
+}
+interface Call {
+  method: string;
+  body?: string;
+  labels?: string[];
+  name?: string;
+  comment_id?: number;
+  state?: string;
+  state_reason?: string;
+}
 
-  const calls: IssueScriptCall[] = [];
+async function workflow(name: string): Promise<Workflow> {
+  return parse(await readFile(`.github/workflows/${name}.yml`, "utf8")) as Workflow;
+}
+
+// Run the shipped github-script with stale event data and separate live API responses.
+async function run(name: string, job: string, fixture: Fixture): Promise<Call[]> {
+  const script = (await workflow(name)).jobs[job]?.steps?.[0]?.with?.script;
+  if (typeof script !== "string") throw new Error(`no script in ${name}/${job}`);
+  const live = {
+    number: 1,
+    title: fixture.title ?? title,
+    body: fixture.body ?? "",
+    labels: labels(fixture.labels ?? []),
+    draft: fixture.draft ?? false,
+    state: fixture.state ?? "open",
+    pull_request: fixture.pull_request,
+  };
+  const calls: Call[] = [];
+  const record =
+    (method: string) =>
+    async ({
+      owner,
+      repo: project,
+      issue_number,
+      ...params
+    }: typeof repo & { issue_number?: number }) => {
+      expect({ owner, repo: project }).toEqual(repo);
+      if (method !== "updateComment") expect(issue_number).toBe(1);
+      calls.push({ method, ...params });
+    };
+  let reads = 0;
   const github = {
     rest: {
       issues: {
-        addLabels: async (params: { labels: string[] }) => {
-          calls.push({ method: "addLabels", labels: params.labels });
+        get: async (params: typeof repo & { issue_number: number }) => {
+          expect(params).toMatchObject(repo);
+          if (!name.startsWith("pr-")) {
+            expect(params.issue_number).toBe(1);
+            reads++;
+            return { data: live };
+          }
+          const issue = fixture.linked?.[params.issue_number];
+          if (!issue) throw Object.assign(new Error("not found"), { status: 404 });
+          return {
+            data: {
+              repository_url: "https://api.github.com/repos/slkiser/opencode-quota",
+              ...issue,
+              labels: labels(issue.labels),
+            },
+          };
         },
-        createComment: async () => {
-          calls.push({ method: "createComment" });
+        listComments: "comments",
+        listEvents: "events",
+        listForRepo: "issues",
+        addLabels: record("addLabels"),
+        removeLabel: record("removeLabel"),
+        createComment: record("createComment"),
+        updateComment: record("updateComment"),
+        update: record("update"),
+      },
+      pulls: {
+        get: async (params: unknown) => {
+          expect(params).toMatchObject({ ...repo, pull_number: 1 });
+          reads++;
+          return { data: live };
         },
-        removeLabel: async (params: { name: string }) => {
-          calls.push({ method: "removeLabel", name: params.name });
-        },
-        listComments: "listComments",
+        listFiles: "files",
       },
     },
-    paginate: async () => (issue.comments ?? []).map((body) => ({ body })),
+    paginate: async (method: string, params: unknown) => {
+      if (method === "events") return fixture.events ?? [];
+      if (method === "comments") return fixture.comments ?? [];
+      if (method === "files")
+        return (fixture.files ?? ["src/plugin.ts"]).map((file) =>
+          typeof file === "string" ? { filename: file } : file,
+        );
+      if (method === "issues") {
+        expect(params).toMatchObject({ ...repo, state: "open", labels: info });
+        return [{ number: 1, labels: labels([info]) }];
+      }
+      throw new Error(method);
+    },
   };
+  const queued = { number: 1, title: "old", body: "old", labels: [] };
   const context = {
-    repo: { owner: "slkiser", repo: "opencode-quota" },
-    payload: {
-      action: issue.action ?? "edited",
-      issue: {
-        number: 1,
-        title: issue.title,
-        body: issue.body,
-        labels: (issue.labels ?? []).map((name) => ({ name })),
-      },
-    },
+    repo,
+    payload: { action: fixture.action ?? "edited", issue: queued, pull_request: queued },
   };
   const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
   await new AsyncFunction("github", "context", script)(github, context);
+  if (name !== "close-inactive-issues" || calls.length) expect(reads).toBe(1);
   return calls;
 }
+const checkIssue = (fixture: Fixture) => run("thin-issue-check", "check", fixture);
+const checkPr = (fixture: Fixture) => run("pr-intake-check", "check", fixture);
+const labelPr = (fixture: Fixture) => run("pr-labels", "label", fixture);
+const add = (label: string) => ({ method: "addLabels", labels: [label] });
+const remove = (name: string) => ({ method: "removeLabel", name });
+const ask = { method: "createComment", body: expect.any(String) };
 
-// GitHub renders each issue form answer as "### <label>", a blank line, then the answer.
 function formBody(answers: Array<[label: string, answer: string]>): string {
   return answers.map(([label, answer]) => `### ${label}\n\n${answer}`).join("\n\n");
 }
 
-const LONG_SUMMARY = "The sidebar shows the weekly window twice after a restart.";
+const common: [string, string][] = [
+  ["In one sentence, what do you see?", "Quota retries stop at the limit."],
+  ["Which OpenCode do you use?", "OpenCode 2"],
+  ["Your OpenCode version", "2.2.5"],
+  ["Your plugin version", "6.1.1"],
+];
+const forms: Record<string, [string, string][]> = {
+  bug: [
+    ...common,
+    ["What went wrong?", "Retrying never resumes."],
+    ["How can we make it happen?", "Exhaust quota and wait."],
+  ],
+  feature: [
+    ...common,
+    ["What's the problem?", "I have to retry."],
+    ["What would you like to happen?", "Wait for reset."],
+  ],
+  provider: [
+    ["In one sentence, what should the plugin show for this provider?", "Show my weekly usage."],
+    ["Provider name and website", "Acme https://acme.test"],
+    ["Which plan do you pay for, and what's the limit?", "Starter with 50 credits."],
+    ["Where does the provider show your usage?", "On the dashboard."],
+    ["Can you try a test version before we release it?", "Yes, I have an account and can test"],
+    ["Do you work for this provider?", "No"],
+  ],
+};
+const bugBody = formBody(forms.bug!);
+const proof = "OpenCode version tested: 2.2.5\npnpm verify: passed";
+const linked = { 12: { labels: ["feature"] } };
+const complete = { body: `Fixes #12\n${proof}`, linked };
 
 describe("GitHub workflows", () => {
-  it("only lets stale automation close issues labeled needs info", async () => {
-    const source = await readFile(".github/workflows/close-inactive-issues.yml", "utf8");
-    const workflow = parse(source) as Workflow;
-    const staleJob = workflow.jobs.stale;
-    const staleStep = staleJob?.steps?.find(
-      (step) => step.name === "Mark and close inactive issues",
-    );
-
-    expect(staleStep).toEqual(
-      expect.objectContaining({
-        uses: "actions/stale@v10",
-        with: expect.objectContaining({
-          "only-issue-labels": "needs info",
-          "days-before-issue-stale": 14,
-          "days-before-issue-close": 7,
-          "days-before-pr-stale": -1,
-          "days-before-pr-close": -1,
-        }),
-      }),
-    );
-    expect(staleStep?.with).not.toHaveProperty("exempt-issue-labels");
+  it("limits scheduled cleanup to needs info with upstream and draft exemptions", async () => {
+    const cleanup = await workflow("close-inactive-issues");
+    expect(cleanup.on).toHaveProperty("schedule");
+    expect(cleanup.on).toHaveProperty("workflow_dispatch");
+    expect(cleanup.jobs.stale?.permissions).toEqual({ issues: "write", "pull-requests": "write" });
+    const steps = cleanup.jobs.stale?.steps;
+    expect(steps?.map((step) => step.uses)).toEqual([
+      "actions/github-script@v9",
+      "actions/stale@v10",
+    ]);
+    expect(steps?.[1]?.with).toMatchObject({
+      "only-issue-labels": info,
+      "only-pr-labels": info,
+      "exempt-issue-labels": "blocked: upstream",
+      "exempt-pr-labels": "blocked: upstream",
+      "days-before-issue-stale": 14,
+      "days-before-issue-close": 7,
+      "days-before-pr-stale": 14,
+      "days-before-pr-close": 7,
+      "exempt-draft-pr": true,
+      "delete-branch": false,
+      "remove-pr-stale-when-updated": true,
+      "remove-issue-stale-when-updated": true,
+      "stale-pr-label": "stale",
+      "stale-issue-label": "stale",
+      "stale-pr-message": expect.stringMatching(/14 days.*7 days/u),
+      "close-pr-message": expect.stringContaining("PR"),
+    });
   });
 
-  it("runs the thin issue check with only issues write permission", async () => {
-    const source = await readFile(".github/workflows/thin-issue-check.yml", "utf8");
-    const workflow = parse(source) as Workflow;
-
-    expect(workflow.jobs.check?.permissions).toEqual({ issues: "write" });
+  it("closes only live, open, uncategorized issues after a bot warning and 24 hours of bot labeling", async () => {
+    const cleanup = (fixture: Fixture) => run("close-inactive-issues", "stale", fixture);
+    const candidate = { labels: [info], comments: [comment(noForm)], events: [added()] };
+    expect(await cleanup(candidate)).toEqual(
+      expect.arrayContaining([
+        { method: "createComment", body: expect.stringContaining(choose) },
+        { method: "update", state: "closed", state_reason: "not_planned" },
+      ]),
+    );
+    for (const change of [
+      { state: "closed" },
+      { pull_request: {} },
+      { labels: [] },
+      ...["blocked: upstream", "bug", "feature", "provider"].map((label) => ({
+        labels: [info, label],
+      })),
+      { events: [] },
+      { events: [added(), added(info, bot, 23.99)] },
+      { events: [added(), added(info, "maintainer")] },
+      { events: [added(), removed(bot)] },
+      { comments: [comment(noForm, "someone")] },
+      { comments: [comment(thin)] },
+    ])
+      expect(await cleanup({ ...candidate, ...change })).toEqual([]);
   });
 
-  it("adds the v4 label from the issue form answer, and never removes labels", async () => {
-    const workflow = parse(
-      await readFile(".github/workflows/thin-issue-check.yml", "utf8"),
-    ) as Workflow;
-    expect(workflow.jobs["version-labels"]?.permissions).toEqual({ issues: "write" });
+  it("checks external issues on open, edit and reopen with only issues write permission", async () => {
+    const rules = await workflow("thin-issue-check");
+    expect(rules.on).toEqual({ issues: { types: ["opened", "edited", "reopened"] } });
+    expect(rules.jobs.check?.permissions).toEqual({ issues: "write" });
+    for (const role of ["OWNER", "MEMBER", "COLLABORATOR"])
+      expect(rules.jobs.check?.if).toContain(role);
+  });
 
-    const title = "Sidebar shows a window twice";
-    const v4Body = formBody([
-      ["Which OpenCode do you use?", "OpenCode 1"],
-      ["What went wrong?", LONG_SUMMARY],
-    ]);
-    await expect(runIssueScript("version-labels", { title, body: v4Body })).resolves.toEqual([
-      { method: "addLabels", labels: ["v4"] },
-    ]);
-    await expect(
-      runIssueScript("version-labels", { title, body: v4Body.replace(/\n/gu, "\r\n") }),
-    ).resolves.toEqual([{ method: "addLabels", labels: ["v4"] }]);
-    await expect(
-      runIssueScript("version-labels", {
-        title,
-        body: formBody([
-          ["Which OpenCode do you use?", "OpenCode 1"],
-          ["What's the problem?", LONG_SUMMARY],
-        ]),
-      }),
-    ).resolves.toEqual([{ method: "addLabels", labels: ["v4"] }]);
-
-    for (const body of [
-      formBody([["Which OpenCode do you use?", "OpenCode 2"]]),
-      formBody([["What went wrong?", "OpenCode 1"]]),
-      "",
-    ]) {
-      await expect(runIssueScript("version-labels", { title, body })).resolves.toEqual([]);
+  it("adds v4 only for OpenCode 1 and removes only bot-owned v4 on correction", async () => {
+    const version = (fixture: Fixture) => run("thin-issue-check", "version-labels", fixture);
+    expect((await workflow("thin-issue-check")).jobs["version-labels"]?.permissions).toEqual({
+      issues: "write",
+    });
+    for (const form of [forms.bug!, forms.feature!]) {
+      const body = formBody(form).replace("OpenCode 2", "OpenCode 1");
+      expect(await version({ body })).toEqual([add("v4")]);
+      expect(await version({ body: body.replaceAll("\n", "\r\n") })).toEqual([add("v4")]);
+      expect(await version({ body, labels: ["v4"] })).toEqual([]);
     }
-    // Already labeled (or labeled by hand with an answer that no longer matches): no calls.
-    await expect(
-      runIssueScript("version-labels", { title, body: v4Body, labels: ["v4"] }),
-    ).resolves.toEqual([]);
-    await expect(
-      runIssueScript("version-labels", {
+    for (const body of ["", "### What went wrong?\n\nOpenCode 1", bugBody]) {
+      expect(await version({ body })).toEqual([]);
+      expect(await version({ body, labels: ["v4", "v6"] })).toEqual([]);
+    }
+    const corrected = { body: bugBody, labels: ["v4", "v6"], events: [added("v4")] };
+    expect(await version(corrected)).toEqual([remove("v4")]);
+    expect(await version({ ...corrected, body: "" })).toEqual([]);
+    expect(
+      await version({ ...corrected, events: [added("v4"), added("v4", "maintainer")] }),
+    ).toEqual([]);
+  });
+
+  for (const [category, answers] of Object.entries(forms)) {
+    it(`recognizes complete ${category} forms and checks each required answer against the template`, async () => {
+      const file = category === "bug" ? "bug_report" : category + "_request";
+      const form = parse(await readFile(`.github/ISSUE_TEMPLATE/${file}.yml`, "utf8")) as {
+        body: {
+          validations?: { required: boolean };
+          attributes: { label: string; options?: string[]; placeholder?: string };
+        }[];
+      };
+      const fields = form.body
+        .filter((field) => field.validations?.required)
+        .map((field) => field.attributes);
+      expect(fields.map((field) => field.label)).toEqual(answers.map(([label]) => label));
+      const body = formBody(answers);
+      expect(await checkIssue({ body: body.replaceAll("\n", "\r\n") })).toEqual([add(category)]);
+      expect(await checkIssue({ body, labels: [category] })).toEqual([]);
+      for (const field of fields) {
+        const replace = (value: string) =>
+          formBody(
+            answers.map(([label, answer]) => [label, label === field.label ? value : answer]),
+          );
+        for (const option of field.options ?? [])
+          expect(await checkIssue({ body: replace(option) })).toEqual([add(category)]);
+        const invalid = [
+          "",
+          "_No response_",
+          "<!-- fill in -->",
+          "```shell\n   \n```",
+          "...",
+          "TODO",
+          "tbd",
+          "N/A",
+        ];
+        if (field.options) invalid.push("Other");
+        if (field.placeholder) invalid.push(field.placeholder);
+        for (const value of invalid) {
+          const incomplete = replace(value);
+          expect(await checkIssue({ body: incomplete })).toEqual([
+            add(info),
+            { method: "createComment", body: expect.stringContaining(noForm) },
+          ]);
+          const calls = await checkIssue({ body: incomplete, labels: [category] });
+          expect(calls).toEqual([add(info), ask]);
+          expect(calls[1]?.body).toContain(field.label);
+          expect(calls[1]?.body).toContain(thin);
+          expect(calls[1]?.body).toMatch(/14 days.*21 days/u);
+        }
+      }
+    });
+  }
+
+  it("uses the full title and typed body floors without counting dropdowns or checkbox lines", async () => {
+    const short = bugBody
+      .replace("Quota retries stop at the limit.", "Retries stop.")
+      .replace("Retrying never resumes.", "Retry")
+      .replace("Exhaust quota and wait.", "Wait");
+    const labels = ["bug"];
+    expect((await checkIssue({ body: bugBody, title: "[bug]: short", labels }))[1]?.body).toContain(
+      "title",
+    );
+    expect(
+      (await checkIssue({ body: short + "\n- [x] A long checkbox line", labels }))[1]?.body,
+    ).toContain("40");
+    expect(await checkIssue({ body: short + "\nOpenCode 1", labels })).toEqual([]);
+  });
+
+  it("asks once for a complete form on open, edit or reopen, including ambiguous or inexact headings", async () => {
+    for (const action of ["opened", "edited", "reopened"]) {
+      for (const body of [
         title,
-        body: formBody([["Which OpenCode do you use?", "OpenCode 2"]]),
-        labels: ["v4", "v6"],
-      }),
-    ).resolves.toEqual([]);
+        bugBody.replace("### What went wrong?", "### What went wrong"),
+        bugBody + "\n" + formBody(forms.provider!),
+      ]) {
+        const calls = await checkIssue({ body, action });
+        expect(calls).toEqual([add(info), ask]);
+        const message = calls[1]!.body!;
+        for (const part of [noForm, choose, "1 day", "edit"]) expect(message).toContain(part);
+        expect(await checkIssue({ body, labels: [info], comments: [comment(message)] })).toEqual(
+          [],
+        );
+        expect(await checkIssue({ body, labels: [info], comments: [comment(noForm)] })).toEqual([
+          { method: "updateComment", comment_id: 42, body: message },
+        ]);
+      }
+    }
   });
 
-  it("does not count the version dropdown answers as typed text in the thin issue check", async () => {
-    const thinBody = formBody([
-      ["Which OpenCode do you use?", "OpenCode 1"],
-      ["What went wrong?", "broken"],
-    ]);
-    await expect(
-      runIssueScript("check", { title: "Sidebar shows a window twice", body: thinBody }),
-    ).resolves.toEqual([
-      { method: "addLabels", labels: ["needs info"] },
-      { method: "createComment" },
-    ]);
-
-    const fullBody = formBody([
-      ["Which OpenCode do you use?", "OpenCode 2"],
-      ["What went wrong?", LONG_SUMMARY],
-    ]);
-    await expect(
-      runIssueScript("check", { title: "Sidebar shows a window twice", body: fullBody }),
-    ).resolves.toEqual([]);
-  });
-
-  it("counts a typed dropdown answer outside its own dropdown in the thin issue check", async () => {
-    // 45 typed characters without spaces; dropping the typed "OpenCode 1" leaves 36 (< 40).
-    const body = formBody([
-      ["Which OpenCode do you use?", "OpenCode 2"],
-      ["OpenCode version", "2.0.20"],
-      ["What's the problem?", "Quota retries stop."],
-      ["What would you like to happen?", "Wait for reset."],
-      ["Other ideas you thought about (optional)", "OpenCode 1"],
-    ]);
-    await expect(
-      runIssueScript("check", { title: "Retries stop at the limit", body }),
-    ).resolves.toEqual([]);
-
-    // The dropdown's own answer still does not count.
-    await expect(
-      runIssueScript("check", {
-        title: "Retries stop at the limit",
-        body: body.replace(
-          "Other ideas you thought about (optional)\n\nOpenCode 1",
-          "Other ideas you thought about (optional)\n\n_No response_",
-        ),
-      }),
-    ).resolves.toEqual([
-      { method: "addLabels", labels: ["needs info"] },
-      { method: "createComment" },
-    ]);
+  it("updates the bot's missing fields and respects human label and comment ownership", async () => {
+    for (const category of [[], ["bug"]]) {
+      const marker = category.length ? thin : noForm;
+      const fixture = { labels: category, comments: [comment(marker)] };
+      expect(await checkIssue({ ...fixture, events: [added(), removed("maintainer")] })).toEqual([
+        { method: "updateComment", comment_id: 42, body: expect.stringContaining(marker) },
+      ]);
+      expect(
+        await checkIssue({
+          ...fixture,
+          events: [removed(bot)],
+          comments: [comment(marker, "someone")],
+        }),
+      ).toEqual([add(info), ask]);
+      const fixed = {
+        ...fixture,
+        body: bugBody,
+        labels: [...category, info, "stale"],
+        events: [added(), added("stale")],
+      };
+      const inferred = category.length ? [] : [add("bug")];
+      expect(await checkIssue(fixed)).toEqual([...inferred, remove(info), remove("stale")]);
+      expect(await checkIssue({ ...fixed, comments: [comment(marker, "someone")] })).toEqual(
+        inferred,
+      );
+      expect(
+        await checkIssue({ ...fixed, events: [...fixed.events, added(info, "maintainer")] }),
+      ).toEqual([...inferred, remove("stale")]);
+      expect(
+        await checkIssue({ ...fixed, events: [added(), added("stale", "maintainer")] }),
+      ).toEqual([...inferred, remove(info)]);
+    }
   });
 
   it("asks what the reporter sees first, then which OpenCode", async () => {
@@ -283,56 +482,6 @@ describe("GitHub workflows", () => {
     expect(workflow.jobs.check?.if).toContain("OWNER");
   });
 
-  it("asks for a new issue with a form, once, when a new issue has no form label", async () => {
-    const title = "Sidebar shows a window twice";
-    const body = "The sidebar shows the weekly window twice after a restart.";
-    await expect(runIssueScript("check", { title, body, action: "opened" })).resolves.toEqual([
-      { method: "addLabels", labels: ["needs info"] },
-      { method: "createComment" },
-    ]);
-
-    // Already asked: no second comment.
-    await expect(
-      runIssueScript("check", {
-        title,
-        body,
-        action: "opened",
-        labels: ["needs info"],
-        comments: ["<!-- no-form-issue-check -->\nPlease open a new issue"],
-      }),
-    ).resolves.toEqual([]);
-
-    // A form label means the issue came from a form: only the thin check applies.
-    for (const label of ["bug", "feature", "provider"]) {
-      await expect(
-        runIssueScript("check", { title, body, action: "opened", labels: [label] }),
-      ).resolves.toEqual([]);
-    }
-    // Edits never run the form-less check.
-    await expect(runIssueScript("check", { title, body, action: "edited" })).resolves.toEqual([]);
-  });
-
-  it("keeps needs info on an issue flagged as not from a form, but still removes its own thin label", async () => {
-    const title = "Sidebar shows a window twice";
-    const body = "The sidebar shows the weekly window twice after a restart.";
-    await expect(
-      runIssueScript("check", {
-        title,
-        body,
-        labels: ["needs info"],
-        comments: ["<!-- thin-issue-check -->\nshort", "<!-- no-form-issue-check -->\nask"],
-      }),
-    ).resolves.toEqual([]);
-    await expect(
-      runIssueScript("check", {
-        title,
-        body,
-        labels: ["bug", "needs info"],
-        comments: ["<!-- thin-issue-check -->\nshort"],
-      }),
-    ).resolves.toEqual([{ method: "removeLabel", name: "needs info" }]);
-  });
-
   it("creates upstream update issues with the upstream update label", async () => {
     // Runs the script with a fake fetch: npm reports a far newer version for every plugin,
     // GitHub has no issues yet, and every request it sends is printed.
@@ -387,180 +536,245 @@ describe("GitHub workflows", () => {
     }
   });
 
-  it("asks for a linked issue on a PR that changes a default or the UI, once", async () => {
-    const workflow = parse(
-      await readFile(".github/workflows/pr-intake-check.yml", "utf8"),
-    ) as Workflow & {
-      on: { pull_request_target: { types: string[] } };
-      jobs: Record<string, { if?: string }>;
-    };
-    expect(workflow.on.pull_request_target.types).toEqual(["opened", "edited", "synchronize"]);
-    expect(workflow.jobs.check?.permissions).toEqual({
-      "pull-requests": "write",
-      issues: "write",
-      contents: "read",
+  it("keeps both pull_request_target jobs metadata-only and limits intake to external authors", async () => {
+    const check = await workflow("pr-intake-check");
+    const label = await workflow("pr-labels");
+    expect(check.on).toEqual({
+      pull_request_target: {
+        types: [
+          "opened",
+          "edited",
+          "synchronize",
+          "reopened",
+          "ready_for_review",
+          "converted_to_draft",
+        ],
+      },
     });
-    expect(workflow.jobs.check?.if).toContain("github.event.pull_request.user.type != 'Bot'");
-    expect(workflow.jobs.check?.if).toContain("OWNER");
-    const steps = workflow.jobs.check?.steps ?? [];
-    // Never checks out or runs PR code.
-    expect(steps.map((step) => step.uses)).toEqual(["actions/github-script@v9"]);
-    expect(steps.every((step) => step.run === undefined)).toBe(true);
+    expect(label.on).toEqual({
+      pull_request_target: { types: ["opened", "reopened", "edited", "ready_for_review"] },
+    });
+    expect(check.jobs.check?.permissions).toEqual({ "pull-requests": "write", issues: "write" });
+    expect(label.jobs.label?.permissions).toEqual({ "pull-requests": "write", issues: "read" });
+    for (const exemption of [
+      "github.event.pull_request.user.type != 'Bot'",
+      "OWNER",
+      "MEMBER",
+      "COLLABORATOR",
+    ])
+      expect(check.jobs.check?.if).toContain(exemption);
+    for (const rules of [check, label]) {
+      const steps = Object.values(rules.jobs).flatMap((job) => job.steps ?? []);
+      expect(steps.map((step) => step.uses)).toEqual(["actions/github-script@v9"]);
+      expect(steps.every((step) => step.run === undefined)).toBe(true);
+      expect(steps[0]?.with?.script).not.toMatch(/\$\{\{|\brequire\(|\beval\(|\bexec\(/u);
+    }
+  });
 
-    const script = steps[0]?.with?.script;
-    if (typeof script !== "string") throw new Error("no script in pr-intake-check");
-    const bot = "github-actions[bot]";
-    type LabelEvent = { event: "labeled" | "unlabeled"; by: string };
-    const run = async (pr: {
-      body: string;
-      files: string[];
-      labels?: string[];
-      comments?: { body: string; by: string }[];
-      labelEvents?: LabelEvent[];
-    }) => {
-      const calls: IssueScriptCall[] = [];
-      const github = {
-        rest: {
-          pulls: {
-            listFiles: "listFiles",
-            get: async () => ({
-              data: {
-                number: 1,
-                body: pr.body,
-                labels: (pr.labels ?? []).map((name) => ({ name })),
-              },
-            }),
-          },
-          issues: {
-            listComments: "listComments",
-            listEvents: "listEvents",
-            addLabels: async (params: { labels: string[] }) => {
-              calls.push({ method: "addLabels", labels: params.labels });
-            },
-            createComment: async () => {
-              calls.push({ method: "createComment" });
-            },
-            removeLabel: async (params: { name: string }) => {
-              calls.push({ method: "removeLabel", name: params.name });
-            },
-          },
-        },
-        paginate: async (method: string) => {
-          if (method === "listFiles") return pr.files.map((filename) => ({ filename }));
-          if (method === "listEvents") {
-            return (pr.labelEvents ?? []).map((e) => ({
-              event: e.event,
-              label: { name: "needs info" },
-              actor: { login: e.by },
-            }));
-          }
-          return (pr.comments ?? []).map((c) => ({ body: c.body, user: { login: c.by } }));
-        },
-      };
-      // The queued payload is stale on purpose: the script must read the PR again.
-      const context = {
-        repo: { owner: "slkiser", repo: "opencode-quota" },
-        payload: { pull_request: { number: 1, body: "stale", labels: [] } },
-      };
-      const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
-      await new AsyncFunction("github", "context", script)(github, context);
-      return calls;
+  it("accepts only eligible local issues, skipping missing links and other repositories", async () => {
+    for (const ref of [
+      "Fixes #12",
+      "Refs #12",
+      "https://github.com/slkiser/opencode-quota/issues/12",
+      "Fixes #99 and Refs #12",
+    ]) {
+      const fixture = { body: ref + "\n" + proof, linked };
+      expect(await checkPr(fixture)).toEqual([]);
+      expect(await labelPr(fixture)).toEqual([add("feature")]);
+    }
+    for (const ref of [
+      "Fixes #<number>",
+      "Refs #99",
+      "Fixes owner/repo#12",
+      "https://github.com/other/repo/issues/12",
+      "https://example.com/page#12",
+      "&#12;",
+      "<!-- Fixes #12 -->",
+      "https://github.com/slkiser/opencode-quota/pull/12",
+    ]) {
+      const fixture = { body: ref + "\n" + proof, linked };
+      expect(await checkPr(fixture)).toEqual([add(info), ask]);
+      expect(await labelPr(fixture)).toEqual([]);
+    }
+    for (const invalid of [
+      { pull_request: {} },
+      { repository_url: "https://api.github.com/repos/other/repo" },
+      { labels: [info, "bug"] },
+    ]) {
+      const fixture = { ...complete, linked: { 12: { labels: ["feature"], ...invalid } } };
+      expect(await checkPr(fixture)).toEqual([add(info), ask]);
+      expect(await labelPr(fixture)).toEqual([]);
+    }
+  });
+
+  it("exempts only explained documentation changes and checks both sides of renames", async () => {
+    const docs = {
+      body: "Corrects the installation example.\n" + proof,
+      files: ["README.md", "CHANGELOG.md", "docs/readme/help.md", ".github/CONTRIBUTING.md"],
     };
-    const asked = [{ method: "addLabels", labels: ["needs info"] }, { method: "createComment" }];
-    const ourComment = { body: "<!-- pr-intake-check -->\nask", by: bot };
-    const weLabeled: LabelEvent[] = [{ event: "labeled", by: bot }];
-
+    expect(await checkPr(docs)).toEqual([]);
+    expect(await checkPr({ ...docs, body: proof })).toEqual([add(info), ask]);
     for (const file of [
+      "package.json",
+      ".github/workflows/ci.yml",
+      "docs/build.ts",
+      "docs/config.json",
+      "src/providers/mimo.ts",
+      { filename: "README.md", previous_filename: "src/plugin.ts" },
+    ]) {
+      expect(await checkPr({ ...docs, files: ["README.md", file] })).toEqual([add(info), ask]);
+    }
+  });
+
+  it("requires an explicit result and a released version even when an issue is linked", async () => {
+    for (const result of ["passed", "failed — build error", "not run (no dependencies)"]) {
+      expect(await checkPr({ ...complete, body: complete.body.replace("passed", result) })).toEqual(
+        [],
+      );
+    }
+    for (const value of ["", "latest", "x.y.z", "2.2.5-beta.1", "_No response_"]) {
+      const calls = await checkPr({ ...complete, body: complete.body.replace("2.2.5", value) });
+      expect(calls[1]?.body).toContain("OpenCode version tested");
+      expect(calls[1]?.body).not.toContain("pnpm verify");
+    }
+    for (const value of [
+      "",
+      "passes",
+      "passed / failed / not run",
+      "passed, failed or not run",
+      "[ ] passed",
+    ]) {
+      const calls = await checkPr({ ...complete, body: complete.body.replace("passed", value) });
+      expect(calls[1]?.body).toContain("pnpm verify");
+      expect(calls[1]?.body).not.toContain("OpenCode version tested");
+    }
+    const template = await readFile(".github/pull_request_template.md", "utf8");
+    const calls = await checkPr({ body: template, files: ["README.md"] });
+    expect(calls).toEqual([add(info), ask]);
+    for (const part of ["explain", "OpenCode version tested", "pnpm verify"])
+      expect(calls[1]?.body).toContain(part);
+    const filled = template
+      .replace("## Linked issue", "## Linked issue\n\nRefs #12")
+      .replace("OpenCode version tested:", "OpenCode version tested: 2.2.5")
+      .replace("pnpm verify:", "pnpm verify: not run — build unavailable");
+    const files = ["src/rune/init.ts"];
+    expect(await checkPr({ body: filled, files, linked })).toEqual([ask]);
+    const evidence = filled.replace(
+      "## Verification",
+      "Not applicable — no visible change.\n\n## Verification",
+    );
+    expect(await checkPr({ body: evidence, files, linked })).toEqual([]);
+  });
+
+  it("reminds contributors about visible changes, including renamed UI files", async () => {
+    for (const path of [
       "src/tui/sidebar.tsx",
       "src/gui/surfaces-model.ts",
+      "src/rune/init.ts",
       "src/view/format.ts",
       "src/settings/display.ts",
       "src/settings/schema.ts",
       "src/settings/shared.ts",
     ]) {
-      await expect(run({ body: "Makes it nicer.", files: [file] })).resolves.toEqual(asked);
-      await expect(run({ body: "Fixes #12", files: [file] })).resolves.toEqual([]);
+      for (const file of [path, { filename: "README.md", previous_filename: path }]) {
+        const calls = await checkPr({ files: [file] });
+        expect(calls).toEqual([add(info), ask]);
+        expect(calls[1]?.body).toContain("screenshots");
+        expect(calls[1]?.body).toContain("surface output");
+        expect(
+          await checkPr({
+            ...complete,
+            files: [file],
+            body:
+              complete.body +
+              "\n## Before and after screenshots or surface output\nBefore: blank. After: usage.",
+          }),
+        ).toEqual([]);
+      }
     }
-    // The untouched template text is not an issue link.
-    await expect(
-      run({ body: "## Linked issue\n\n`Fixes #...` (required)", files: ["src/tui/sidebar.tsx"] }),
-    ).resolves.toEqual(asked);
-    for (const body of [
-      "closes #3",
-      "RESOLVES: #3",
-      "Fix #3",
-      "Close #3",
-      "See #3",
-      "#3",
-      "Refs slkiser/opencode-quota#3",
-      "See https://github.com/slkiser/opencode-quota/issues/3",
-    ]) {
-      await expect(run({ body, files: ["src/gui/surfaces-model.ts"] })).resolves.toEqual([]);
+  });
+
+  it("skips drafts and cleans up only bot labels for draft conversion and successful edits", async () => {
+    const flagged = {
+      labels: [info, "stale"],
+      events: [added(), added("stale")],
+      comments: [comment(intake)],
+    };
+    expect(await checkPr({ draft: true })).toEqual([]);
+    for (const fixture of [{ draft: true }, complete]) {
+      expect(await checkPr({ ...flagged, ...fixture })).toEqual([remove(info), remove("stale")]);
+      expect(
+        await checkPr({
+          ...flagged,
+          ...fixture,
+          events: [added(info, "maintainer"), added("stale", "maintainer")],
+        }),
+      ).toEqual([]);
     }
-    // Not issue links: an HTML entity and a URL fragment.
-    for (const body of ["a &#123; b", "https://example.com/page#3"]) {
-      await expect(run({ body, files: ["src/gui/surfaces-model.ts"] })).resolves.toEqual(asked);
+  });
+
+  it("edits one intake comment, ignores spoofed markers and preserves manual removals", async () => {
+    const calls = await checkPr({});
+    expect(calls).toEqual([add(info), ask]);
+    const body = calls[1]!.body!;
+    for (const part of [intake, "Fixes", "OpenCode version tested", "pnpm verify"])
+      expect(body).toContain(part);
+    const comments = [comment(body)];
+    expect(await checkPr({ labels: [info], comments, events: [added()] })).toEqual([]);
+    expect(await checkPr({ comments, events: [added(), removed(bot)] })).toEqual([add(info)]);
+    expect(await checkPr({ comments, events: [added(), removed("maintainer")] })).toEqual([]);
+    expect(await checkPr({ comments: [comment(body, "someone")] })).toEqual(calls);
+    expect(await checkPr({ labels: [info], comments, body: proof })).toEqual([
+      { method: "updateComment", comment_id: 42, body: expect.stringContaining("Fixes") },
+    ]);
+  });
+
+  it("prefers an unambiguous issue category, otherwise uses the conventional title and preserves human choices", async () => {
+    for (const category of ["provider", "bug", "feature"]) {
+      expect(
+        await labelPr({
+          ...complete,
+          title: "fix: dashboard",
+          linked: { 12: { labels: [category, "other"] } },
+        }),
+      ).toEqual([add(category)]);
     }
-    // Other files never need an issue.
-    await expect(run({ body: "", files: ["src/providers/mimo.ts", "README.md"] })).resolves.toEqual(
-      [],
-    );
-    // Already asked and labeled: nothing more.
-    await expect(
-      run({
-        body: "",
-        files: ["src/tui/sidebar.tsx"],
-        labels: ["needs info"],
-        comments: [ourComment],
-        labelEvents: weLabeled,
+    expect(await labelPr({ title: "feat(ui)!: more usage" })).toEqual([add("feature")]);
+    expect(
+      await labelPr({
+        title: "fix: crash",
+        body: "Refs #12 and Fixes #13",
+        linked: { ...linked, 13: { labels: ["provider"] } },
       }),
-    ).resolves.toEqual([]);
-    // Link added later: remove the label this workflow added.
-    await expect(
-      run({
-        body: "Fixes #12",
-        files: ["src/tui/sidebar.tsx"],
-        labels: ["needs info"],
-        comments: [ourComment],
-        labelEvents: weLabeled,
-      }),
-    ).resolves.toEqual([{ method: "removeLabel", name: "needs info" }]);
-    // Link removed again: put the label back, but do not comment twice.
-    await expect(
-      run({
-        body: "",
-        files: ["src/tui/sidebar.tsx"],
-        comments: [ourComment],
-        labelEvents: [...weLabeled, { event: "unlabeled", by: bot }],
-      }),
-    ).resolves.toEqual([{ method: "addLabels", labels: ["needs info"] }]);
-    // A maintainer's label stays, even after this workflow commented.
-    await expect(
-      run({
-        body: "Fixes #12",
-        files: ["src/tui/sidebar.tsx"],
-        labels: ["needs info"],
-        comments: [ourComment],
-        labelEvents: [{ event: "labeled", by: "slkiser" }],
-      }),
-    ).resolves.toEqual([]);
-    // A label a maintainer took off is not added back.
-    await expect(
-      run({
-        body: "",
-        files: ["src/tui/sidebar.tsx"],
-        comments: [ourComment],
-        labelEvents: [...weLabeled, { event: "unlabeled", by: "slkiser" }],
-      }),
-    ).resolves.toEqual([]);
-    // A marker comment posted by someone else does not count as asked.
-    await expect(
-      run({
-        body: "",
-        files: ["src/tui/sidebar.tsx"],
-        comments: [{ body: "<!-- pr-intake-check -->", by: "someone" }],
-      }),
-    ).resolves.toEqual(asked);
+    ).toEqual([add("bug")]);
+    expect(await labelPr({ title: "docs: clarify" })).toEqual([]);
+    for (const [from, to, prefix] of [
+      ["bug", "feature", "feat"],
+      ["feature", "bug", "fix"],
+    ] as const) {
+      const changed = { title: prefix + ": new", labels: [from] };
+      expect(await labelPr({ ...changed, events: [added(from)] })).toEqual([remove(from), add(to)]);
+      expect(await labelPr({ ...changed, events: [added(from, "maintainer")] })).toEqual([]);
+      expect(await labelPr({ ...changed, labels: [to] })).toEqual([]);
+    }
+    expect(await labelPr({ ...complete, labels: ["bug"], events: [added("bug")] })).toEqual([
+      remove("bug"),
+      add("feature"),
+    ]);
+  });
+
+  it("runs CI when a draft is marked ready and skips all jobs on drafts", async () => {
+    const ci = await workflow("ci");
+    expect(ci.on.pull_request?.types).toEqual([
+      "opened",
+      "synchronize",
+      "reopened",
+      "ready_for_review",
+    ]);
+    for (const job of Object.values(ci.jobs))
+      expect(job.if).toBe(
+        "github.event_name != 'pull_request' || !github.event.pull_request.draft",
+      );
   });
 
   it("keeps upstream issue reconciliation on Node 22 with minimal permissions", async () => {
