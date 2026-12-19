@@ -1053,7 +1053,120 @@ async function studio(snapshot = comparison()) {
   return app;
 }
 
+function sharedWindows() {
+  const snapshot = comparison({ "sidebar.rowOrder": { openai: ["openai.week", "openai.short"] } });
+  snapshot.providers[0].rows = [
+    quotaRow("openai.short", { account: "A", window: "five_hour", percentRemaining: 10 }),
+    quotaRow("openai.week", { account: "B", window: "week", percentRemaining: 20 }),
+    quotaRow("openai.short", { account: "B", window: "five_hour", percentRemaining: 30 }),
+  ];
+  return snapshot;
+}
+
 describe("Rune Customize Studio", () => {
+  it("sizes keyboard frames for expanded providers, quota rows, dividers and compact providers", async () => {
+    const app = await studio();
+    named(app.page(), "+ Divider").onPress!();
+    const frames = () =>
+      nodes(app.page())
+        .filter((node) => node.kind === "frame")
+        .map((node) => node.w);
+    expect(frames()).toEqual(Array(6).fill("full"));
+    keyed(app.page(), "flip").onPress!();
+    expect(frames()).toEqual([80, 80]);
+    app.dispose();
+  });
+
+  it("moves a shared row in saved order even if the first account lacks a window", async () => {
+    const app = await studio(sharedWindows());
+    const account = () => keyed(app.page(), "drop.provider.openai (B)");
+    const values = () =>
+      nodes(account())
+        .filter((node) => node.text?.endsWith("%"))
+        .map((node) => node.text);
+    expect(values()).toEqual(["20%", "30%"]);
+    const source = nodes(account()).find((node) => node.data === "row:openai.short")!;
+    keyed(account(), "drop.row.openai (B).openai.week").onDrop!({
+      group: source.group,
+      data: source.data,
+      placement: "before",
+    });
+    expect(values()).toEqual(["30%", "20%"]);
+    named(app.actions(), "Save").onPress!();
+    expect(app.call("saveSettings").input).toEqual({
+      patch: { sidebar: { rowOrder: { openai: ["openai.short", "openai.week"] } } },
+    });
+    app.dispose();
+  });
+
+  it("leaves the divider inspector when inserting before the selected slot", async () => {
+    const app = await studio(comparison({ "sidebar.providerOrder": ["openai", "---", "other"] }));
+    keyed(app.page(), "divider.1").onPress!();
+    expect(named(app.page(), "Remove divider")).toBeDefined();
+    named(app.page(), "+ Divider").onPress!();
+    expect(keyed(app.page(), "sidebar.show").checked).toBe(true);
+    expect(nodes(app.page()).some((node) => node.text === "Remove divider")).toBe(false);
+    keyed(app.page(), "divider.2").onPress!();
+    named(app.page(), "Remove divider").onPress!();
+    expect(keyed(app.page(), "divider.0")).toBeDefined();
+    expect(nodes(app.render()).filter((node) => node.kind === "divider")).toHaveLength(1);
+    app.dispose();
+  });
+
+  it("keeps account-specific node keys and mounts a single rename editor for a shared row", async () => {
+    const app = await studio(sharedWindows());
+    const account = (name: string) => keyed(app.page(), "drop.provider.openai (" + name + ")");
+    const keys = () =>
+      [...nodes(account("A")), ...nodes(account("B"))].flatMap((node) =>
+        node.key ? [node.key] : [],
+      );
+    expect(new Set(keys()).size).toBe(keys().length);
+    const choose = (name: string) =>
+      nodes(account(name)).find(
+        (node) => node.key?.startsWith("inspect.label.") && node.key.endsWith("openai.short"),
+      )!.onPress!();
+    choose("B");
+    const fields = (name: string) => nodes(account(name)).filter((node) => node.editor);
+    expect(fields("A")).toHaveLength(0);
+    expect(fields("B")).toHaveLength(1);
+    const editor = fields("B")[0];
+    editor.editor!.type("Shared name");
+    expect(named(account("A"), "Shared name")).toBeDefined();
+    choose("A");
+    expect(fields("A")).toHaveLength(1);
+    expect(fields("B")).toHaveLength(0);
+    expect(fields("A")[0].key).not.toBe(editor.key);
+    expect(fields("A")[0].editor).not.toBe(editor.editor);
+    expect(new Set(keys()).size).toBe(keys().length);
+    app.dispose();
+  });
+
+  it("gives insert and restore controls separate drag grips and disables a full divider tray", async () => {
+    const app = await studio();
+    function grip(key: string) {
+      const drag = keyed(app.page(), "drag." + key);
+      expect(drag.kind).toBe("dragItem");
+      expect(named(drag, "⠿")).toBeDefined();
+      expect(nodes(drag).some((node) => node.onPress || node.onChange)).toBe(false);
+      return drag;
+    }
+    expect(grip("insert").disabled).toBe(false);
+    named(app.page(), "+ Divider").onPress!();
+    named(app.page(), "+ Divider").onPress!();
+    expect(grip("insert").disabled).toBe(true);
+    expect(named(app.page(), "+ Divider").disabled).toBe(true);
+    keyed(app.page(), "hidden.provider").onDrop!({ group: "provider", data: "provider:other" });
+    grip("provider:other");
+    keyed(app.page(), "restore.other").onPress!();
+    keyed(app.page(), "hidden.row.openai").onDrop!({
+      group: "row:openai",
+      data: "row:openai.week",
+    });
+    grip("row:openai.week");
+    expect(keyed(app.page(), "editor.sidebar.openai.week").checked).toBe(false);
+    app.dispose();
+  });
+
   it("reverts the live panel, rail and strip when the settings page closes without saving", async () => {
     const app = await studio(comparison({ "statusLine.detail": "full" }));
     keyed(app.page("layout.bar"), "layout.bar").onChange!({ value: "rounded-blocks" });

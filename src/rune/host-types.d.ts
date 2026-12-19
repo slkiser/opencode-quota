@@ -81,7 +81,10 @@ export type RuneDrop = {
   placement?: "before" | "inside" | "after";
 };
 export type RuneUI = {
-  dragItem?(props: RuneLayout & { group: string; data: string }, children: RuneNode[]): RuneNode;
+  dragItem?(
+    props: RuneLayout & { group: string; data: string; disabled?: boolean },
+    children: RuneNode[],
+  ): RuneNode;
   dropZone?(
     props: RuneLayout & { group: string; onDrop(event: RuneDrop): void },
     children: RuneNode[],

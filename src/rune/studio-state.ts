@@ -7,6 +7,7 @@ import {
   inspector,
   placeItem,
   providerSlots,
+  rowSlots,
   type Item,
   type Placement,
   type Preview,
@@ -18,7 +19,10 @@ import { visibleGroups, type Surface } from "../view/select.js";
 import type { RuneDrop } from "./host-types.js";
 import type { Screen } from "./surfaces.js";
 
-type Selection = { state: "overview" } | { state: "colors" } | { state: "inspect"; target: Target };
+type Selection =
+  | { state: "overview" }
+  | { state: "colors" }
+  | { state: "inspect"; target: Target; groupId?: string };
 
 export type StudioState = {
   surface: Surface;
@@ -106,8 +110,8 @@ export function createStudio(screen: Screen, rules: Record<string, SettingRule>,
   function navigate(change: Partial<StudioState>) {
     state.navigate({ ...studio, ...change });
   }
-  function select(target: Target) {
-    navigate({ selection: { state: "inspect", target } });
+  function select(target: Target, groupId?: string) {
+    navigate({ selection: { state: "inspect", target, groupId } });
   }
   function overview() {
     navigate({ selection: { state: "overview" } });
@@ -118,7 +122,14 @@ export function createStudio(screen: Screen, rules: Record<string, SettingRule>,
   }
   function move(source: Source, destination: number | Item) {
     apply((before) => placeItem(before, surface, placement, source, destination));
-    if (source.kind === "divider") overview();
+    if (
+      source.kind === "divider" ||
+      source.kind === "insert" ||
+      (source.kind === "provider" &&
+        studio.selection.state === "inspect" &&
+        studio.selection.target.item?.kind === "divider")
+    )
+      overview();
   }
   const providers: Item[] = placement.providers.map((id) => ({ kind: "provider", id }));
   const dividers: Item[] = [...breaks.values()].map((slot) => ({ kind: "divider", slot }));
@@ -160,7 +171,10 @@ export function createStudio(screen: Screen, rules: Record<string, SettingRule>,
       if (id) move(source, { kind: "provider", id });
       return;
     }
-    const order = source.kind === "row" ? rows.get(source.owner)! : placement.providers;
+    const order =
+      source.kind === "row"
+        ? rowSlots(settings, surface, placement, source.owner).visible
+        : placement.providers;
     const from = order.indexOf(source.id);
     const to =
       onto.kind === "divider"

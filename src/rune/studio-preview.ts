@@ -14,12 +14,24 @@ const WIDTH = 316;
 const frame = { border: "border-weak", borderWidth: 1, radius: 10, fill: "surface-1", py: 10 };
 const canDrag = () => !!ui.dragItem && !!ui.dropZone;
 
-function drag(item: Source, label: string, child: RuneNode) {
-  if (!canDrag()) return child;
+function drag(item: Source, label: string, grip: RuneNode, key: string, disabled = false) {
+  if (!canDrag()) return grip;
   return ui.dragItem!(
-    { key: "drag." + dragData(item), group: dragGroup(item), data: dragData(item), label },
-    [child],
+    { key: "drag." + key, group: dragGroup(item), data: dragData(item), label, disabled },
+    [grip],
   );
+}
+
+// Keep press handlers outside Rune's drag target so a drag never clicks the action.
+function draggableAction(item: Source, label: string, action: RuneNode, disabled = false) {
+  if (!canDrag()) return action;
+  const grip = ui.row({ w: 16, revealOnHover: true }, [
+    ui.text("⠿", { ...body, color: "text-weak" }),
+  ]);
+  return ui.row({ hoverGroup: true, align: "center", gap: 4 }, [
+    drag(item, label, grip, dragData(item), disabled),
+    action,
+  ]);
 }
 
 function zone(s: Studio, group: string, key: string, node: RuneNode, onto?: Item) {
@@ -37,21 +49,33 @@ function zone(s: Studio, group: string, key: string, node: RuneNode, onto?: Item
   );
 }
 
+// External rows already carry their account prefix. Built-in accounts may share row IDs.
+function rowKey(groupId: string, id: string) {
+  return id.startsWith(groupId + ".") ? id : groupId + "." + id;
+}
+
 function panelEditing(s: Studio, editors: Editors): PanelEditing {
   const compact = s.surface === "collapsed";
-  function select(target: Target, node: RuneNode, label: string) {
+  function select(target: Target, node: RuneNode, label: string, groupId?: string) {
     return ui.row(
       {
         key: "inspect." + target.part + "." + label,
         label: target.part + " · " + label,
-        onPress: () => s.select(target),
+        onPress: () => s.select(target, groupId),
         minW: 0,
         shrink: true,
       },
       [node],
     );
   }
-  function handles(item: Item, label: string, content: RuneNode) {
+  function handles(item: Item, label: string, content: RuneNode, groupId: string) {
+    const key =
+      item.kind === "provider"
+        ? "provider:" + groupId
+        : item.kind === "row"
+          ? "row:" + rowKey(groupId, item.id)
+          : dragData(item);
+    const width = compact ? 80 : "full";
     const remove = item.kind === "divider" ? "Remove divider" : "Hide " + label;
     const grip = ui.row(
       {
@@ -61,24 +85,27 @@ function panelEditing(s: Studio, editors: Editors): PanelEditing {
         onPress: canDrag()
           ? undefined
           : () =>
-              s.select({
-                item,
-                part:
-                  item.kind === "divider"
-                    ? "separator"
-                    : item.kind === "provider"
-                      ? "provider"
-                      : "label",
-              }),
+              s.select(
+                {
+                  item,
+                  part:
+                    item.kind === "divider"
+                      ? "separator"
+                      : item.kind === "provider"
+                        ? "provider"
+                        : "label",
+                },
+                groupId,
+              ),
       },
       [ui.text("⠿", { ...body, color: "text-weak" })],
     );
-    const line = ui.row({ hoverGroup: true, align: "center", w: compact ? 80 : "full" }, [
-      drag(item, label, grip),
+    const line = ui.row({ hoverGroup: true, align: "center", w: width }, [
+      drag(item, label, grip, key),
       ui.col({ minW: 0, grow: 1, shrink: true }, [content]),
       ui.row(
         {
-          key: "hide." + dragData(item),
+          key: "hide." + key,
           w: 16,
           revealOnHover: true,
           label: remove,
@@ -90,6 +117,7 @@ function panelEditing(s: Studio, editors: Editors): PanelEditing {
     if (!ui.frame) return line;
     return ui.frame(
       {
+        w: width,
         keys: ["alt+ArrowUp", "alt+ArrowDown", "Delete"],
         onKey: ({ keyName }) => {
           if (keyName === "Delete") s.hide(item);
@@ -112,29 +140,31 @@ function panelEditing(s: Studio, editors: Editors): PanelEditing {
     },
     provider(group, node) {
       const item = { kind: "provider", id: group.providerId } as const;
-      if (!compact) return handles(item, group.title, node);
+      if (!compact) return handles(item, group.title, node, group.id);
       return zone(
         s,
         "provider",
         "drop.provider." + group.id,
-        handles(item, group.title, select({ part: "provider", item }, node, group.id)),
+        handles(item, group.title, select({ part: "provider", item }, node, group.id), group.id),
         item,
       );
     },
     row(group, id, render) {
       const item = { kind: "row", owner: group.providerId, id } as const;
+      const key = rowKey(group.id, id);
       const selected = s.studio.selection;
       const rename =
         selected.state === "inspect" &&
         selected.target.part === "label" &&
         selected.target.item?.kind === "row" &&
         selected.target.item.id === id &&
+        selected.groupId === group.id &&
         s.tree.rename(id);
       const label = s.lines.find((line) => line.id === id)?.label ?? id;
       const node = render((part, field) => {
         if (part === "label" && rename)
           return editors.field(
-            "editor.sidebar." + id + ".name",
+            "editor.sidebar." + key + ".name",
             "Rename " + label,
             s.settings.sidebar.names[id] ?? "",
             (text) => s.apply(rename.apply(text)),
@@ -142,13 +172,13 @@ function panelEditing(s: Studio, editors: Editors): PanelEditing {
             label,
             { width: 80, submit: s.overview },
           );
-        return select({ part, item }, field, id);
+        return select({ part, item }, field, key, group.id);
       });
       return zone(
         s,
         dragGroup(item),
         "drop.row." + group.id + "." + id,
-        handles(item, label, node),
+        handles(item, label, node, group.id),
         item,
       );
     },
@@ -166,7 +196,13 @@ function panelEditing(s: Studio, editors: Editors): PanelEditing {
         },
         [node],
       );
-      return zone(s, "provider", "drop.divider." + slot, handles(item, "Divider", line), item);
+      return zone(
+        s,
+        "provider",
+        "drop.divider." + slot,
+        handles(item, "Divider", line, next.id),
+        item,
+      );
     },
     session: (node) => select({ part: "session" }, node, "Session"),
   };
@@ -225,7 +261,7 @@ function hiddenTray(s: Studio) {
             variant: "ghost",
             onPress: () => s.apply(s.tree.toggleHidden(item.id)),
           });
-    children.push(vertical ? drag(item, label, restore) : restore);
+    children.push(vertical ? draggableAction(item, label, restore) : restore);
   }
   let tray = ui.col({ ...frame, px: 10, w: "full", gap: 4 }, children);
   if (vertical) {
@@ -302,20 +338,23 @@ export function preview(s: Studio, editors: Editors, view: RuneView) {
   } else {
     mock = sidebar(s, screen, editors);
     const insert = { kind: "insert" } as const;
-    if (surface === "sidebar")
+    if (surface === "sidebar") {
+      const disabled = s.breaks.size >= s.placement.providers.length;
       actions.push(
-        drag(
+        draggableAction(
           insert,
           "Divider",
           ui.button({
             text: "+ Divider",
             size: "small",
             variant: "ghost",
-            disabled: s.breaks.size >= s.placement.providers.length,
+            disabled,
             onPress: () => s.move(insert, 1),
           }),
+          disabled,
         ),
       );
+    }
   }
   const known = new Set(snapshot?.providers.map((p) => p.providerId));
   const saved = s.state.draft()?.saved()?.providers ?? [];
