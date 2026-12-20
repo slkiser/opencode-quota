@@ -150,7 +150,6 @@ describe("package manifest compatibility", () => {
       ["pnpm", "peerDependencyRules", undefined],
       // Vite+ is the only formatter, linter and Git hook runner.
       ["devDependencies", "vite-plus", expect.stringMatching(/^1\.\d+\.\d+$/)],
-      ["devDependencies", "vite", vitePlus.dependencies.vite],
       ["devDependencies", "vite-plugin-solid", undefined],
       ["devDependencies", "@biomejs/biome", undefined],
       ["devDependencies", "prettier", undefined],
@@ -218,8 +217,11 @@ describe("package manifest compatibility", () => {
     );
     expect(prePushHook).toBe("pnpm verify\n");
     // Hardens dependency resolution against fresh-package supply-chain attacks.
-    expect(vitePlus.dependencies.vite).toMatch(/^npm:@voidzero-dev\/vite-plus-core@\d+\.\d+\.\d+$/);
-    expect(parse(pnpmWorkspace).overrides["vite@*"]).toBe(vitePlus.dependencies.vite);
+    expect(vitePlus.version).toBe(pkg.devDependencies["vite-plus"]);
+    const vite = vitePlus.dependencies?.vite;
+    expect(vite).toMatch(/^npm:@voidzero-dev\/vite-plus-core@\d+\.\d+\.\d+$/);
+    expect(pkg.devDependencies.vite).toBe(vite);
+    expect(parse(pnpmWorkspace).overrides["vite@*"]).toBe(vite);
     expect(parse(pnpmWorkspace).allowBuilds).toEqual({
       esbuild: true,
       "msgpackr-extract": true,

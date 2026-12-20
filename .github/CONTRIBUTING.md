@@ -23,7 +23,9 @@ Paste this to your AI first:
 
 ## Setup
 
-Node.js 22.22.1+, 24.11+ or 26+ (what Vite+ and its staged-file check need; the published plugin itself runs on `^22.13.0 || >=23.4.0`), Git 2.32+ and pnpm 11:
+Node.js 22.22.1+, 24.11+ or 26+ (what Vite+ and its staged-file check need; the published plugin itself runs on `^22.13.0 || >=23.4.0`), Git 2.32+ and pnpm 11.
+
+Node.js 25+ no longer bundles Corepack. On Node.js 26 LTS, install Corepack separately or install `pnpm@11.29.1` directly and skip the first two commands.
 
 ```sh
 corepack enable
