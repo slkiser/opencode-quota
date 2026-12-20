@@ -94,6 +94,7 @@ export function providerContext(
       cursorBillingCycleStartDay: cursor.billingCycleStartDay ?? undefined,
       opencodeMonthlyLimit: opencode.monthlyLimitUsd ?? undefined,
       openaiCodexCliSource: openai.codexCliSource,
+      openaiResetCredits: openai.resetCredits,
       requestTimeoutMs: settings.providers.checking.requestTimeoutMs,
       requestTimeoutMsConfigured: fromFile.includes("providers.checking.requestTimeoutMs"),
       enabledProviders: registryProviderIds(registeredProviders(host), settings.providers.off),
@@ -229,7 +230,11 @@ function providerSettingsKey(
     case "opencode":
       return JSON.stringify([config.opencodeMonthlyLimit]);
     case "openai":
-      return config.openaiCodexCliSource ? JSON.stringify(["codex-cli"]) : "";
+      return config.openaiResetCredits
+        ? JSON.stringify(["reset-credits", !!config.openaiCodexCliSource])
+        : config.openaiCodexCliSource
+          ? JSON.stringify(["codex-cli"])
+          : "";
     case QUOTA_PROVIDERS_AGGREGATE_ID:
       return JSON.stringify(definition ?? config.quotaProviders ?? []);
     default:

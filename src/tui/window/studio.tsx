@@ -461,6 +461,7 @@ export function createStudio(props: {
           "statusLine.home",
           "statusLine.autoScrollSeconds",
           "statusLine.runsOut",
+          "statusLine.resetCredits",
           "statusLine.window." + ALL_PROVIDERS,
           "words.onlyCurrentModel",
         ]),
@@ -495,6 +496,7 @@ export function createStudio(props: {
       return [...switches(), ...fields(["collapsed.window." + ALL_PROVIDERS, "collapsed.runsOut"])];
     return fields([
       "sidebar.sessionTokens",
+      "sidebar.resetCredits",
       "sidebar.runsOut",
       "layout.providerGap",
       "preset.layout",

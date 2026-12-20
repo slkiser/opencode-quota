@@ -137,6 +137,18 @@ function quotaWindowRows(result: Extract<OpenAIResult, { success: true }>): Prov
     { slot: MONTHLY, value: result.windows.monthly },
     { slot: CODE_REVIEW, value: result.windows.codeReview },
   ]);
+  if (result.resets) {
+    rows.push({
+      key: "reset_credits",
+      label: "Resets",
+      type: "balance",
+      method: "remote_api",
+      authority: "provider_reported",
+      prominence: "primary",
+      amount: { decimal: String(result.resets.count), unit: { kind: "count", unit: "unit" } },
+      resetCreditExpiries: result.resets.expiries,
+    });
+  }
   const credits = result.credits;
   if (!credits) return rows;
   rows.push({
@@ -159,12 +171,13 @@ function quotaWindowRows(result: Extract<OpenAIResult, { success: true }>): Prov
  * Without any listed login, OpenCode can still report an active OpenAI
  * sign-in (one its connection list does not show), so query that one.
  */
-async function fetchActiveLoginQuota(
-  requestTimeoutMs: number | undefined,
-): Promise<{ attempted: boolean; accounts: AccountResult[] }> {
+async function fetchActiveLoginQuota(options: {
+  requestTimeoutMs?: number;
+  showResets?: boolean;
+}): Promise<{ attempted: boolean; accounts: AccountResult[] }> {
   const auth = await readOpenAIAuthCached();
   if (auth.state === "none") return { attempted: false, accounts: [] };
-  const result = await queryOpenAIQuota({ requestTimeoutMs, auth });
+  const result = await queryOpenAIQuota({ ...options, auth });
   if (!result.success) {
     return { attempted: true, accounts: [failedAccount("OpenAI", result.error, result.facts)] };
   }
@@ -236,7 +249,10 @@ export const openaiProvider: QuotaProvider = {
       resolveQuotaProviderSessionModelIdentity({ currentModel: ctx.config?.currentModel ?? "" })
         ?.providerId;
     const logins = sortActiveLoginsFirst(await readOpenAILogins(), currentIntegrationId);
-    const requestTimeoutMs = ctx.config?.requestTimeoutMs;
+    const options = {
+      requestTimeoutMs: ctx.config?.requestTimeoutMs,
+      showResets: ctx.config?.openaiResetCredits,
+    };
     const cli = await cliSource(ctx, logins);
     const expected = expectedIdentity.get(ctx);
     const identityChanged =
@@ -286,7 +302,7 @@ export const openaiProvider: QuotaProvider = {
               errors: [fetchError("Codex CLI: Token expired. Run `codex login` to renew it.")],
             };
           }
-          cliRequest ??= queryOpenAIQuota({ requestTimeoutMs, auth: cli });
+          cliRequest ??= queryOpenAIQuota({ ...options, auth: cli });
           const result = await cliRequest;
           if (!result.success) {
             const hint = isAuthFailure(result) ? ". Run `codex login` to renew it." : "";
@@ -315,7 +331,7 @@ export const openaiProvider: QuotaProvider = {
         }
         if (!login) return null;
         const result = await queryOpenAIQuota({
-          requestTimeoutMs,
+          ...options,
           auth: login,
           loginLabel: row.label,
         });
@@ -338,6 +354,6 @@ export const openaiProvider: QuotaProvider = {
       }),
     ];
     if (accounts.length > 0) return { attempted: true, accounts, debug };
-    return { ...(await fetchActiveLoginQuota(requestTimeoutMs)), debug };
+    return { ...(await fetchActiveLoginQuota(options)), debug };
   },
 };

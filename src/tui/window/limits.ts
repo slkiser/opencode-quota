@@ -16,7 +16,7 @@
  */
 import type { QuotaSnapshot, Words } from "../../core/types.js";
 import { columnsOf, padEndColumns, padStartColumns, sliceColumns } from "../../view/columns.js";
-import { type BarShape, checkedAgoText, fit } from "../../view/format.js";
+import { type BarShape, checkedAgoText, fit, localExpiry } from "../../view/format.js";
 import { errorWords, type Place, type RowFacts, rowFacts } from "../../view/row-facts.js";
 import { type Group, type RowSettings, isCurrentGroup, visibleGroups } from "../../view/select.js";
 import {
@@ -242,8 +242,20 @@ export function limitsLines(input: LimitsInput): Line[] {
         segments: [{ text: fit(`${INDENT}${error}`, width).trimEnd(), role: "error" }],
       });
     }
-    for (const row of facts.get(group.id) ?? [])
+    for (const [index, row] of (facts.get(group.id) ?? []).entries()) {
+      const source = group.rows[index]?.row;
+      if (source?.resetCreditExpiries?.length && source.amount) {
+        lines.push(
+          ...rowLines({ ...row, value: source.amount.decimal }, grid, width, shape, words),
+        );
+        for (const iso of source.resetCreditExpiries) {
+          const text = `${INDENT}${GAP}Expires ${localExpiry(iso)}`;
+          lines.push({ id: row.id, segments: [{ text, role: "value" }] });
+        }
+        continue;
+      }
       lines.push(...rowLines(row, grid, width, shape, words));
+    }
     return lines.map((line) => clipped(line, width));
   });
 }
