@@ -379,6 +379,52 @@ describe("integration credential source", () => {
     ]);
   });
 
+  it("shares pending integration lists and active lookups only within one source", async () => {
+    const first = bindFakeIntegration([oauthCredential("openai", "cred_first")]);
+    const reads = Array.from({ length: 8 }, () => readIds(["openai"]));
+    const second = bindFakeIntegration([oauthCredential("openai", "cred_second")]);
+    expect(await readIds(["openai"])).toEqual(["cred_second"]);
+    for (const ids of await Promise.all(reads)) expect(ids).toEqual(["cred_first"]);
+    expect(first.list).toHaveBeenCalledOnce();
+    expect(first.connection.active).toHaveBeenCalledOnce();
+    expect(second.list).toHaveBeenCalledOnce();
+    await readIds(["openai"]);
+    expect(second.list).toHaveBeenCalledTimes(2);
+    expect(second.connection.active).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps sharing the new list when the previous credential epoch's list fails late", async () => {
+    const integration = bindFakeIntegration([oauthCredential("openai", "cred_active")]);
+    const old = Promise.withResolvers<never>();
+    const current = Promise.withResolvers<Awaited<ReturnType<typeof integration.list>>>();
+    integration.list.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
+    const before = readCredentialRows(["openai"]);
+    notifyCredentialsChanged();
+    const after = readCredentialRows(["openai"]);
+    expect(integration.list).toHaveBeenCalledTimes(2);
+    old.reject(new Error("old list failed"));
+    expect((await before)[0]).not.toHaveProperty("registered");
+    expect(getCredentialSourceDiagnostics().lastListError).toBeUndefined();
+    const shared = readCredentialRows(["openai"]);
+    current.resolve({ location: { directory: "/" }, data: [] });
+    for (const rows of await Promise.all([after, shared])) expect(rows[0]?.registered).toBe(false);
+    expect(integration.list).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares a failed list without treating active logins as unregistered and retries", async () => {
+    const integration = bindFakeIntegration([
+      oauthCredential("alias", "cred_alias", { registered: false }),
+    ]);
+    integration.list.mockRejectedValueOnce(new Error("list failed"));
+    const reads = await Promise.all([readCredentialRows(["alias"]), readCredentialRows(["alias"])]);
+    for (const rows of reads) expect(rows[0]).not.toHaveProperty("registered");
+    expect(integration.list).toHaveBeenCalledOnce();
+    expect(getCredentialSourceDiagnostics().lastListError?.detail).toBe("list failed");
+    expect((await readCredentialRows(["alias"]))[0]?.registered).toBe(false);
+    expect(integration.list).toHaveBeenCalledTimes(2);
+    expect(getCredentialSourceDiagnostics().lastListError).toBeUndefined();
+  });
+
   it("keeps request-id order across integrations", async () => {
     bindFakeIntegration([
       oauthCredential("openai", "cred_openai"),

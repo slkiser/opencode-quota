@@ -56,7 +56,7 @@ import {
 } from "./lib/quota-report-message.js";
 import { resolveQuotaResetRetryDelayMs } from "./lib/quota-retry-wait.js";
 import type { StatusOrigin } from "./lib/quota-status.js";
-import { QuotaRpc } from "./rpc.js";
+import { QuotaRpc, type QuotaRpcRefreshInput } from "./rpc.js";
 import {
   clientSettings,
   createLiveSettings,
@@ -179,6 +179,22 @@ export function createQuotaServerPlugin(
         sessionModel: (sessionID) => sessionModel(sessionID),
         file: snapshotFilePath(),
       });
+      // Each window reports the same step. Share the store work up to a settings, login or
+      // model change, but count session tokens separately when answering each window.
+      const turnRefreshes = new Map<string, Promise<QuotaSnapshot>>();
+      const refresh = (options: QuotaRpcRefreshInput) => {
+        if (options.reason !== "turn") return store.refresh(options);
+        // The store filters providers by membership. Omitted means all, [] means none.
+        const ids = options.providerIds ? [...new Set(options.providerIds)].sort() : undefined;
+        const key = JSON.stringify([options.sessionID, ids]);
+        const running = turnRefreshes.get(key);
+        if (running) return running;
+        const started = store.refresh(options).finally(() => {
+          if (turnRefreshes.get(key) === started) turnRefreshes.delete(key);
+        });
+        turnRefreshes.set(key, started);
+        return started;
+      };
       // The TUI reads the session model from its local store, which has nothing for an
       // unknown session. The RPC handlers match that: a failed lookup means no model.
       // With a session, a snapshot also names the providers serving its current model.
@@ -270,7 +286,7 @@ export function createQuotaServerPlugin(
               providerIds: input.providerIds,
               sessionID: input.sessionID,
             };
-            const snapshot = await store.refresh(options);
+            const snapshot = await refresh(options);
             return { snapshot: forClients(await withSessionTokens(snapshot, input.sessionID)) };
           }),
         notices: () =>
@@ -343,6 +359,7 @@ export function createQuotaServerPlugin(
       // from them at once, then the new rows as more `changed` events. A check made with another
       // time limit, interval or price list is out of date, so every provider is checked again.
       const settingsWatch = await liveSettings.follow(async (change) => {
+        turnRefreshes.clear();
         store.settingsChanged({ recheck: change.recheck });
         if (change.oldCommands) {
           // The command list is built again from the settings now in use. An open TUI keeps its
@@ -534,10 +551,12 @@ export function createQuotaServerPlugin(
           signal: credentialEvents.signal,
         })) {
           if (event.type === "credential.updated" || event.type === "credential.switched") {
+            turnRefreshes.clear();
             notifyCredentialsChanged();
             store.invalidateIdentity();
           }
           if (event.type === "session.model.selected") {
+            turnRefreshes.clear();
             store.sessionModelChanged(event.data.sessionID);
           }
         }

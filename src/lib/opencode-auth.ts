@@ -273,18 +273,39 @@ type ConnectionSlot =
 
 type ResolveOutcome = { value: CredentialValue } | { failure: CredentialFailure };
 
+/** One source's concurrent reads share work only until it settles or a login changes. */
+function shareCredentialRead<V, K = void>(read: (key: K) => Promise<V>) {
+  const pending = new Map<K, Promise<V>>();
+  let epoch = credentialEpoch;
+  return (key: K): Promise<V> => {
+    if (epoch !== credentialEpoch) {
+      epoch = credentialEpoch;
+      pending.clear();
+    }
+    const running = pending.get(key);
+    if (running) return running;
+    const started = read(key).finally(() => {
+      if (pending.get(key) === started) pending.delete(key);
+    });
+    pending.set(key, started);
+    return started;
+  };
+}
+
+type ActiveLookup = CredentialIntegration["connection"]["active"];
+
 /**
  * The active connection of one integration id; works for ids OpenCode has not registered.
  * `registered` is passed on when the caller knows whether OpenCode still lists the id.
  */
 async function activeConnectionSlots(
-  integration: CredentialIntegration,
+  active: ActiveLookup,
   integrationId: string,
   registered?: boolean,
 ): Promise<ConnectionSlot[]> {
   const known = registered === undefined ? {} : { registered };
   try {
-    const connection = await integration.connection.active(integrationId);
+    const connection = await active(integrationId);
     credentialFailures.delete(integrationId);
     // An env connection means no stored login; providers apply their own env rules.
     return connection?.type === "credential" ? [{ integrationId, connection, ...known }] : [];
@@ -307,13 +328,27 @@ async function activeConnectionSlots(
  * listed row inactive, instead of marking another row or failing the read.
  */
 async function activeListedConnection(
-  integration: CredentialIntegration,
+  active: ActiveLookup,
   integrationId: string,
 ): Promise<CredentialConnection | undefined> {
   try {
-    const connection = await integration.connection.active(integrationId);
+    const connection = await active(integrationId);
     return connection?.type === "credential" ? connection : undefined;
   } catch {
+    return undefined;
+  }
+}
+
+async function listIntegrations(integration: CredentialIntegration) {
+  const epoch = credentialEpoch;
+  try {
+    const { data } = await integration.list();
+    const listed = new Map(data.map((info) => [info.id, info]));
+    if (epoch === credentialEpoch) lastListError = undefined;
+    return listed;
+  } catch (error) {
+    // One malformed login anywhere makes list() fail; each id's active login still reads.
+    if (epoch === credentialEpoch) lastListError = { at: Date.now(), detail: safeErrorText(error) };
     return undefined;
   }
 }
@@ -326,30 +361,20 @@ async function activeListedConnection(
  * failed lookup or an active env connection marks none of its rows.
  */
 async function listedConnectionSlots(
-  integration: CredentialIntegration,
+  listed: Awaited<ReturnType<typeof listIntegrations>>,
+  lookupActive: ActiveLookup,
   integrationIds: readonly string[],
 ): Promise<{ slots: ConnectionSlot[]; activeConnections: Map<string, CredentialConnection> }> {
-  let listed: Map<string, readonly Connection[]> | undefined;
-  let integrationNames: Map<string, string> | undefined;
-  try {
-    const { data } = await integration.list();
-    listed = new Map(data.map((info) => [info.id, info.connections]));
-    integrationNames = new Map(data.map((info) => [info.id, info.name]));
-    lastListError = undefined;
-  } catch (error) {
-    // One malformed login anywhere makes list() fail; each id's active login still reads.
-    lastListError = { at: Date.now(), detail: safeErrorText(error) };
-  }
-
   const slots: ConnectionSlot[] = [];
   const activeConnections = new Map<string, CredentialConnection>();
   for (const integrationId of integrationIds) {
-    const connections = listed?.get(integrationId);
+    const info = listed?.get(integrationId);
+    const connections = info?.connections;
     if (connections === undefined) {
       // Only mark unregistered when list() succeeded and omitted this id; if list() failed,
       // registration is unknown so active logins are not falsely dropped as stranded.
       const registered = listed === undefined ? undefined : false;
-      for (const slot of await activeConnectionSlots(integration, integrationId, registered)) {
+      for (const slot of await activeConnectionSlots(lookupActive, integrationId, registered)) {
         slots.push(slot);
         if ("connection" in slot) activeConnections.set(integrationId, slot.connection);
       }
@@ -359,7 +384,7 @@ async function listedConnectionSlots(
       (connection): connection is CredentialConnection => connection.type === "credential",
     );
     if (credentials.length === 0) continue;
-    const integrationName = integrationNames?.get(integrationId);
+    const integrationName = info?.name;
     for (const connection of credentials) {
       slots.push({
         integrationId,
@@ -368,7 +393,7 @@ async function listedConnectionSlots(
         ...(integrationName ? { integrationName } : {}),
       });
     }
-    const active = await activeListedConnection(integration, integrationId);
+    const active = await activeListedConnection(lookupActive, integrationId);
     if (active) activeConnections.set(integrationId, active);
   }
   return { slots, activeConnections };
@@ -514,44 +539,28 @@ async function credentialRowsForSlots(
   );
 }
 
-/**
- * Integration ids `list()` currently registers; undefined when `list()` fails so callers leave
- * `registered` unknown instead of dropping active logins.
- */
-async function listedIntegrationIds(
-  integration: CredentialIntegration,
-): Promise<ReadonlySet<string> | undefined> {
-  try {
-    const { data } = await integration.list();
-    lastListError = undefined;
-    return new Set(data.map((info) => info.id));
-  } catch (error) {
-    lastListError = { at: Date.now(), detail: safeErrorText(error) };
-    return undefined;
-  }
-}
-
 /** The credential source backed by the server plugin's `ctx.integration`. */
 export function createIntegrationCredentialSource(
   integration: CredentialIntegration,
 ): CredentialSource {
+  const list = shareCredentialRead(() => listIntegrations(integration));
+  const active = shareCredentialRead((id: string) => integration.connection.active(id));
   return {
     kind: "opencode-integration-api",
     async readRows(request) {
       if (request.firstOnly) {
-        const listedIds = request.checkRegistration
-          ? await listedIntegrationIds(integration)
-          : undefined;
+        const listed = request.checkRegistration ? await list() : undefined;
         const slots: ConnectionSlot[] = [];
         for (const integrationId of request.integrationIds) {
-          const registered = listedIds === undefined ? undefined : listedIds.has(integrationId);
-          slots.push(...(await activeConnectionSlots(integration, integrationId, registered)));
+          const registered = listed?.has(integrationId);
+          slots.push(...(await activeConnectionSlots(active, integrationId, registered)));
         }
         return credentialRowsForSlots(integration, slots, request.methods);
       }
 
       const { slots, activeConnections } = await listedConnectionSlots(
-        integration,
+        await list(),
+        active,
         request.integrationIds,
       );
       return credentialRowsForSlots(integration, slots, request.methods, activeConnections);

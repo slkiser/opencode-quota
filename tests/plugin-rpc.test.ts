@@ -449,6 +449,82 @@ describe("server quota RPC", () => {
     await expectChange();
   });
 
+  it("shares only matching turn refreshes and attaches session tokens for every caller", async () => {
+    const createStore = vi.spyOn(await import("../src/core/store.js"), "createQuotaStore");
+    const { call } = await setupServer();
+    const refresh = vi.spyOn(createStore.mock.results[0].value, "refresh");
+    const turn = { reason: "turn", sessionID: "first" };
+    const requests = [
+      ...Array.from({ length: 8 }, () => turn),
+      { ...turn, providerIds: [] },
+      { ...turn, providerIds: ["copilot", "openai"] },
+      { ...turn, providerIds: ["openai", "copilot"] },
+      { ...turn, sessionID: "second" },
+      { ...turn, reason: "manual" },
+      { ...turn, reason: "manual" },
+    ];
+    await Promise.all(requests.map((input) => call("refresh", input)));
+    expect(refresh.mock.calls.map(([input]) => input)).toEqual([
+      turn,
+      { ...turn, providerIds: [] },
+      { ...turn, providerIds: ["copilot", "openai"] },
+      { ...turn, sessionID: "second" },
+      { ...turn, reason: "manual" },
+      { ...turn, reason: "manual" },
+    ]);
+    expect(mocks.sessionUsage).toHaveBeenCalledTimes(requests.length);
+    await call("refresh", turn);
+    expect(refresh).toHaveBeenCalledTimes(7);
+  });
+
+  it("retries a failed turn refresh on the next call", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const createStore = vi.spyOn(await import("../src/core/store.js"), "createQuotaStore");
+    const { call } = await setupServer();
+    const refresh = vi.spyOn(createStore.mock.results[0].value, "refresh");
+    refresh.mockRejectedValueOnce(new Error("store unavailable"));
+    const turn = () => call("refresh", { reason: "turn", sessionID: "first" });
+    const results = await Promise.allSettled([turn(), turn()]);
+    expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"]);
+    await expect(turn()).resolves.toHaveProperty("snapshot");
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps sharing a new turn refresh when the previous login's refresh ends", async () => {
+    const createStore = vi.spyOn(await import("../src/core/store.js"), "createQuotaStore");
+    const switched = Promise.withResolvers<void>();
+    const handled = Promise.withResolvers<void>();
+    const { call } = await setupServer({
+      events: {
+        async *[Symbol.asyncIterator]() {
+          await switched.promise;
+          yield { type: "credential.switched" };
+          handled.resolve();
+        },
+      },
+    });
+    const store = createStore.mock.results[0].value;
+    const snapshot = await store.snapshot({ refresh: false });
+    const old = Promise.withResolvers<QuotaSnapshot>();
+    const current = Promise.withResolvers<QuotaSnapshot>();
+    const refresh = vi
+      .spyOn(store, "refresh")
+      .mockReturnValueOnce(old.promise)
+      .mockReturnValueOnce(current.promise);
+    const turn = () => call("refresh", { reason: "turn", sessionID: "first" });
+    const before = turn();
+    switched.resolve();
+    await handled.promise;
+    const after = turn();
+    expect(refresh).toHaveBeenCalledTimes(2);
+    old.resolve(snapshot);
+    await before;
+    const shared = turn();
+    current.resolve(snapshot);
+    await Promise.all([after, shared]);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
   it("serves v6 rows from the store, saves them and emits changed", async () => {
     // A long interval: the snapshot call below answers from memory without a new fetch.
     useSettings({ providers: { checking: { minIntervalMs: 60_000 } } });

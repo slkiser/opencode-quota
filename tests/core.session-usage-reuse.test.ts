@@ -71,6 +71,68 @@ function addChildMessage(database: DatabaseSync): void {
 }
 
 describe("session token reuse", () => {
+  it("queues one fresh scan per burst while writes are unsettled, even during a follow-up", async () => {
+    writeHistory();
+    const database = openWriter(true);
+    vi.mocked(Date.now).mockReturnValue((await lastWriteMs()) + 1);
+    const readPages = storage.readUsageMessagePages;
+    const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const started = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let scans = 0;
+    const reads = vi
+      .spyOn(storage, "readUsageMessagePages")
+      .mockImplementation(async function* (params) {
+        const index = scans++;
+        yield* readPages(params);
+        started[index]?.resolve();
+        await gates[index]?.promise;
+      });
+    const read = () => sessionUsage("ses_root", "current");
+    const first = read();
+    await started[0].promise;
+    const second = [read()];
+    database.exec("UPDATE session_message SET data = json_set(data, '$.tokens.input', 11)");
+    second.push(...Array.from({ length: 8 }, read));
+    gates[0].resolve();
+    expect(await first).toMatchObject({ input: 4 });
+    await started[1].promise;
+    database.exec("UPDATE session_message SET data = json_set(data, '$.tokens.input', 21)");
+    const third = Array.from({ length: 8 }, read);
+    gates[1].resolve();
+    for (const result of await Promise.all(second)) expect(result?.input).toBe(14);
+    for (const result of await Promise.all(third)) expect(result?.input).toBe(24);
+    expect(reads).toHaveBeenCalledTimes(3);
+    expect(await read()).toMatchObject({ input: 24 });
+    expect(reads).toHaveBeenCalledTimes(4);
+  });
+
+  it("lets a queued batch read after a failed scan and keeps the requested database", async () => {
+    writeHistory();
+    vi.mocked(Date.now).mockReturnValue((await lastWriteMs()) + 1);
+    const gate = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<void>();
+    const readPages = storage.readUsageMessagePages;
+    const reads = vi
+      .spyOn(storage, "readUsageMessagePages")
+      .mockImplementationOnce(async function* (params) {
+        yield* readPages(params);
+        started.resolve();
+        await gate.promise;
+        throw new Error("temporary read failure");
+      });
+    const read = () => sessionUsage("ses_root", "tree");
+    const first = read();
+    await started.promise;
+    const queued = Array.from({ length: 5 }, read);
+    vi.stubEnv("OPENCODE_DB", join(root, "another.db"));
+    expect(await read()).toBeUndefined();
+    expect(reads).toHaveBeenCalledOnce();
+    gate.resolve();
+    expect(await first).toBeUndefined();
+    for (const result of await Promise.all(queued)) expect(result?.input).toBe(4);
+    expect(reads).toHaveBeenCalledTimes(2);
+  });
+
   it("shares nearby and concurrent snapshots without rereading history", async () => {
     writeHistory(501);
     const readPages = vi.spyOn(storage, "readUsageMessagePages");
