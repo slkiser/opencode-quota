@@ -1,6 +1,6 @@
 {
   "name": "@anthonyhaussman/opencode-agy-auth",
-  "version": "1.5.29-alpha.1",
+  "version": "1.6.1",
   "author": "antigravity",
   "repository": {
     "type": "git",
@@ -47,12 +47,12 @@
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
     "tsup": "^9.0.0",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@ai-sdk/provider": "4.0.40",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@ai-sdk/provider": "4.0.43",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "ajv": "^8.20.0"
   }
 }

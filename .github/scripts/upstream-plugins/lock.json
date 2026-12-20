@@ -9,12 +9,12 @@
       "version": "0.10.0"
     },
     "opencode-agy-auth": {
-      "npmUrl": "https://www.npmjs.com/package/%40anthonyhaussman/opencode-agy-auth/v/1.5.29-alpha.1",
+      "npmUrl": "https://www.npmjs.com/package/%40anthonyhaussman/opencode-agy-auth/v/1.6.1",
       "packageName": "@anthonyhaussman/opencode-agy-auth",
-      "publishedAt": "2026-12-11T09:40:55.723Z",
+      "publishedAt": "2026-12-19T09:40:08.018Z",
       "referenceDir": ".github/scripts/upstream-plugins/opencode-agy-auth",
       "repo": "anthonyhaussman/opencode-agy-auth",
-      "version": "1.5.29-alpha.1"
+      "version": "1.6.1"
     },
     "opencode-gemini-auth": {
       "npmUrl": "https://www.npmjs.com/package/opencode-gemini-auth/v/2.0.1",

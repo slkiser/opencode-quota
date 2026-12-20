@@ -61,7 +61,7 @@ describe("upstream-plugin-registry", () => {
     ).toThrow("is missing GitHub repository metadata");
   });
 
-  it("tracks the AGY alpha dist-tag, not latest", () => {
+  it("tracks the stable AGY release even when alpha is newer", () => {
     const spec = getUpstreamPluginSpec("opencode-agy-auth");
     expect(spec).toBeTruthy();
     if (!spec) return;
@@ -88,12 +88,12 @@ describe("upstream-plugin-registry", () => {
       },
     });
 
-    expect(latest.version).toBe("1.2.11-alpha.0");
+    expect(latest.version).toBe("1.2.11");
     expect(latest.tarballUrl).toBe(
-      "https://registry.npmjs.org/@anthonyhaussman/opencode-agy-auth/-/opencode-agy-auth-1.2.11-alpha.0.tgz",
+      "https://registry.npmjs.org/@anthonyhaussman/opencode-agy-auth/-/opencode-agy-auth-1.2.11.tgz",
     );
     expect(latest.npmUrl).toBe(
-      "https://www.npmjs.com/package/%40anthonyhaussman/opencode-agy-auth/v/1.2.11-alpha.0",
+      "https://www.npmjs.com/package/%40anthonyhaussman/opencode-agy-auth/v/1.2.11",
     );
   });
 
@@ -104,7 +104,7 @@ describe("upstream-plugin-registry", () => {
 
     expect(() =>
       normalizeLatestPublishedPluginVersion(spec, {
-        "dist-tags": { latest: "1.2.11" },
+        "dist-tags": { alpha: "1.2.11" },
         time: { "1.2.11": "2026-09-25T06:33:34.440Z" },
         versions: {
           "1.2.11": {
@@ -115,7 +115,7 @@ describe("upstream-plugin-registry", () => {
           },
         },
       }),
-    ).toThrow("is missing the alpha dist-tag");
+    ).toThrow("is missing the latest dist-tag");
   });
 
   it("builds canonical npm metadata for scoped AGY when npm omits repository metadata", () => {
@@ -124,7 +124,7 @@ describe("upstream-plugin-registry", () => {
     if (!spec) return;
 
     const latest = normalizeLatestPublishedPluginVersion(spec, {
-      "dist-tags": { alpha: "1.1.4" },
+      "dist-tags": { latest: "1.1.4" },
       time: { "1.1.4": "2026-07-18T08:36:49.202Z" },
       versions: {
         "1.1.4": {
@@ -150,7 +150,7 @@ describe("upstream-plugin-registry", () => {
 
     expect(() =>
       normalizeLatestPublishedPluginVersion(spec, {
-        "dist-tags": { alpha: "1.1.4" },
+        "dist-tags": { latest: "1.1.4" },
         repository: "https://gitlab.com/anthonyhaussman/opencode-agy-auth",
         time: { "1.1.4": "2026-07-18T08:36:49.202Z" },
         versions: {
@@ -172,7 +172,7 @@ describe("upstream-plugin-registry", () => {
 
     expect(() =>
       normalizeLatestPublishedPluginVersion(spec, {
-        "dist-tags": { alpha: "1.1.4" },
+        "dist-tags": { latest: "1.1.4" },
         repository: "github:someone-else/opencode-agy-auth",
         time: { "1.1.4": "2026-07-18T08:36:49.202Z" },
         versions: {

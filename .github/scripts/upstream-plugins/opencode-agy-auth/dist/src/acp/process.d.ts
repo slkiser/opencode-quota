@@ -65,6 +65,11 @@ export type AcpSessionUpdate = {
     sessionUpdate: "usage_update";
     used: number;
     size: number;
+    _meta?: {
+        antigravity?: {
+            turnUsage?: AcpUsage;
+        };
+    };
 } | {
     sessionUpdate: "session_info_update";
     title?: string;

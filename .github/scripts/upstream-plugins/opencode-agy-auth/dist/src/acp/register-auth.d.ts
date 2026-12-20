@@ -20,16 +20,16 @@ export interface AgyAcpAuthMethodRegistration {
     integrationID: string;
     method: OpenCodeV2AuthMethod;
 }
-export declare function normalizeAgyPath(agyPath?: string): string | undefined;
 /**
- * Auth methods, mapped to agy's ACP `authMethods`. When `agyPath` is available,
- * Google login methods use native OpenCode v2 `type: "command"` (`agy acp --login`);
- * otherwise they fall back to `type: "external"` terminal instructions. The plugin
- * never touches agy's OAuth tokens. The API key is stored by OpenCode (method type `key`).
+ * Auth methods, mapped to agy's ACP `authMethods`. Google login methods are
+ * external: the user signs in with agy itself (`agy login`, or `agy` on older
+ * versions) and the plugin never touches agy's OAuth tokens. OpenCode's
+ * `type: "command"` auth treats stdout as a stored API key (`Credential.Key`)
+ * and closes stdin, so it cannot run interactive CLI sign-in. The API key is
+ * stored by OpenCode (method type `key`).
  */
-export declare function buildAuthMethods(agyPath?: string): AgyAcpAuthMethodRegistration[];
 export declare const AGY_ACP_AUTH_METHODS: AgyAcpAuthMethodRegistration[];
-export declare function registerIntegration(ctx: OpenCodeV2PluginContext, getAgyPath?: () => string | undefined): Promise<OpenCodeV2Registration | undefined>;
+export declare function registerIntegration(ctx: OpenCodeV2PluginContext): Promise<OpenCodeV2Registration | undefined>;
 export interface ResolvedAuth {
     /**
      * Non-secret identity of the active credential; changes on connection or key
