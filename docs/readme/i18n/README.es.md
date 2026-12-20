@@ -61,7 +61,7 @@ Una sola entrada carga tanto el servidor como la TUI.
 
 ## Funciones
 
-- **TUI** — Un panel lateral, una línea de estado debajo del cuadro de mensajes, notificaciones y la ventana `/quota`.
+- **TUI** — Un panel lateral, una línea de estado debajo o encima del cuadro de mensajes, notificaciones y la ventana `/quota`.
 - **Desktop** (experimental, OpenCode `2.6.0+`) — Consulta los límites en el panel lateral, la barra de título, el cuadro de mensaje, la barra inferior y las notificaciones. También puedes ver el consumo diario y cambiar los ajustes.
 - **Web** — `/quota`, `/quota_usage` y `/quota_status` publican informes en el chat. La IA nunca los ve.
 - **Terminal** — Consulta tu cuota incluso con OpenCode cerrado.

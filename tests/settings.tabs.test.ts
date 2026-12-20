@@ -44,6 +44,7 @@ const EXPECTED = {
   },
   statusLine: {
     show: true,
+    position: "below",
     withSidebar: false,
     withSidePanel: true,
     composerPill: true,
@@ -136,6 +137,12 @@ describe("one file section per Settings tab", () => {
     expect(Object.keys(defaultSettings())).toEqual(Object.keys(EXPECTED));
     // The words the view uses until the server sends its own.
     expect(DEFAULT_WORDS).toEqual(EXPECTED.words);
+  });
+  it("accepts only session status line positions", () => {
+    const key = "statusLine.position";
+    for (const value of ["below", "above"])
+      expect(checkSetting(key, value)).toEqual({ value, issues: [] });
+    expect(checkSetting(key, "top").issues).toHaveLength(1);
   });
   it("accepts only booleans for connected provider prices", () => {
     const key = "providers.pricing.refreshConnectedProviders";

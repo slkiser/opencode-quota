@@ -61,7 +61,7 @@ Une seule entrée charge le serveur et la TUI.
 
 ## Fonctionnalités
 
-- **TUI** — Un panneau latéral, une ligne d’état sous la zone de saisie, des notifications et la fenêtre `/quota`.
+- **TUI** — Un panneau latéral, une ligne d’état au-dessous ou au-dessus de la zone de saisie, des notifications et la fenêtre `/quota`.
 - **Desktop** (expérimental, OpenCode `2.6.0+`) — Consultez vos limites dans le panneau latéral, la barre de titre, la zone de saisie, la barre inférieure et les notifications. Vous pouvez aussi suivre la consommation quotidienne et modifier les paramètres.
 - **Web** — `/quota`, `/quota_usage` et `/quota_status` publient des rapports dans la conversation. L’IA ne les voit jamais.
 - **Terminal** — Consultez votre quota même quand OpenCode est fermé.

@@ -61,7 +61,7 @@ One entry loads both the server and the TUI.
 
 ## What you get
 
-- **TUI** — A sidebar panel, a status line under the message box, notifications and the `/quota` window.
+- **TUI** — A sidebar panel, a status line below or above the message box, notifications and the `/quota` window.
 - **Desktop** (experimental, OpenCode `2.6.0+`) — Track limits in the side panel, titlebar, composer, bottom strip and toasts. Explore daily usage and edit settings in Desktop.
 - **Web** — `/quota`, `/quota_usage` and `/quota_status` post reports in the chat. The AI never sees them.
 - **Terminal** — Check your quota even when OpenCode is closed.

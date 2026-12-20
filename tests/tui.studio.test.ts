@@ -190,6 +190,15 @@ describe("Customize", () => {
       ).toEqual(layout === "grouped" ? [row("day")] : [row("day"), row("day")]);
     },
   );
+  it("replaces the overflow marker with more accounts in a wider status preview", () => {
+    const settings = defaultSettings();
+    const studio = studioFor("statusLine");
+    const line = (width: number) => lineText(model(studio, settings, width).rows[0].line);
+    expect(line(20)).toMatch(/\+\d+ ›$/u);
+    settings.statusLine.position = "above";
+    expect(line(120)).not.toContain("›");
+    expect(line(20)).toMatch(/\+\d+ ›$/u);
+  });
   it("uses terminal cells to locate status pills, separators and overflow arrows", () => {
     const settings = defaultSettings();
     const studio = studioFor("statusLine");

@@ -141,22 +141,41 @@ describe("StatusLine", () => {
     revision: 1,
   };
 
-  async function render() {
+  async function render(above = false, width = 0) {
     const settings = defaultSettings();
+    settings.statusLine.width = width;
     const { StatusLine } = await import("../src/tui/status-line.tsx");
     const host = {
       theme: () => THEME,
       display: () => settings,
-      editing: { marked: () => undefined },
+      editing: { marked: () => undefined, measureSurface: vi.fn() },
       quota: { watch: () => () => {}, snapshot: () => SNAPSHOT },
     } as unknown as SurfaceHost;
     const box = StatusLine({
       host,
       sessionID: "ses_1",
+      above,
       terminalWidth: () => TERMINAL_WIDTH,
     }) as unknown as Node;
-    return { box, input: statusLineInput(SNAPSHOT, settings, NOW) };
+    return { box, host, input: statusLineInput(SNAPSHOT, settings, NOW) };
   }
+
+  it("measures the dedicated row without the footer reserve and honors the configured cap", async () => {
+    const { box, host } = await render(true, 80);
+    expect(box.props).toMatchObject({
+      width: "100%",
+      height: 1,
+      maxWidth: 80,
+      flexBasis: "auto",
+      flexGrow: 0,
+      flexShrink: 0,
+    });
+    for (const width of [80, 24]) {
+      box.props.onSizeChange.call({ width, parent: { width: 120 } });
+      await Promise.resolve();
+      expect(host.editing.measureSurface).toHaveBeenLastCalledWith("above", width);
+    }
+  });
 
   it("asks the footer for room, so a long folder name cannot keep all of it", async () => {
     const { box, input } = await render();

@@ -359,7 +359,7 @@ export function createSettingsEditor(
   const [selected, setSelected] = createSignal("");
   const [mode, enter] = createSignal<Interaction>({ state: "browse" });
   const [studio, updateStudio] = createSignal(studioFor());
-  const [measured, setMeasured] = createSignal({ sidebar: 36, statusLine: 0 });
+  const [measured, setMeasured] = createSignal({ sidebar: 36, statusLine: 0, above: 0 });
   const currentSurface = () => (tab() === "studio" ? studio().surface : tab());
   const typing = () => {
     const current = mode();
@@ -1223,7 +1223,7 @@ export function createSettingsEditor(
     restoreSidebar,
     tabOpen: (surface: Surface): boolean => currentSurface() === surface,
     studioSurface: () => (tab() === "studio" ? studio().surface : undefined),
-    measureSurface(surface: "sidebar" | "statusLine", width: number) {
+    measureSurface(surface: "sidebar" | "statusLine" | "above", width: number) {
       setMeasured((old) => (old[surface] === width ? old : { ...old, [surface]: width }));
     },
     Search,

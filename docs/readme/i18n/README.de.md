@@ -61,7 +61,7 @@ Ein Eintrag lädt sowohl den Server als auch die TUI.
 
 ## Funktionen
 
-- **TUI** — Ein Bereich in der Seitenleiste, eine Statuszeile unter dem Eingabefeld, Benachrichtigungen und das Fenster `/quota`.
+- **TUI** — Ein Bereich in der Seitenleiste, eine Statuszeile unter oder über dem Eingabefeld, Benachrichtigungen und das Fenster `/quota`.
 - **Desktop** (experimentell, OpenCode `2.6.0+`) — Prüfe Limits im Seitenbereich, in der Titelleiste, am Eingabefeld, in der unteren Leiste und in Benachrichtigungen. Desktop zeigt auch den täglichen Verbrauch und die Einstellungen.
 - **Web** — `/quota`, `/quota_usage` und `/quota_status` veröffentlichen Berichte im Chat. Die KI sieht diese Berichte nie.
 - **Terminal** — Prüfe dein Kontingent auch bei geschlossenem OpenCode.
