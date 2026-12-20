@@ -223,6 +223,8 @@ export function createQuotaWindow(
   settings: SettingsEditor,
 ): QuotaWindow {
   const [tab, setTab] = createSignal<WindowTab>();
+  // A delayed first settings read must not replace a newer tab or reopen a closed window.
+  let navigation = 0;
   /** The page each tab of the tab bar showed last, by its title: Layout goes back to it. */
   const lastPages = new Map<string, WindowTab>();
   let windowBox: BoxRenderable | undefined;
@@ -235,7 +237,7 @@ export function createQuotaWindow(
    * window again (a new box); the window then takes the keyboard back.
    */
   let keyboardWanted = false;
-  /** The terminal was resized in this turn of the event loop. */
+  /** The terminal or sidebar changed size in this turn of the event loop. */
   let resizedThisTurn = false;
   const [terminalWidth, setTerminalWidth] = createSignal(api.renderer.width);
   const onResize = () => {
@@ -266,10 +268,15 @@ export function createQuotaWindow(
    * Each tab asks the server again when it shows: Limits a refresh, the others their data. Usage
    * shows `choice`: the default range, unless a command named one.
    */
-  function showTab(next: WindowTab, choice: UsageChoice = { range: DEFAULT_USAGE_RANGE }): void {
+  function showTab(
+    next: WindowTab,
+    choice: UsageChoice = { range: DEFAULT_USAGE_RANGE },
+    refreshSettings = true,
+  ): void {
+    navigation++;
     const item = barTabOf(next);
     if (item) lastPages.set(item.title, next);
-    settings.setTab(next);
+    settings.setTab(next, refreshSettings);
     setTab(next);
     // A Settings line may have had the keyboard; it is gone with its tab.
     windowBox?.focus();
@@ -312,8 +319,9 @@ export function createQuotaWindow(
   }
 
   /** Opens the window on `next`; on Usage, on `choice` (else the default range). */
-  function open(next: WindowTab | "settings", choice?: UsageChoice): void {
-    if (!routeSessionID(api)) {
+  async function open(next: WindowTab | "settings", choice?: UsageChoice): Promise<void> {
+    const sessionID = routeSessionID(api);
+    if (!sessionID) {
       api.ui.toast.show({
         variant: "info",
         title: "OpenCode Quota",
@@ -321,8 +329,14 @@ export function createQuotaWindow(
       });
       return;
     }
+    // Choosing Customize hides the live sidebar. Wait for the saved menu before doing either.
+    const initial = next === "settings" ? settings.initialMenuLoad() : undefined;
+    if (initial) {
+      const request = ++navigation;
+      if (!(await initial) || request !== navigation || sessionID !== routeSessionID(api)) return;
+    }
     if (tab() === undefined) focusBefore = api.renderer.currentFocusedRenderable;
-    showTab(next === "settings" ? firstSettingsPage() : next, choice);
+    showTab(next === "settings" ? firstSettingsPage() : next, choice, !initial);
     // The command leaves the message box focused; take the keyboard once it has settled.
     setTimeout(() => windowBox?.focus(), 50);
   }
@@ -338,6 +352,7 @@ export function createQuotaWindow(
       if (tab() === "studio") scroll?.scrollTo(0);
       return;
     }
+    navigation++;
     settings.setTab(undefined);
     setTab(undefined);
     keyboardWanted = false;
@@ -370,7 +385,8 @@ export function createQuotaWindow(
     createEffect(
       on(settings.settingsMenu, () => {
         const current = barTabOf(tab());
-        if (current && !visibleTabs().includes(current)) showTab(firstSettingsPage());
+        // Reuse the command's delayed focus after OpenCode redraws the sidebar.
+        if (current && !visibleTabs().includes(current)) void open("settings");
       }),
     );
     const theme = () => api.theme;
@@ -414,6 +430,8 @@ export function createQuotaWindow(
       api.renderer.root.on("layout-changed", measureRoom);
       onCleanup(() => api.renderer.root.off("layout-changed", measureRoom));
     });
+    // Toggling the sidebar can resize the composer and refocus the prompt in a later turn.
+    createEffect(on(settings.sidebarOnScreen, onResize, { defer: true }));
     api.renderer.on("resize", onResize);
     onCleanup(() => api.renderer.off("resize", onResize));
     // This window's own boxes: when OpenCode draws the window again, the new one may already

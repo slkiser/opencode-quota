@@ -654,8 +654,51 @@ describe("the OpenCode sidebar while Customize is open", () => {
   function start() {
     const host = fakeHost();
     stubJsx({ renderables: host });
+    host.display.server.receive({ values: {}, fromFile: [], providers: [], custom: [] });
     return host;
   }
+
+  it.each(["classic", "new"])(
+    "waits for the first %s menu before showing settings",
+    async (menu) => {
+      const host = fakeHost();
+      stubJsx({ renderables: host });
+      host.server.values["system.settingsMenu"] = menu;
+      const load = vi.spyOn(host.display.server, "load");
+      host.settings.sidebarShown();
+      host.quotaWindow.open("settings");
+      expect(host.dispatch).not.toHaveBeenCalled();
+      expect(host.settings.studioSurface()).toBeUndefined();
+      expect(host.quotaWindow.isOpen()).toBe(false);
+
+      await flush();
+      expect(load).toHaveBeenCalledTimes(1);
+      const view = draw(host.quotaWindow);
+      const labels = activeLabels(view.tree);
+      if (menu === "classic") {
+        expect(labels).toEqual(expect.arrayContaining(["Layout", "All places"]));
+        expect(words(view.tree)).not.toContain("Customize");
+        expect(host.dispatch).not.toHaveBeenCalled();
+      } else {
+        expect(labels).toContain("Customize");
+        expect(host.dispatch).toHaveBeenCalledExactlyOnceWith(toggle);
+      }
+      view.dispose();
+    },
+  );
+
+  it("does not open a late settings response over a newer command", async () => {
+    const host = fakeHost();
+    stubJsx({ renderables: host });
+    host.settings.sidebarShown();
+    host.quotaWindow.open("settings");
+    host.quotaWindow.open("limits");
+    await flush();
+    const view = draw(host.quotaWindow);
+    expect(activeLabels(view.tree)).toContain("Limits");
+    expect(host.dispatch).not.toHaveBeenCalled();
+    view.dispose();
+  });
 
   it("restores on leaving Customize, hides again on return and restores on Esc", async () => {
     const host = start();

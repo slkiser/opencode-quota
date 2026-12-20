@@ -452,8 +452,8 @@ export function createSettingsEditor(
     return pageOf(settingsTab, undefined, () => {}).options[0]?.id ?? "";
   }
 
-  /** Reads the file settings each time a Settings tab shows. */
-  async function loadServer(settingsTab: SettingsTab): Promise<void> {
+  /** Read settings before the first menu choice, or refresh the page already on screen. */
+  async function loadServer(settingsTab?: SettingsTab): Promise<boolean> {
     try {
       await server.load();
     } catch (error) {
@@ -462,9 +462,11 @@ export function createSettingsEditor(
         title: "Quota settings not loaded",
         message: rpcErrorMessage(error),
       });
-      return;
+      return false;
     }
-    if (tab() === settingsTab && selected() === "") setSelected(firstLine(settingsTab));
+    if (settingsTab && tab() === settingsTab && selected() === "")
+      setSelected(firstLine(settingsTab));
+    return server.saved() !== undefined;
   }
 
   function Button(props: { label: string; primary?: boolean; run: () => void }): JSX.Element {
@@ -745,8 +747,9 @@ export function createSettingsEditor(
           const { toast, layout, words, colors } = shown();
           return JSON.stringify({ toast, layout, words, colors });
         },
-        (key) => {
-          if (key) toasts.preview(props.sessionID);
+        (key, previous) => {
+          // A menu-only update must not restart the preview as Classic leaves the screen.
+          if (key && key !== previous) toasts.preview(props.sessionID);
         },
       ),
     );
@@ -1226,6 +1229,8 @@ export function createSettingsEditor(
     /** A line takes typing, so the window's own keys rest. */
     typing: () => typing() !== undefined,
     settingsMenu,
+    /** A warm menu opens synchronously. Only the first request needs to wait for a choice. */
+    initialMenuLoad: () => (server.saved() ? undefined : loadServer()),
     /** A Plugin switch's label; undefined until the server answers. */
     savedSwitch(key: string): string | undefined {
       if (!server.saved()) return undefined;
@@ -1246,11 +1251,13 @@ export function createSettingsEditor(
      * The window shows `next`; undefined when it closed, which drops the changes. Any tab
      * change stops typing, so the window gets its keys back.
      */
-    setTab(next: string | undefined): void {
+    setTab(next: string | undefined, refresh = true): void {
       if (tab() === "studio" && next !== "studio") {
         restoreSidebar();
         toasts.closePreview();
       }
+      // Both views can stay on Toast, but only Classic owns the automatic preview.
+      if (tab() === "toast" && next === "studio") toasts.closePreview();
       stopSearch();
       setRevealed(undefined);
       enter({ state: "browse" });
@@ -1271,7 +1278,7 @@ export function createSettingsEditor(
       const settingsTab = isSettingsTab(next) ? next : undefined;
       if (settingsTab !== tab()) setSelected(firstLine(settingsTab));
       setTabNow(settingsTab);
-      if (settingsTab) void loadServer(settingsTab);
+      if (settingsTab && refresh) void loadServer(settingsTab);
     },
     /** Esc or Close: true while there are unsaved changes; the bottom bar then asks about them. */
     askBeforeClose(): boolean {
