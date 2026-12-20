@@ -143,11 +143,10 @@ function mapRowToOpenCodeMessage(row: ProjectedMessageRow): OpenCodeMessage | nu
   };
 }
 
-function openDbOrNull(): {
+function openDbOrNull(dbPath = getOpenCodeDbPath()): {
   dbPath: string;
   open: () => ReturnType<typeof openOpenCodeSqliteReadOnly>;
 } | null {
-  const dbPath = getOpenCodeDbPath();
   if (dbPath === ":memory:" || !existsSync(dbPath)) return null;
   return {
     dbPath,
@@ -468,12 +467,13 @@ function readUsagePage(
  * "compaction"). With `sessionIDs`, reads only those sessions, one after another.
  */
 export async function* readUsageMessagePages(params: {
+  dbPath?: string;
   sinceMs?: number;
   untilMs?: number;
   sessionIDs?: readonly string[];
   pageSize: number;
 }): AsyncGenerator<OpenCodeMessage[]> {
-  const db = openDbOrNull();
+  const db = openDbOrNull(params.dbPath);
   if (!db) return;
 
   const conn = await db.open();
@@ -501,8 +501,10 @@ export async function* readUsageMessagePages(params: {
   }
 }
 
-export async function readAllSessionsIndex(): Promise<Record<string, OpenCodeSessionInfo>> {
-  const db = openDbOrNull();
+export async function readAllSessionsIndex(
+  dbPath = getOpenCodeDbPath(),
+): Promise<Record<string, OpenCodeSessionInfo>> {
+  const db = openDbOrNull(dbPath);
   const idx: Record<string, OpenCodeSessionInfo> = {};
   if (!db) return idx;
 
@@ -546,15 +548,18 @@ function compareSessionCreatedAt(a: OpenCodeSessionInfo, b: OpenCodeSessionInfo)
 }
 
 /** The ids of a session and all its subagent sessions, depth first, children oldest first. */
-export async function resolveSessionTree(rootSessionID: string): Promise<string[]> {
+export async function resolveSessionTree(
+  rootSessionID: string,
+  dbPath = getOpenCodeDbPath(),
+): Promise<string[]> {
   if (!rootSessionID.startsWith("ses_")) {
     throw new SessionNotFoundError(rootSessionID, "(invalid session ID format)");
   }
 
-  const sessionsIdx = await readAllSessionsIndex();
+  const sessionsIdx = await readAllSessionsIndex(dbPath);
   const root = sessionsIdx[rootSessionID];
   if (!root) {
-    throw new SessionNotFoundError(rootSessionID, getOpenCodeDbPath());
+    throw new SessionNotFoundError(rootSessionID, dbPath);
   }
 
   const childrenByParentID = new Map<string, OpenCodeSessionInfo[]>();

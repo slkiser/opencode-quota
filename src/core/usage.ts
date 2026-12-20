@@ -602,10 +602,13 @@ export function withProviderNames(
 type RecentSessionUsage = {
   startedMs: number;
   databaseStamp: string;
-  usage: Promise<SessionTokens | undefined>;
+  usage: SessionTokens | undefined;
 };
 
 const recentSessionUsage = new Map<string, RecentSessionUsage>();
+type SessionRead = Promise<SessionTokens | undefined>;
+type PendingSessionRead = { active: SessionRead; queued?: SessionRead };
+const pendingSessionReads = new Map<string, PendingSessionRead>();
 
 // Coarse file timestamps (older Linux kernels, Windows, network folders) can give a write the
 // same timestamp as the read before it, so a read that starts this soon after a write is not kept.
@@ -649,39 +652,59 @@ export async function sessionUsage(
   scope: Words["sessionTokens"],
 ): Promise<SessionTokens | undefined> {
   try {
-    const nowMs = Date.now();
-    for (const [key, recent] of recentSessionUsage) {
-      const ageMs = nowMs - recent.startedMs;
-      if (ageMs < 0 || ageMs >= REPORT_REUSE_MS) recentSessionUsage.delete(key);
-    }
     const dbPath = getOpenCodeDbPath();
-    const databaseStamp = await usageDatabaseStamp(dbPath);
     const key = JSON.stringify([dbPath, sessionID, scope]);
-    const recent = recentSessionUsage.get(key);
-    if (recent?.databaseStamp === databaseStamp.key) return await recent.usage;
-
-    const usage = buildSessionUsage(sessionID, scope);
-    if (nowMs - databaseStamp.newestChangeMs < SESSION_USAGE_SETTLE_MS) return await usage;
-    recentSessionUsage.set(key, { startedMs: nowMs, databaseStamp: databaseStamp.key, usage });
-    try {
-      return await usage;
-    } catch (error) {
-      if (recentSessionUsage.get(key)?.usage === usage) recentSessionUsage.delete(key);
-      throw error;
-    }
+    // An active scan may already have passed a message the caller just wrote. Queue one
+    // fresh stamp check for everyone arriving during it, even if the active scan fails.
+    const start = (): SessionRead => {
+      const read: PendingSessionRead = {
+        active: readSessionUsage(key, dbPath, sessionID, scope).finally(() => {
+          if (!read.queued) pendingSessionReads.delete(key);
+        }),
+      };
+      pendingSessionReads.set(key, read);
+      return read.active;
+    };
+    const running = pendingSessionReads.get(key);
+    if (!running) return await start();
+    running.queued ??= running.active.then(start, start);
+    return await running.queued;
   } catch {
     return undefined;
   }
 }
 
+async function readSessionUsage(
+  key: string,
+  dbPath: string,
+  sessionID: string,
+  scope: Words["sessionTokens"],
+): SessionRead {
+  const nowMs = Date.now();
+  for (const [recentKey, recent] of recentSessionUsage) {
+    const ageMs = nowMs - recent.startedMs;
+    if (ageMs < 0 || ageMs >= REPORT_REUSE_MS) recentSessionUsage.delete(recentKey);
+  }
+  const databaseStamp = await usageDatabaseStamp(dbPath);
+  const recent = recentSessionUsage.get(key);
+  if (recent?.databaseStamp === databaseStamp.key) return recent.usage;
+
+  const usage = await buildSessionUsage(dbPath, sessionID, scope);
+  if (nowMs - databaseStamp.newestChangeMs >= SESSION_USAGE_SETTLE_MS) {
+    recentSessionUsage.set(key, { startedMs: nowMs, databaseStamp: databaseStamp.key, usage });
+  }
+  return usage;
+}
+
 async function buildSessionUsage(
+  dbPath: string,
   sessionID: string,
   scope: Words["sessionTokens"],
 ): Promise<SessionTokens | undefined> {
-  const sessionIDs = scope === "tree" ? await resolveSessionTree(sessionID) : [sessionID];
+  const sessionIDs = scope === "tree" ? await resolveSessionTree(sessionID, dbPath) : [sessionID];
   const total = { input: 0, cachedInput: 0, output: 0, processed: 0 };
   const models = new Map<string, SessionModelInput>();
-  for await (const page of readUsageMessagePages({ sessionIDs, pageSize: PAGE_ROWS })) {
+  for await (const page of readUsageMessagePages({ dbPath, sessionIDs, pageSize: PAGE_ROWS })) {
     for (const message of page) {
       const { tokens, tokensByType } = tokenUse(tokenBucketsFromMessage(message));
       total.input += tokens.uncachedInput;
