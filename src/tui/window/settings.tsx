@@ -85,7 +85,7 @@ export const SETTINGS_TABS: ReadonlyArray<{
   {
     tab: "statusLine",
     title: "Status line",
-    switchTitle: "Show the quota line under the message box",
+    switchTitle: "Show the quota status line",
     watchesSidebar: false,
   },
   {

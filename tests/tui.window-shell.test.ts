@@ -804,7 +804,7 @@ describe("quota window: the Settings tabs on the keyboard", () => {
     },
     {
       page: "Status line",
-      toggle: "   [x] Show the quota line under the message box",
+      toggle: "   [x] Show the quota status line",
       heading: " When it shows",
       line: "Next to the sidebar",
     },
