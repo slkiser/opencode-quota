@@ -146,8 +146,17 @@ const ENCODED_WINDOWS_ACL = Buffer.from(WINDOWS_ACL, "utf16le").toString("base64
 
 type Target = "directory" | "temporary" | "file";
 
+// A copy of process.env loses Windows' case-insensitive property lookup.
+function windowsEnv(name: "systemroot" | "windir"): string | undefined {
+  for (const key of Object.keys(process.env)) {
+    if (key.toLowerCase() !== name) continue;
+    const value = process.env[key]?.trim();
+    if (value) return value;
+  }
+}
+
 function runWindowsAcl(path: string, kind: Target): Promise<string> {
-  const root = process.env.SystemRoot;
+  const root = windowsEnv("systemroot") ?? windowsEnv("windir");
   if (!root) throw new Error("Missing Windows system root");
   return new Promise((resolve, reject) => {
     const child = execFile(

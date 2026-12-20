@@ -245,6 +245,25 @@ describe("resolved-auth identity", () => {
     );
   });
 
+  it.each([
+    { SYSTEMROOT: "D:\\Windows" },
+    { WinDir: "D:\\Windows", systemRoot: "  " },
+    { windir: "C:\\Windows", SyStEmRoOt: "D:\\Windows" },
+  ])("locates PowerShell in a case-sensitive environment %j", async (env) => {
+    const execute = mockWindowsAcl();
+    const { checkWindowsIdentityAcl } = await import("../src/lib/windows-identity-acl.js");
+    const original = process.env;
+    try {
+      process.env = { ...env };
+      await checkWindowsIdentityAcl(TEST_RUNTIME_ROOT, "directory");
+      expect(execute.mock.calls[0]?.[0]).toBe(
+        join("D:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+      );
+    } finally {
+      process.env = original;
+    }
+  });
+
   it.each([WINDOWS_USER, ADMINISTRATORS])(
     "reuses a verified Windows key with owner %s across reloads and caches per state folder",
     async (owner) => {
