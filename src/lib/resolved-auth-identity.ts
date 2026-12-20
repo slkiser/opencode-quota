@@ -80,8 +80,8 @@ async function readProtectedIdentityKey(path: string): Promise<Buffer | null> {
     const info = lstatSync(path, { throwIfNoEntry: false });
     if (!info) return null;
     if (!info.isFile() || info.isSymbolicLink()) throw new Error("Unexpected Windows key path");
-    checkWindowsIdentityAcl(path, "file");
-    const key = decodeIdentityKey(await readFile(path, "utf8"));
+    const raw = await checkWindowsIdentityAcl(path, "file");
+    const key = raw && decodeIdentityKey(raw);
     if (!key) throw new Error("Invalid Windows identity key");
     return key;
   }
@@ -137,7 +137,7 @@ async function protectIdentityKeyDirectory(directory: string): Promise<boolean> 
 async function writeTemporaryIdentityKey(path: string, key: Buffer): Promise<void> {
   const handle = await open(path, "wx", 0o600);
   try {
-    if (process.platform === "win32") checkWindowsIdentityAcl(path, "temporary");
+    if (process.platform === "win32") await checkWindowsIdentityAcl(path, "temporary");
     await handle.writeFile(`${RESOLVED_AUTH_KEY_PREFIX}${key.toString("base64url")}\n`, "utf8");
     await handle.sync();
   } finally {
@@ -152,7 +152,7 @@ async function createOrReadIdentityKey(path: string): Promise<Buffer | null> {
     if (windows) {
       const info = lstatSync(directory, { throwIfNoEntry: false });
       if (info && (!info.isDirectory() || info.isSymbolicLink())) return null;
-      checkWindowsIdentityAcl(directory, "directory");
+      await checkWindowsIdentityAcl(directory, "directory");
     } else {
       await mkdir(directory, { recursive: true, mode: 0o700 });
       if (!(await protectIdentityKeyDirectory(directory))) return null;

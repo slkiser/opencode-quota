@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useOpencodeFolders } from "./helpers/opencode-folders.js";
@@ -19,17 +20,22 @@ const SAFE_ACL = {
   owner: WINDOWS_USER,
   protected: true,
   reparse: false,
+  ancestorMask: 0,
   allow: [WINDOWS_USER, "S-1-5-18", ADMINISTRATORS],
 };
 
 function mockWindowsAcl(report: (kind: string) => object = () => SAFE_ACL) {
   Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
   vi.stubEnv("SystemRoot", "C:\\Windows");
-  const execute = vi.fn((_exe, _args, { env }) => {
-    if (env.QUOTA_ACL_KIND === "directory") mkdirSync(env.QUOTA_ACL_PATH, { recursive: true });
-    return JSON.stringify(report(env.QUOTA_ACL_KIND));
+  const execute = vi.fn(async (_exe, _args, { env }) => {
+    const { QUOTA_ACL_KIND: kind, QUOTA_ACL_PATH: path } = env;
+    if (kind === "directory") mkdirSync(path, { recursive: true });
+    const key = kind === "file" ? readFileSync(path, "utf8") : undefined;
+    return { stdout: JSON.stringify({ key, ...report(kind) }) };
   });
-  vi.doMock("node:child_process", () => ({ execFileSync: execute }));
+  vi.doMock("node:child_process", () => ({
+    execFile: Object.assign(vi.fn(), { [promisify.custom]: execute }),
+  }));
   return execute;
 }
 
@@ -51,6 +57,7 @@ describe("resolved-auth identity", () => {
 
   afterEach(async () => {
     vi.doUnmock("node:child_process");
+    vi.doUnmock("node:fs/promises");
     if (originalPlatform) Object.defineProperty(process, "platform", originalPlatform);
     vi.resetModules();
     await Promise.all([
@@ -283,6 +290,59 @@ describe("resolved-auth identity", () => {
     },
   );
 
+  it.each([
+    ["DeleteSubdirectoriesAndFiles", 0x40],
+    ["Delete", 0x10000],
+    ["WriteDac", 0x40000],
+    ["WriteOwner", 0x80000],
+    ["GenericAll", 0x10000000],
+    ["Modify", 0x301bf],
+    ["FullControl", 0x1f01ff],
+  ] as const)(
+    "falls back to memory for an untrusted ancestor grant of %s",
+    async (_, ancestorMask) => {
+      const execute = mockWindowsAcl(() => ({ ...SAFE_ACL, ancestorMask }));
+      const identity = await import("../src/lib/resolved-auth-identity.js");
+      const first = await derive(identity);
+      expect(first).toMatch(RESOLVED_AUTH_IDENTITY_PATTERN);
+      expect(identity.isResolvedAuthIdentityKeyDurable()).toBe(false);
+      expect(await derive(identity)).toBe(first);
+      expect(execute).toHaveBeenCalledTimes(1);
+      await expect(readFile(identity.getResolvedAuthIdentityKeyPath())).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+    },
+  );
+
+  it("accepts Windows root grants for CreateFiles, CreateDirectories and ReadAndExecute", async () => {
+    const execute = mockWindowsAcl(() => ({ ...SAFE_ACL, ancestorMask: 0x200a9 | 2 | 4 }));
+    const identity = await import("../src/lib/resolved-auth-identity.js");
+    expect(await derive(identity)).toMatch(RESOLVED_AUTH_IDENTITY_PATTERN);
+    expect(identity.isResolvedAuthIdentityKeyDurable()).toBe(true);
+    expect(execute.mock.calls[0]?.[2].timeout).toBe(15_000);
+  });
+
+  it("uses only the Windows key read from the verified handle, without reopening the path", async () => {
+    let verified: string | undefined;
+    mockWindowsAcl((kind) =>
+      kind === "file" && verified ? { ...SAFE_ACL, key: verified } : SAFE_ACL,
+    );
+    const reopen = vi.fn(readFile);
+    vi.doMock("node:fs/promises", async (original) => ({
+      ...(await original<typeof import("node:fs/promises")>()),
+      readFile: reopen,
+    }));
+    const identity = await import("../src/lib/resolved-auth-identity.js");
+    const first = await derive(identity);
+    const path = identity.getResolvedAuthIdentityKeyPath();
+    verified = await readFile(path, "utf8");
+    await writeFile(path, "replaced after verification");
+    identity.__resetResolvedAuthIdentityForTests();
+    expect(await derive(identity)).toBe(first);
+    expect(identity.isResolvedAuthIdentityKeyDurable()).toBe(true);
+    expect(reopen).not.toHaveBeenCalled();
+  });
+
   it("never publishes a Windows key when the temporary file fails verification", async () => {
     mockWindowsAcl((kind) => (kind === "temporary" ? { ...SAFE_ACL, protected: false } : SAFE_ACL));
     const identity = await import("../src/lib/resolved-auth-identity.js");
@@ -340,6 +400,23 @@ describe("resolved-auth identity", () => {
       expect(await derive(identity)).not.toBe(first);
       expect(identity.isResolvedAuthIdentityKeyDurable()).toBe(false);
       expect(await readFile(path, "utf8")).toBe(raw);
+    },
+  );
+
+  it.runIf(process.platform === "win32")(
+    "refuses a real NTFS ancestor granting Everyone the right to delete children",
+    async () => {
+      const identity = await import("../src/lib/resolved-auth-identity.js");
+      const saved = await derive(identity);
+      expect(identity.isResolvedAuthIdentityKeyDurable()).toBe(true);
+      const path = identity.getResolvedAuthIdentityKeyPath();
+      const ancestor = dirname(dirname(path));
+      execFileSync("icacls.exe", [ancestor, "/grant", "*S-1-1-0:(DC)"], { timeout: 15_000 });
+      identity.__resetResolvedAuthIdentityForTests();
+      const fallback = await derive(identity);
+      expect(fallback).toMatch(RESOLVED_AUTH_IDENTITY_PATTERN);
+      expect(fallback).not.toBe(saved);
+      expect(identity.isResolvedAuthIdentityKeyDurable()).toBe(false);
     },
   );
 
