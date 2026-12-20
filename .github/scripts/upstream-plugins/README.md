@@ -6,7 +6,7 @@ Tracked packages:
 
 - `cursor-opencode-provider` (npm `latest`)
 - `opencode-gemini-auth` (npm `latest`, the OpenCode 2 line since 2.x)
-- `@anthonyhaussman/opencode-agy-auth` (npm `alpha`, the OpenCode 2 build; tracked internally under `.github/scripts/upstream-plugins/opencode-agy-auth/`)
+- `@anthonyhaussman/opencode-agy-auth` (npm `latest`, the stable OpenCode 2 build; tracked internally under `.github/scripts/upstream-plugins/opencode-agy-auth/`)
 
 Each package follows the npm dist-tag set in `.github/scripts/lib/upstream-plugin-specs.mjs`.
 

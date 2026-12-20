@@ -132,14 +132,15 @@ export interface OpenCodeV2IntegrationConnection {
     }) => Promise<void> | void;
 }
 export interface OpenCodeV2PluginContext {
-    /** `reload()` re-runs every catalog transform (OpenCode v2 promise plugins). */
+    /** `reload()` re-runs every catalog transform (legacy OpenCode v2 promise plugins). */
     catalog?: OpenCodeV2TransformRegistry & {
         reload?: () => Promise<void> | void;
     };
-    /** OpenCode 2.3.x exposes `reload()` here instead of on `catalog`. */
+    /** Provider catalog transform (`editor.models.update` registers models on OpenCode >= 2.4.0) and reload. */
     provider?: OpenCodeV2TransformRegistry & {
         reload?: () => Promise<void> | void;
     };
+    /** Model catalog transform (fallback when `provider` editor lacks `models.update`) and reload. */
     model?: OpenCodeV2TransformRegistry & {
         reload?: () => Promise<void> | void;
     };

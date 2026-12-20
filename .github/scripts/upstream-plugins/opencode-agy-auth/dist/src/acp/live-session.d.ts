@@ -53,6 +53,8 @@ declare class Signal {
     wait(): Promise<void>;
     fire(): void;
 }
+declare const USAGE_FIELDS: readonly ["inputTokens", "cachedReadTokens", "cachedWriteTokens", "outputTokens", "thoughtTokens"];
+type UsageField = (typeof USAGE_FIELDS)[number];
 /** One agy `session/prompt`; it can outlive a single doStream (open across tool calls). */
 export declare class LiveTurn {
     readonly queue: TurnEvent[];
@@ -79,10 +81,10 @@ export declare class LiveTurn {
     contextUsed?: number;
     /** Unemitted positive `usage_update.used` awaiting the next `tool-calls` step. */
     pendingStepUsed?: number;
-    /** Cumulative non-cached input tokens emitted across `tool-calls` steps in this turn. */
-    emittedInput: number;
-    /** Cumulative cached-read tokens emitted across `tool-calls` steps in this turn. */
-    emittedCacheRead: number;
+    /** Unemitted cumulative `usage_update._meta.antigravity.turnUsage` awaiting the next `tool-calls` step. */
+    pendingStepTurnUsage?: AcpUsage;
+    /** Cumulative token counts already emitted across `tool-calls` steps in this turn. */
+    readonly emittedUsage: Record<UsageField, number>;
     constructor(idPrefix?: string);
     setAbortSignal(signal: AbortSignal | undefined, onAbort: (reason: unknown) => void): void;
 }
@@ -141,8 +143,10 @@ export declare class LiveSession implements PoolEntry {
     /** Records the latest positive context size so the next step/turn knows the cacheable prefix. */
     recordContextUsed(used: number | undefined): void;
     /**
-     * Consumes the unemitted `usage_update.used` for a `tool-calls` pause.
-     * Subsequent calls in the same parallel batch (no new `usage_update`) emit empty usage.
+     * Consumes the unemitted `usage_update` for a `tool-calls` pause.
+     * Prefers exact cumulative `_meta.antigravity.turnUsage` deltas (agy >= 1.5.30) and falls back
+     * to the `usage_update.used` heuristic on older agy versions. Subsequent calls in the same
+     * parallel batch (no new `usage_update`) emit empty usage.
      */
     takeStepUsage(turn: LiveTurn): LanguageModelV3Usage;
     /**

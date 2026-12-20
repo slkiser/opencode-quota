@@ -50,7 +50,7 @@ describe("upstream-plugin-specs", () => {
 
   it("tracks the scoped Google AGY companion under a stable internal id", () => {
     expect(getUpstreamPluginSpec("opencode-agy-auth")).toMatchObject({
-      distTag: "alpha",
+      distTag: "latest",
       packageName: "@anthonyhaussman/opencode-agy-auth",
       pluginId: "opencode-agy-auth",
       referenceDir: `${UPSTREAM_PLUGIN_REFERENCE_ROOT}/opencode-agy-auth`,

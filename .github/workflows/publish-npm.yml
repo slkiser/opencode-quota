@@ -12,21 +12,21 @@ jobs:
 
     steps:
       - name: Checkout release tag
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           fetch-tags: true
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
 
       - name: Activate pnpm
         run: |
           corepack enable
-          corepack prepare pnpm@11.28.9 --activate
+          corepack prepare pnpm@11.29.1 --activate
 
       - name: Assert release ref, tag, and commit match
         env:
@@ -82,16 +82,16 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [22.x, 24.x]
+        node-version: [22.x, 24.x, 26.x]
 
     steps:
       - name: Checkout smoke scripts
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
 
@@ -113,15 +113,16 @@ jobs:
 
     steps:
       - name: Checkout artifact verifier
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
 
       - name: Setup Node.js 24 for npm
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org/
+          package-manager-cache: false
 
       - name: Download exact release artifact
         uses: actions/download-artifact@v8
@@ -169,10 +170,11 @@ jobs:
 
     steps:
       - name: Setup Node.js 24 for npm
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org/
+          package-manager-cache: false
 
       - name: Point next at the new stable version
         env:
@@ -198,21 +200,21 @@ jobs:
 
     steps:
       - name: Checkout release tag
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           fetch-tags: true
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
 
       - name: Activate pnpm
         run: |
           corepack enable
-          corepack prepare pnpm@11.28.9 --activate
+          corepack prepare pnpm@11.29.1 --activate
 
       - name: Sync and verify version for repository backfill
         env:

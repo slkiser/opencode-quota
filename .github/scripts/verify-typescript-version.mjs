@@ -4,11 +4,11 @@ import { fileURLToPath } from "node:url";
 
 import { parse } from "yaml";
 
-const EXPECTED_TYPESCRIPT_VERSION = "7.0.2";
-const EXPECTED_PLUGIN_VERSION = "2.2.5";
+const EXPECTED_TYPESCRIPT_VERSION = "7.1.2";
+const EXPECTED_PLUGIN_VERSION = "2.6.4";
 const PLUGIN_PACKAGE = "@opencode/plugin";
-const EXPECTED_OPENTUI_SPECIFIER = "^0.8.1";
-const EXPECTED_OPENTUI_VERSION = "0.8.1";
+const EXPECTED_OPENTUI_SPECIFIER = "^0.9.19";
+const EXPECTED_OPENTUI_VERSION = "0.9.19";
 const EXPECTED_OPENTUI_PACKAGES = ["@opentui/core", "@opentui/solid"];
 const BUN_FFI_STRUCTS_VERSION = "0.3.1";
 const BUN_FFI_TYPESCRIPT_PEER = "^5";

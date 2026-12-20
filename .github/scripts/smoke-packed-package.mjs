@@ -9,9 +9,9 @@ import { verifyReleaseArtifact } from "./lib/release-artifact.mjs";
 const inputPath = path.resolve(process.argv[2] ?? "package-artifacts");
 const nodeMajor = Number(process.versions.node.split(".")[0]);
 
-if (nodeMajor !== 22 && nodeMajor !== 24) {
+if (![22, 24, 26].includes(nodeMajor)) {
   console.error(
-    `Packed runtime smoke requires Node 22 or 24; received Node ${process.versions.node}.`,
+    `Packed runtime smoke requires Node 22, 24, or 26; received Node ${process.versions.node}.`,
   );
   process.exit(1);
 }

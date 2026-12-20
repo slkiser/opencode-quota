@@ -18,8 +18,8 @@ const RAW_UPSTREAM_PLUGIN_SPECS = [
   {
     pluginId: "opencode-agy-auth",
     packageName: "@anthonyhaussman/opencode-agy-auth",
-    // Both dist-tags ship the OpenCode 2 build; `alpha` carries the newest versions.
-    distTag: "alpha",
+    // Track stable OpenCode 2 releases even when a newer alpha is available.
+    distTag: "latest",
     repoOwner: "anthonyhaussman",
     repoName: "opencode-agy-auth",
     allowMissingRepositoryMetadata: true,

@@ -46,7 +46,7 @@ An [OpenCode](https://opencode.ai/) plugin for the Antigravity CLI (`agy`). It s
 
 ## Requirements
 
-- OpenCode >= 2.4.0, required by `google-agy-acp` (this package supports the v2 plugin API only; older OpenCode versions cannot load the provider). OpenCode 2.2.3 to 2.3.2 can load the provider, but their system prompt names the Code Mode tool `tools.opencode.session_move`, and agy answers every prompt that contains this string with `RESOURCE_EXHAUSTED (code 429)` ([antigravity-cli#1684](https://github.com/google-antigravity/antigravity-cli/issues/1684)). OpenCode 2.4.0 renamed the tool to `tools.opencode.session.move`.
+- OpenCode >= 2.4.0, required by `google-agy-acp` (this package supports the v2 plugin API only; older OpenCode versions cannot load the provider).
 - agy >= 1.5.10 for `google-agy-acp`. The binary is `agy` on your `PATH`, or the path in `OPENCODE_AGY_PATH`.
 
 ## google-agy-acp provider
@@ -63,7 +63,7 @@ Pick a method when connecting the `google-agy-acp` provider:
 
 - **Gemini API key** (recommended): stored by OpenCode, passed to agy as `GEMINI_API_KEY` in the child environment.
 - **Vertex AI / Agent Platform** (recommended): uses your Application Default Credentials. Nothing is stored by OpenCode.
-- **Google login (personal or Gemini Enterprise / Workspace)**: when `agy` is available, OpenCode runs `agy acp --login` directly (falling back to manual terminal instructions if `agy` is unavailable); the plugin never reads, refreshes or forwards agy's OAuth tokens and never reads the OS keyring.
+- **Google login (personal or Gemini Enterprise / Workspace)**: sign in with `agy login` (or `agy` on older versions) in a terminal, then confirm the external method in OpenCode. The plugin never reads, refreshes or forwards agy's OAuth tokens and never reads the OS keyring.
 
 ### What this provider changes on your machine
 
@@ -96,6 +96,18 @@ The provider option `toolTimeout` sets how long (in ms) an OpenCode tool call ma
 
 The v1 form `"provider": { "google-agy-acp": { "options": { "toolTimeout": 120000 } } }` works too. The option wins over `OPENCODE_AGY_TOOL_TIMEOUT_MS`. Values are clamped to 1-170 s: agy's 180 s MCP limit is fixed and has no config key, so the timeout can only be lowered. Invalid values are ignored.
 
+### Quota
+
+[`@slkiser/opencode-quota`](https://github.com/slkiser/opencode-quota) ([v6.4.0](https://github.com/slkiser/opencode-quota/releases/tag/v6.4.0) and newer) ships a built-in `google-agy-acp` provider (see its [Google AGY (ACP) setup guide](https://github.com/slkiser/opencode-quota/blob/main/docs/readme/providers.md#google-agy-acp)). Install it with:
+
+```bash
+opencode plugin add @slkiser/opencode-quota
+```
+
+If you configure `"plugins"` manually in `opencode.json`, list `@anthonyhaussman/opencode-agy-auth` before `@slkiser/opencode-quota`.
+
+Once you connect `google-agy-acp` with **Google login** (`agy login`), `opencode-quota` detects the provider automatically and displays the weekly and five-hour windows for each model family. It reads quota with `agy usage --json` and falls back to `agy -p /usage --output-format json` on agy 1.5.10-1.5.21. If `agy` is not on `PATH`, `opencode-quota` also reads `OPENCODE_AGY_PATH` (an absolute executable path outside the project). Reported limits belong to the signed-in `agy` CLI account, which can differ from a Gemini API key or Vertex AI account. You can also run `agy usage` (or `/usage` inside `agy`) directly.
+
 ## Migrating from the `google-agy` provider
 
 The direct Code Assist provider `google-agy`, its `agy_quota` and `agy_quota_summary` tools and the `/agyquota` and `/agyquotasummary` commands were removed. To migrate:
@@ -104,10 +116,7 @@ The direct Code Assist provider `google-agy`, its `agy_quota` and `agy_quota_sum
 - Delete any `provider.google-agy` block (for example `options.projectId`) from `opencode.json`. `OPENCODE_AGY_PROJECT_ID`, `OPENCODE_AGY_AUTH_PROXY`, `OPENCODE_AGY_ENDPOINT` and `OPENCODE_AGY_VERBOSE_LOGS` are no longer read.
 - The `google-agy` entry in `~/.local/share/opencode/auth.json` is no longer used and can be deleted.
 - The `antigravity-turn-states.json` file under `~/.config/opencode/` is no longer written and can be deleted.
-
-### Quota
-
-For quota in OpenCode, a `google-agy-acp` provider for [`opencode-quota`](https://github.com/slkiser/opencode-quota) is proposed in [anthonyhaussman/opencode-quota#2](https://github.com/anthonyhaussman/opencode-quota/pull/2). It reads `agy -p /usage --output-format json` and shows the weekly and five-hour windows for each model family. You can also run `/usage` in `agy` directly.
+- For quota in OpenCode, install [`@slkiser/opencode-quota`](https://github.com/slkiser/opencode-quota) >= `6.4.0` (see [Quota](#quota)).
 
 ## Local Testing
 

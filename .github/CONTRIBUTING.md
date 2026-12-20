@@ -23,11 +23,13 @@ Paste this to your AI first:
 
 ## Setup
 
-Node.js 22.22.1+, 24.11+ or 26+ (what Vite+ and its staged-file check need; the published plugin itself runs on `^22.13.0 || >=23.4.0`), Git 2.32+ and pnpm 11:
+Node.js 22.22.1+, 24.11+ or 26+ (what Vite+ and its staged-file check need; the published plugin itself runs on `^22.13.0 || >=23.4.0`), Git 2.32+ and pnpm 11.
+
+Node.js 25+ no longer bundles Corepack. On Node.js 26 LTS, install Corepack separately or install `pnpm@11.29.1` directly and skip the first two commands.
 
 ```sh
 corepack enable
-corepack prepare pnpm@11.28.9 --activate
+corepack prepare pnpm@11.29.1 --activate
 pnpm install
 ```
 
@@ -66,7 +68,7 @@ printf '\n/.github/hooks/_/\n' >> "$(git rev-parse --git-path info/exclude)"
 
 ## Checks
 
-Run `pnpm verify` before opening a PR. It runs lint and formatting, the TypeScript-version and history checks, the build (its `tsc` step is the type check), all tests (the cross-surface test among them), and the package contents check. CI runs the same command on Linux and only the build, tests and package contents check (`pnpm run verify:platform`) on Windows. A smoke job then installs the packed package on Node 22 and 24 as a smoke test, once into a project and once globally with npm 12.
+Run `pnpm verify` before opening a PR. It runs lint and formatting, the TypeScript-version and history checks, the build (its `tsc` step is the type check), all tests (the cross-surface test among them), and the package contents check. CI runs the same command on Linux and only the build, tests and package contents check (`pnpm run verify:platform`) on Windows. A smoke job then installs the packed package on Node 22, 24, and 26 as a smoke test, once into a project and once globally with npm 12.
 
 For quick iteration: `pnpm run test:watch`.
 

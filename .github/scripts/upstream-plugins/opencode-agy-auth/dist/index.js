@@ -612,7 +612,7 @@ function classifyAgyError(e) {
   if (e instanceof JsonRpcError && e.code === ACP_AUTH_REQUIRED_CODE || /authentication required|unauthenticated|not authenticated|not logged in|login required/i.test(text)) {
     return {
       code: "auth_required",
-      message: `agy authentication required (${text}). Sign in by running "agy", or switch the google-agy-acp provider to the Gemini API key or Vertex (Agent Platform) method.`
+      message: `agy authentication required (${text}). Sign in by running "agy login" (or "agy"), or switch the google-agy-acp provider to the Gemini API key or Vertex (Agent Platform) method.`
     };
   }
   if (e instanceof JsonRpcError && e.code === JSONRPC_INVALID_PARAMS_CODE && /invalid prompt/i.test(text)) {
@@ -627,7 +627,7 @@ function classifyAgyError(e) {
     return { code: "bridge_unreachable", message: BRIDGE_NOT_CONNECTED_TEXT };
   }
   if (/agy acp exited/i.test(text)) return { code: "crash", message: `agy crashed: ${text}` };
-  if (/RESOURCE_EXHAUSTED|\bcode"?\s*[:=]?\s*429\b|\b429\b.*(?:too many requests|rate.?limit|quota)|rate.?limit(?:ed)?|quota[ _]exceeded|usage limit reached/i.test(
+  if (/RESOURCE_EXHAUSTED|\bcode"?\s*[:=]?\s*429\b|\b429\b.*(?:too many requests|rate.?limit|quota)|rate.?limit(?:ed)?|quota[ _]exceeded|usage limit reached|(?:(?:third-party|individual) )?quota reached/i.test(
     text
   )) {
     return { code: "rate_limited", message: text };
@@ -1052,7 +1052,7 @@ function cancelledCallText(toolName) {
   return `agy cancelled ${toolName} because another call in the same step was denied or failed. Retry it; to read a file, use the OpenCode read tool.`;
 }
 var AGY_RETRY_LINE = /^\s*⚠ API error \(attempt \d+\): (?:RESOURCE_EXHAUSTED|UNAVAILABLE|INTERNAL|DEADLINE_EXCEEDED|OVERLOADED|[^\n]*\bcode (?:429|500|502|503|504)\b)[^\n]*\s*$/;
-var AGY_RATE_LIMIT_LINE = /^\s*⚠ ((?:RESOURCE_EXHAUSTED \(code 429\)|NON_RETRYABLE_QUOTA_EXCEEDED|(?:5-hour (?:third-party )?)?[Uu]sage limit reached)[^\n]*?)\s*$/;
+var AGY_RATE_LIMIT_LINE = /^\s*⚠ ((?:RESOURCE_EXHAUSTED \(code 429\)|NON_RETRYABLE_QUOTA_EXCEEDED|(?:5-hour (?:third-party )?)?[Uu]sage limit reached|(?:(?:[Tt]hird-party|[Ii]ndividual) )?[Qq]uota reached)[^\n]*?)\s*$/;
 var StreamMapper = class {
   constructor(idPrefix = "") {
     this.idPrefix = idPrefix;
@@ -1290,6 +1290,15 @@ function buildAgyEnv(base, o) {
   else delete env[BRIDGE_TOKEN_ENV];
   return env;
 }
+function resolveAuthMethod(requested, advertised) {
+  if (!requested) return void 0;
+  if (requested === "oauth-business" && Array.isArray(advertised) && advertised.length > 0) {
+    if (!advertised.some((m) => m.id === "oauth-business") && advertised.some((m) => m.id === "oauth-personal")) {
+      return "oauth-personal";
+    }
+  }
+  return requested;
+}
 var AgyAcpProcess = class _AgyAcpProcess {
   constructor(child, conn, idleTimeoutMs, controlTimeoutMs, closeTimeoutMs, exited) {
     this.child = child;
@@ -1403,7 +1412,8 @@ var AgyAcpProcess = class _AgyAcpProcess {
           clientCapabilities: {},
           clientInfo: { name: "opencode-agy-acp", version: CLIENT_VERSION }
         });
-        if (opts.authMethod) await conn.request("authenticate", { methodId: opts.authMethod });
+        const methodId = resolveAuthMethod(opts.authMethod, proc.initializeResult.authMethods);
+        if (methodId) await conn.request("authenticate", { methodId });
       })();
       handshake.catch(() => {
       });
@@ -1595,6 +1605,13 @@ var Signal = class {
     for (const wake of waiters) wake();
   }
 };
+var USAGE_FIELDS = [
+  "inputTokens",
+  "cachedReadTokens",
+  "cachedWriteTokens",
+  "outputTokens",
+  "thoughtTokens"
+];
 var LiveTurn = class {
   queue = [];
   mapper;
@@ -1617,10 +1634,16 @@ var LiveTurn = class {
   contextUsed;
   /** Unemitted positive `usage_update.used` awaiting the next `tool-calls` step. */
   pendingStepUsed;
-  /** Cumulative non-cached input tokens emitted across `tool-calls` steps in this turn. */
-  emittedInput = 0;
-  /** Cumulative cached-read tokens emitted across `tool-calls` steps in this turn. */
-  emittedCacheRead = 0;
+  /** Unemitted cumulative `usage_update._meta.antigravity.turnUsage` awaiting the next `tool-calls` step. */
+  pendingStepTurnUsage;
+  /** Cumulative token counts already emitted across `tool-calls` steps in this turn. */
+  emittedUsage = {
+    inputTokens: 0,
+    cachedReadTokens: 0,
+    cachedWriteTokens: 0,
+    outputTokens: 0,
+    thoughtTokens: 0
+  };
   constructor(idPrefix = "") {
     this.mapper = new StreamMapper(idPrefix);
   }
@@ -1640,6 +1663,21 @@ function definedOnly(o) {
 }
 function validContextLimit(u) {
   return u.sessionUpdate === "usage_update" && typeof u.size === "number" && Number.isFinite(u.size) && u.size > 0 ? u.size : void 0;
+}
+function validTurnUsage(u) {
+  if (u.sessionUpdate !== "usage_update") return void 0;
+  const raw = u._meta?.antigravity?.turnUsage;
+  if (!raw || typeof raw !== "object") return void 0;
+  const out = {};
+  let hasPositive = false;
+  for (const key of USAGE_FIELDS) {
+    const v = raw[key];
+    if (typeof v === "number" && Number.isFinite(v) && v >= 0) {
+      out[key] = v;
+      if (v > 0) hasPositive = true;
+    }
+  }
+  return hasPositive ? out : void 0;
 }
 var LiveSession = class _LiveSession {
   constructor(proc, bridge, pending, config, log, onContextLimit, now = Date.now) {
@@ -1772,10 +1810,27 @@ var LiveSession = class _LiveSession {
     this.lastContextAt = this.now();
   }
   /**
-   * Consumes the unemitted `usage_update.used` for a `tool-calls` pause.
-   * Subsequent calls in the same parallel batch (no new `usage_update`) emit empty usage.
+   * Consumes the unemitted `usage_update` for a `tool-calls` pause.
+   * Prefers exact cumulative `_meta.antigravity.turnUsage` deltas (agy >= 1.5.30) and falls back
+   * to the `usage_update.used` heuristic on older agy versions. Subsequent calls in the same
+   * parallel batch (no new `usage_update`) emit empty usage.
    */
   takeStepUsage(turn) {
+    const turnUsage = turn.pendingStepTurnUsage;
+    if (turnUsage) {
+      turn.pendingStepTurnUsage = void 0;
+      turn.pendingStepUsed = void 0;
+      this.recordContextUsed(turn.contextUsed);
+      const delta = {};
+      for (const key of USAGE_FIELDS) {
+        const value = turnUsage[key];
+        if (value === void 0) continue;
+        const step = Math.max(0, value - turn.emittedUsage[key]);
+        turn.emittedUsage[key] += step;
+        delta[key] = step;
+      }
+      return mapUsage(delta);
+    }
     const used = turn.pendingStepUsed;
     if (used === void 0) return mapUsage(void 0);
     turn.pendingStepUsed = void 0;
@@ -1783,8 +1838,8 @@ var LiveSession = class _LiveSession {
     const prevUsed = this.lastContextUsed > 0 && now - this.lastContextAt <= PROMPT_CACHE_TTL_MS ? this.lastContextUsed : 0;
     const cacheRead = Math.min(prevUsed, used);
     const inputTokens = used - cacheRead;
-    turn.emittedInput += inputTokens;
-    turn.emittedCacheRead += cacheRead;
+    turn.emittedUsage.inputTokens += inputTokens;
+    turn.emittedUsage.cachedReadTokens += cacheRead;
     this.lastContextUsed = used;
     this.lastContextAt = now;
     return mapUsage({
@@ -1799,11 +1854,12 @@ var LiveSession = class _LiveSession {
   reconcileTurnUsage(turn, usage) {
     this.recordContextUsed(turn.contextUsed);
     if (!usage) return mapUsage(void 0);
-    return mapUsage({
-      ...usage,
-      ...usage.inputTokens !== void 0 ? { inputTokens: Math.max(0, usage.inputTokens - turn.emittedInput) } : {},
-      ...usage.cachedReadTokens !== void 0 ? { cachedReadTokens: Math.max(0, usage.cachedReadTokens - turn.emittedCacheRead) } : {}
-    });
+    const residual = { ...usage };
+    for (const key of USAGE_FIELDS) {
+      const value = usage[key];
+      if (value !== void 0) residual[key] = Math.max(0, value - turn.emittedUsage[key]);
+    }
+    return mapUsage(residual);
   }
   /** Opens a new agy session (closing the current one, if any). */
   async openSession() {
@@ -1933,6 +1989,8 @@ var LiveSession = class _LiveSession {
         turn.contextUsed = u.used;
         if (u.used > 0) turn.pendingStepUsed = u.used;
       }
+      const turnUsage = validTurnUsage(u);
+      if (turnUsage) turn.pendingStepTurnUsage = turnUsage;
       const contextSize = validContextLimit(u);
       if (contextSize !== void 0) {
         const modelId = this.currentModelId ?? this.config.session.modelId;
@@ -3093,7 +3151,7 @@ var AgyAcpLanguageModel = class {
     if (limit !== void 0) {
       await this.markInterrupted(live, turn.inputHashes);
       const detail = /[.!?]$/.test(limit) ? limit : `${limit}.`;
-      const hint = /usage limit reached/i.test(limit) ? "Wait for the quota to reset or switch model." : "agy already retried; wait for the quota to reset or switch model.";
+      const hint = /usage limit reached|quota reached|NON_RETRYABLE_QUOTA_EXCEEDED/i.test(limit) ? "Wait for the quota to reset or switch model." : "agy already retried; wait for the quota to reset or switch model.";
       out.error(new AgyAcpError("rate_limited", `agy reported ${detail} ${hint}`));
       return { kind: "ended" };
     }
@@ -3290,30 +3348,44 @@ function isRegistration(value) {
   return typeof value === "object" && value !== null && typeof value.dispose === "function";
 }
 async function registerCatalog(ctx, pkg, models) {
-  const provider = (editor) => editor?.update?.(AGY_ACP_PROVIDER_ID, (p) => applyProviderRecord(p, pkg));
+  const applyModels = (target) => {
+    if (typeof target?.update !== "function") return false;
+    for (const info of models()) {
+      target.update(AGY_ACP_PROVIDER_ID, info.modelId, (m) => applyModelRecord(m, info));
+    }
+    return true;
+  };
+  let modelsRegisteredInProvider = false;
+  const provider = (editor) => {
+    editor?.update?.(AGY_ACP_PROVIDER_ID, (p) => applyProviderRecord(p, pkg));
+    modelsRegisteredInProvider = applyModels(editor?.models);
+  };
   const model = (editor) => {
-    for (const info of models()) editor?.update?.(AGY_ACP_PROVIDER_ID, info.modelId, (m) => applyModelRecord(m, info));
+    if (modelsRegisteredInProvider) return;
+    applyModels(editor);
   };
   const handles = [];
-  if (ctx.provider?.transform && ctx.model?.transform) {
+  if (ctx.provider?.transform) {
     const providerHandle = await ctx.provider.transform(provider);
     handles.push(providerHandle);
-    try {
-      handles.push(await ctx.model.transform(model));
-    } catch (error) {
-      if (isRegistration(providerHandle)) {
-        try {
-          await providerHandle.dispose();
-        } catch {
+    if (ctx.model?.transform) {
+      try {
+        handles.push(await ctx.model.transform(model));
+      } catch (error) {
+        if (isRegistration(providerHandle)) {
+          try {
+            await providerHandle.dispose();
+          } catch {
+          }
         }
+        throw error;
       }
-      throw error;
     }
   } else {
     handles.push(
       await ctx.catalog?.transform?.((draft) => {
         provider(draft?.provider);
-        model(draft?.model);
+        if (!modelsRegisteredInProvider) applyModels(draft?.model);
       })
     );
   }
@@ -3322,8 +3394,6 @@ async function registerCatalog(ctx, pkg, models) {
 
 // src/acp/register-auth.ts
 var EXTERNAL_IDS = /* @__PURE__ */ new Set(["oauth-personal", "oauth-business", "agent-platform"]);
-var OAUTH_PERSONAL_LABEL = "Google login (personal account, via agy)";
-var OAUTH_BUSINESS_LABEL = "Google login (Gemini Enterprise / Workspace, via agy)";
 function externalMethod(id, label, title, description) {
   return {
     integrationID: AGY_ACP_PROVIDER_ID,
@@ -3335,51 +3405,33 @@ function externalMethod(id, label, title, description) {
     }
   };
 }
-function commandMethod(id, label, agyPath) {
-  return {
-    integrationID: AGY_ACP_PROVIDER_ID,
-    method: {
-      id,
-      type: "command",
-      label,
-      command: [agyPath, "acp", "--login"]
-    }
-  };
-}
-function normalizeAgyPath(agyPath) {
-  return agyPath && agyPath.trim().length > 0 ? agyPath : void 0;
-}
-function buildAuthMethods(agyPath) {
-  const commandPath = normalizeAgyPath(agyPath);
-  return [
-    commandPath ? commandMethod("oauth-personal", OAUTH_PERSONAL_LABEL, commandPath) : externalMethod(
-      "oauth-personal",
-      OAUTH_PERSONAL_LABEL,
-      "Sign in with agy",
-      'Run "agy" in a terminal and sign in with your Google account, then confirm here.'
-    ),
-    commandPath ? commandMethod("oauth-business", OAUTH_BUSINESS_LABEL, commandPath) : externalMethod(
-      "oauth-business",
-      OAUTH_BUSINESS_LABEL,
-      "Sign in with agy",
-      'Run "agy" in a terminal and sign in with your Gemini Enterprise or Workspace account, then confirm here.'
-    ),
-    { integrationID: AGY_ACP_PROVIDER_ID, method: { type: "key", label: "Gemini API key" } },
-    externalMethod(
-      "agent-platform",
-      "Vertex AI / Agent Platform (Application Default Credentials)",
-      "Use Application Default Credentials",
-      'Run "gcloud auth application-default login" (or set GOOGLE_APPLICATION_CREDENTIALS) and configure the Google Cloud project for agy, then confirm here. Nothing is stored by OpenCode.'
-    )
-  ];
-}
-var AGY_ACP_AUTH_METHODS = buildAuthMethods();
-async function registerIntegration(ctx, getAgyPath) {
+var AGY_ACP_AUTH_METHODS = [
+  externalMethod(
+    "oauth-personal",
+    "Google login (personal account, via agy)",
+    "Sign in with agy",
+    'Run "agy login" (or "agy" on older versions) in a terminal and sign in with your Google account, then confirm here.'
+  ),
+  externalMethod(
+    "oauth-business",
+    "Google login (Gemini Enterprise / Workspace, via agy)",
+    "Sign in with agy",
+    'Run "agy login" (or "agy" on older versions) in a terminal and sign in with your Gemini Enterprise or Workspace account, then confirm here.'
+  ),
+  { integrationID: AGY_ACP_PROVIDER_ID, method: { type: "key", label: "Gemini API key" } },
+  externalMethod(
+    "agent-platform",
+    "Vertex AI / Agent Platform (Application Default Credentials)",
+    "Use Application Default Credentials",
+    'Run "gcloud auth application-default login" (or set GOOGLE_APPLICATION_CREDENTIALS) and configure the Google Cloud project for agy, then confirm here. Nothing is stored by OpenCode.'
+  )
+];
+async function registerIntegration(ctx) {
   const handle = await ctx.integration?.transform?.((editor) => {
     editor?.update?.(AGY_ACP_PROVIDER_ID, (integration) => {
       integration.name = AGY_ACP_PROVIDER_NAME;
     });
-    for (const registration of buildAuthMethods(getAgyPath?.())) editor?.method?.update?.(registration);
+    for (const registration of AGY_ACP_AUTH_METHODS) editor?.method?.update?.(registration);
   });
   return isRegistration(handle) ? handle : void 0;
 }
@@ -3399,7 +3451,7 @@ async function resolveAuth(ctx) {
     const keyId = createHash2("sha256").update(credential.key).digest("hex").slice(0, 16);
     return { identity: `${identity}#key:${keyId}`, connection, method: "gemini-api-key", apiKey: credential.key };
   }
-  if ((credential?.type === "external" || credential?.type === "command") && EXTERNAL_IDS.has(credential.methodID)) {
+  if (credential?.type === "external" && EXTERNAL_IDS.has(credential.methodID)) {
     return { identity, connection, method: credential.methodID };
   }
   return { identity, connection, method: "oauth-personal" };
@@ -3482,10 +3534,6 @@ async function registerAgyAcpProvider(ctx, overrides = {}) {
   let lastIdentity;
   let installing;
   let disposed = false;
-  let integrationRegistered = false;
-  let transformCalled = false;
-  let lastRenderedAgyPath;
-  let lastIntegrationAgyPath;
   const installers = /* @__PURE__ */ new Map();
   const sessionCwds = /* @__PURE__ */ new Map();
   const sessionForks = /* @__PURE__ */ new Map();
@@ -3512,15 +3560,6 @@ async function registerAgyAcpProvider(ctx, overrides = {}) {
     }
     return void 0;
   };
-  const resolvedIntegrationAgyPath = () => probe?.status === "ready" ? normalizeAgyPath(probe.path) : void 0;
-  const reloadIntegration = () => {
-    if (typeof ctx.integration?.reload !== "function") return;
-    try {
-      void Promise.resolve(ctx.integration.reload()).catch(() => {
-      });
-    } catch {
-    }
-  };
   const setStatus = (next) => {
     if (disposed) return;
     const previous = status;
@@ -3538,13 +3577,6 @@ async function registerAgyAcpProvider(ctx, overrides = {}) {
     if (disposed) return;
     probe = next;
     setStatus(statusFromProbe(next));
-    if (integrationRegistered) {
-      const nextPath = resolvedIntegrationAgyPath();
-      if (nextPath !== lastIntegrationAgyPath) {
-        lastIntegrationAgyPath = nextPath;
-        reloadIntegration();
-      }
-    }
   };
   const notify = (message) => {
     log("info", message);
@@ -3701,22 +3733,7 @@ async function registerAgyAcpProvider(ctx, overrides = {}) {
   handle.modelsReady = discover();
   try {
     for (const reg of await registerCatalog(ctx, placeholderPackage(), () => registry.list())) track(reg);
-    track(
-      await registerIntegration(ctx, () => {
-        const current = resolvedIntegrationAgyPath();
-        transformCalled = true;
-        lastRenderedAgyPath = current;
-        return current;
-      })
-    );
-    if (!disposed) {
-      integrationRegistered = true;
-      const currentPath = resolvedIntegrationAgyPath();
-      lastIntegrationAgyPath = currentPath;
-      if (transformCalled && lastRenderedAgyPath !== currentPath) {
-        reloadIntegration();
-      }
-    }
+    track(await registerIntegration(ctx));
     track(
       await ctx.aisdk?.hook("sdk", (event) => {
         if (event?.model?.providerID !== AGY_ACP_PROVIDER_ID && event?.providerID !== AGY_ACP_PROVIDER_ID) return;
@@ -3863,7 +3880,8 @@ function catalogReloader(ctx) {
   if (typeof catalog?.reload === "function") return async () => void await catalog.reload();
   if (typeof provider?.reload !== "function" && typeof model?.reload !== "function") return void 0;
   return async () => {
-    await Promise.all([provider?.reload?.(), model?.reload?.()]);
+    await provider?.reload?.();
+    await model?.reload?.();
   };
 }
 
