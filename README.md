@@ -101,6 +101,8 @@ See [how terminal commands differ](docs/readme/troubleshooting.md#terminal-comma
 
 Open `/quota_settings` in the TUI or **Settings → Quota** (**Quota Settings**) in Rune Desktop to customize Sidebar, Collapsed, Status line and Toast in a 1:1 preview. Drag sidebar providers, rows and dividers, change colors live and simulate warnings, low quota or errors.
 
+In the TUI, choose **Classic** under **Plugin → Settings menu** to bring back the **Layout** and **Colors** tabs.
+
 Quota saves to `opencode-quota/settings.jsonc` in OpenCode's config folder and preserves your comments. Edit the file directly for custom providers, the Claude CLI path or the export path.
 
 Add `"---"` to `sidebar.providerOrder` for a divider. For rounded ends, change `layout.bar` from square `blocks` (default) to `rounded-blocks` or `rounded-shades`. Terminals need a Nerd Font or Powerline-patched font with rounded glyphs. [Settings, defaults and where they appear in TUI and Desktop](docs/readme/configuration.md)

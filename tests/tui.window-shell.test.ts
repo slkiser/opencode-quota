@@ -249,6 +249,59 @@ describe("quota window shell", () => {
     ]);
   });
 
+  it("saves Settings menu immediately in both directions and keeps other edits pending", async () => {
+    const host = fakeHost();
+    stubJsx({ renderables: host });
+    host.quotaWindow.open("system");
+    await flush();
+    host.display.server.set("layout.indent", 3);
+    const tree = () => host.quotaWindow.Slot({ sessionID: "ses_1" });
+    const line = () => words(settingLine(tree(), "system.settingsMenu"));
+    expect(line().slice(0, 4)).toEqual(["Settings menu", "‹", "New", "›"]);
+    clickLine(tree(), "Settings menu");
+    await flush();
+    expect(line().slice(0, 4)).toEqual(["Settings menu", "‹", "Classic", "›"]);
+    expect(words(tree())).toContain("Layout");
+    expect(words(tree())).not.toContain("Customize");
+    host.press("window", "up");
+    host.press("window", "up");
+    host.press("window", "up");
+    host.press("window", "return");
+    await flush();
+    expect(line()).toContain("New");
+    expect(host.saveCalls).toEqual([
+      { patch: { system: { settingsMenu: "classic" } } },
+      { patch: { system: { settingsMenu: "new" } } },
+    ]);
+    expect(host.display.shown().layout.indent).toBe(3);
+    expect(host.display.server.dirty()).toBe(true);
+  });
+
+  it.each([
+    { menu: "new", tabs: ["Usage", "Limits", "Plugin", "Customize", "Providers"] },
+    { menu: "classic", tabs: ["Usage", "Limits", "Plugin", "Layout", "Colors", "Providers"] },
+  ])("shows and cycles only the $menu tabs in both directions", async ({ menu, tabs }) => {
+    const host = fakeHost();
+    stubJsx({ renderables: host });
+    host.server.values["system.settingsMenu"] = menu;
+    await host.settings.loadSaved();
+    host.quotaWindow.open("usage");
+    for (const bind of ["tab", "shift+tab"]) {
+      for (const title of bind === "tab" ? tabs : [tabs[0], ...tabs.slice(1).reverse()]) {
+        const view = draw(host.quotaWindow);
+        const labels = words(view.tree);
+        expect(labels.slice(1, labels.indexOf("esc"))).toEqual([
+          ...tabs.slice(0, 3),
+          "Settings",
+          ...tabs.slice(3),
+        ]);
+        expect(activeLabels(view.tree)).toContain(title);
+        host.press("window", bind);
+        view.dispose();
+      }
+    }
+  });
+
   it("shows and copies the newest status report after closing and opening again", async () => {
     const host = fakeHost();
     host.quotaWindow.open("system");
@@ -604,7 +657,7 @@ describe("the OpenCode sidebar while Customize is open", () => {
     return host;
   }
 
-  it("hides once across tab changes and redraws, then restores once on Esc", async () => {
+  it("restores on leaving Customize, hides again on return and restores on Esc", async () => {
     const host = start();
     const hide = host.settings.sidebarShown();
     host.quotaWindow.open("settings");
@@ -612,16 +665,19 @@ describe("the OpenCode sidebar while Customize is open", () => {
     hide();
     const first = draw(host.quotaWindow);
     host.quotaWindow.open("providers");
+    expect(host.dispatch.mock.calls).toEqual([[toggle], [toggle]]);
+    const hideAgain = host.settings.sidebarShown();
     first.dispose();
     const second = draw(host.quotaWindow);
     await flush();
     expect(words(second.tree)).not.toContain("Sidebar hidden.");
     host.quotaWindow.open("settings");
-    expect(host.dispatch).toHaveBeenCalledTimes(1);
+    expect(host.dispatch).toHaveBeenCalledTimes(3);
+    hideAgain();
     host.press("window", "escape");
     second.dispose();
     await flush();
-    expect(host.dispatch.mock.calls).toEqual([[toggle], [toggle]]);
+    expect(host.dispatch.mock.calls).toEqual([[toggle], [toggle], [toggle], [toggle]]);
   });
 
   it("leaves an already hidden sidebar alone and keeps the manual Show sidebar action", () => {
@@ -719,6 +775,8 @@ describe("quota window: the Settings tabs on the keyboard", () => {
   async function openSettings(tab: string, page?: string) {
     const tui = fakeHost();
     stubJsx({ renderables: tui });
+    tui.server.values["system.settingsMenu"] = "classic";
+    await tui.settings.loadSaved();
     tui.quotaWindow.open("settings");
     const windowTree = () => tui.quotaWindow.Slot({ sessionID: "ses_1" });
     // The tab bar shows the tabs around the current one; tab steps on to the others.
@@ -730,6 +788,35 @@ describe("quota window: the Settings tabs on the keyboard", () => {
     await vi.waitFor(() => expect(words(windowTree())).not.toContain("Loading settings…"));
     return { tui, windowTree };
   }
+
+  it.each(["new", "classic"])(
+    "routes search by the %s menu even from shared tabs",
+    async (menu) => {
+      const tui = fakeHost();
+      stubJsx({ renderables: tui });
+      tui.server.values["system.settingsMenu"] = menu;
+      await tui.settings.loadSaved();
+      tui.quotaWindow.open("providers");
+      const tree = () => tui.quotaWindow.Slot({ sessionID: "ses_1" });
+      function jump(query: string, tab: string) {
+        tree();
+        tui.press("window", "/");
+        findAll(tree(), (node) => node.type === "input")[0].props.onInput(query);
+        tree();
+        tui.press("typing", "return");
+        expect(activeLabels(tree())).toContain(tab);
+      }
+      jump("settings menu", "Plugin");
+      expect(litSettingLines(tree())).toEqual(["system.settingsMenu"]);
+      jump("colors.good", menu === "classic" ? "Colors" : "Customize");
+      jump("providers.checking.minIntervalMs", "Providers");
+      jump("sidebar.runsOut", menu === "classic" ? "Layout" : "Customize");
+      if (menu === "classic") expect(activeLabels(tree())).toContain("Sidebar");
+      jump("classic", "Plugin");
+      expect(litSettingLines(tree())).toEqual(["system.settingsMenu"]);
+      expect(tui.saveCalls).toEqual([]);
+    },
+  );
 
   it("filters across pages, moves among hits and jumps to the selected line without editing", async () => {
     const { tui, windowTree } = await openSettings("Colors");
@@ -1011,7 +1098,10 @@ describe("quota window: the Settings tabs on the keyboard", () => {
   });
 
   it("takes the keyboard back after Light or dark gives it to the message box", async () => {
+    vi.useFakeTimers();
     const { tui, windowTree } = await openSettings("Colors");
+    // Let the command's own delayed focus settle before switching the theme.
+    await vi.advanceTimersByTimeAsync(50);
     const windowBox = { type: "box", props: { focusable: true } };
     const messageBox = tui.box();
     await vi.waitFor(() => expect(tui.keyboard.current).toMatchObject(windowBox));
@@ -1019,9 +1109,11 @@ describe("quota window: the Settings tabs on the keyboard", () => {
     tui.dispatch.mockImplementationOnce(() => setTimeout(messageBox.focus, 1));
     clickable(settingLine(windowTree(), "themeMode"), "›").props.onMouseUp();
     expect(tui.dispatch).toHaveBeenCalledWith("theme.switch_mode");
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await vi.advanceTimersByTimeAsync(10);
     expect(tui.keyboard.current).toBe(messageBox);
-    await vi.waitFor(() => expect(tui.keyboard.current).toMatchObject(windowBox));
+    await vi.advanceTimersByTimeAsync(40);
+    expect(tui.keyboard.current).toMatchObject(windowBox);
+    vi.useRealTimers();
   });
 });
 

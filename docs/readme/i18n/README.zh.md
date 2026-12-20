@@ -101,6 +101,8 @@ npx @slkiser/opencode-quota@latest status
 
 在 TUI 中输入 `/quota_settings`，或在 Rune Desktop 中选择 **Settings → Quota**（**Quota Settings**），即可在 1:1 预览中自定义侧边栏的展开和折叠视图、状态行和通知。拖动侧边栏中的提供商、行和分隔线，实时预览配色，还能模拟警告、配额不足和错误。
 
+在 TUI 中，前往 **Plugin → Settings menu** 并选择 **Classic**，即可恢复原来的 **Layout** 和 **Colors** 选项卡。
+
 Quota 会将设置保存到 OpenCode 配置文件夹中的 `opencode-quota/settings.jsonc`，并保留注释。要设置自定义提供商、Claude CLI 路径或导出路径，请直接编辑该文件。
 
 在 `sidebar.providerOrder` 中加入 `"---"` 即可插入分隔线。进度条默认为方头（`blocks`），将 `layout.bar` 改为 `rounded-blocks` 或 `rounded-shades` 即可切换为圆头。终端需使用含圆头字形的 Nerd Font 或打过 Powerline 补丁的字体。 [设置、默认值及其在 TUI 和 Desktop 中的位置](../configuration.md)

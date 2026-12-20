@@ -16,7 +16,7 @@ import {
 import type { JSX } from "@opentui/solid";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import type { QuotaSnapshot } from "../../core/types.js";
-import { searchSettings } from "../../settings/search.js";
+import { pluginSearchItem, searchSettings } from "../../settings/search.js";
 import { columnsOf } from "../../view/columns.js";
 import { DEFAULT_WORDS, fit } from "../../view/format.js";
 import type { Surface, WindowChoice } from "../../view/select.js";
@@ -413,6 +413,8 @@ export function createSettingsEditor(
   const theme = () => api.theme;
   const shown = () => display.shown();
   const server = display.server;
+  const settingsMenu = () =>
+    server.value("system.settingsMenu") === "classic" ? "classic" : "new";
   const dirty = server.dirty;
   const discard = server.discard;
 
@@ -971,17 +973,7 @@ export function createSettingsEditor(
           props.nowMs,
         ),
       );
-      for (const line of props.switches) {
-        items.push({
-          tab: "system",
-          section: "Plugin",
-          title: line.title,
-          description: line.note?.(),
-          key: line.id,
-          id: line.id,
-          value: line.value(),
-        });
-      }
+      items.push(...props.switches.map(pluginSearchItem));
       return items;
     });
     const query = createMemo(() => search()?.query ?? "");
@@ -1002,10 +994,7 @@ export function createSettingsEditor(
     function jump(target = hits()[cursor()]): void {
       if (!target || !search()) return;
       const useStudio =
-        tab() !== "colors" &&
-        !pagesOf(tab() ?? "providers") &&
-        target.tab !== "system" &&
-        target.tab !== "providers";
+        settingsMenu() === "new" && target.tab !== "system" && target.tab !== "providers";
       if (useStudio) {
         const result = searchStudio(studio(), target.tab, target.id, props.snapshot);
         updateStudio(result.studio);
@@ -1236,12 +1225,21 @@ export function createSettingsEditor(
     stopSearch,
     /** A line takes typing, so the window's own keys rest. */
     typing: () => typing() !== undefined,
-    /** A Plugin switch's saved value (`system.exportFile`); undefined until the server answers. */
-    savedSwitch(key: string): boolean | undefined {
-      return server.saved() ? server.value(key) === true : undefined;
+    settingsMenu,
+    /** A Plugin switch's label; undefined until the server answers. */
+    savedSwitch(key: string): string | undefined {
+      if (!server.saved()) return undefined;
+      if (key === "system.settingsMenu") return settingsMenu() === "classic" ? "Classic" : "New";
+      return server.value(key) === true ? "on" : "off";
     },
-    /** Saves a Plugin switch straight away; Plugin has no draft and no Save. */
-    saveSwitch: (key: string, on: boolean): Promise<void> => server.saveNow(key, on),
+    /** Each Plugin control has two values. Save only its next value, leaving the draft alone. */
+    saveSwitch(key: string): Promise<void> {
+      if (key === "system.settingsMenu") {
+        const next = settingsMenu() === "classic" ? "new" : "classic";
+        return server.saveNow(key, next);
+      }
+      return server.saveNow(key, server.value(key) !== true);
+    },
     /** Reads the saved settings again, for Plugin's switches. */
     loadSaved: (): Promise<void> => server.load(),
     /**
@@ -1249,8 +1247,10 @@ export function createSettingsEditor(
      * change stops typing, so the window gets its keys back.
      */
     setTab(next: string | undefined): void {
-      if (tab() === "studio" && next !== "studio" && studio().surface === "toast")
+      if (tab() === "studio" && next !== "studio") {
+        restoreSidebar();
         toasts.closePreview();
+      }
       stopSearch();
       setRevealed(undefined);
       enter({ state: "browse" });
@@ -1264,7 +1264,6 @@ export function createSettingsEditor(
         );
       }
       if (next === undefined) {
-        restoreSidebar();
         updateStudio(studioFor());
         discard();
         setConfirming(false);

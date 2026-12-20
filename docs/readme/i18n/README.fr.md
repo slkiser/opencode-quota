@@ -101,6 +101,8 @@ Voir [les différences entre les commandes du terminal](../troubleshooting.md#te
 
 Ouvrez `/quota_settings` dans la TUI ou **Settings → Quota** (**Quota Settings**) dans Rune Desktop pour personnaliser la barre latérale dépliée ou repliée, la ligne d’état et les notifications dans un aperçu à taille réelle. Faites glisser les fournisseurs, les lignes et les séparateurs de la barre latérale, testez les couleurs en direct et simulez des avertissements, un quota faible ou des erreurs.
 
+Dans la TUI, choisissez **Classic** sous **Plugin → Settings menu** pour retrouver les onglets **Layout** et **Colors**.
+
 Quota enregistre les paramètres dans `opencode-quota/settings.jsonc` du dossier de configuration d’OpenCode et conserve vos commentaires. Modifiez directement le fichier pour définir les fournisseurs personnalisés, le chemin de Claude CLI ou le chemin d’export.
 
 Ajoutez `"---"` à `sidebar.providerOrder` pour insérer un séparateur. Pour arrondir les extrémités des barres, passez de `blocks` (bouts carrés par défaut) à `rounded-blocks` ou `rounded-shades` dans `layout.bar`. Dans le terminal, utilisez une Nerd Font ou une police adaptée à Powerline avec des glyphes arrondis. [Paramètres, valeurs par défaut et emplacement dans la TUI et Desktop](../configuration.md)
