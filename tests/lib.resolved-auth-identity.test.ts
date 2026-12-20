@@ -269,9 +269,16 @@ describe("resolved-auth identity", () => {
           "-EncodedCommand",
           expect.any(String),
         ]);
-        expect(Buffer.from(args.at(-1), "base64").toString("utf16le")).toContain(
-          "$stream.GetAccessControl()",
+        const script = Buffer.from(args.at(-1), "base64").toString("utf16le");
+        expect(script).toContain("$stream.GetAccessControl()");
+        expect(script).toContain(
+          "[int]$ace.AceFlags -band [int][Security.AccessControl.AceFlags]::InheritOnly",
         );
+        for (const target of ["$parent.FullName", "$target", "$directory", "$path"]) {
+          expect(script).toContain(
+            `[int][IO.File]::GetAttributes(${target}) -band [int][IO.FileAttributes]::ReparsePoint`,
+          );
+        }
         expect(options).toMatchObject({ windowsHide: true, timeout: 15_000 });
       }
       for (const { value } of execute.mock.results) expect(value.stdin.end).toHaveBeenCalledOnce();

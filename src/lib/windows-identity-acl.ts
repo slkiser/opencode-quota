@@ -19,7 +19,7 @@ $kind = $env:QUOTA_ACL_KIND
 # Only the directory-only diagnostic can return exception text. It never touches a key.
 trap {
   if ($kind -eq 'directory') {
-    @{ failure = $_.Exception.Message } | ConvertTo-Json -Compress
+    @{ failure = "line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)" } | ConvertTo-Json -Compress
     exit 0
   }
   exit 1
@@ -30,7 +30,7 @@ $trusted = @($user.Value, '${SYSTEM}', '${ADMINISTRATORS}')
 $root = [IO.Path]::GetPathRoot($path)
 if ($root -notmatch '^[A-Za-z]:\\$') { throw 'Not a local path' }
 $drive = [IO.DriveInfo]::new($root)
-if ($drive.DriveType -ne 'Fixed' -or $drive.DriveFormat -ne 'NTFS') { throw 'Not local NTFS' }
+if ($drive.DriveType -ne [IO.DriveType]::Fixed -or $drive.DriveFormat -ne 'NTFS') { throw 'Not local NTFS' }
 
 function Get-Descriptor($acl) {
   $descriptor = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
@@ -46,7 +46,7 @@ for ($parent = [IO.Directory]::GetParent($directory); $parent; $parent = $parent
 $ancestorMask = 0
 foreach ($parent in $ancestors) {
   if (!$parent.Exists -and $kind -ne 'file') { $null = $parent.Create() }
-  if ([IO.File]::GetAttributes($parent.FullName) -band [IO.FileAttributes]::ReparsePoint) { throw 'Redirected path' }
+  if ([int][IO.File]::GetAttributes($parent.FullName) -band [int][IO.FileAttributes]::ReparsePoint) { throw 'Redirected path' }
   $descriptor = Get-Descriptor ([IO.Directory]::GetAccessControl($parent.FullName))
   # An owner can rewrite the DACL. Windows also uses TrustedInstaller as a system
   # directory owner. Its access rules are still checked like any other SID's.
@@ -55,12 +55,14 @@ foreach ($parent in $ancestors) {
     throw 'Untrusted ancestor owner'
   }
   foreach ($ace in $descriptor.DiscretionaryAcl) {
+    if ($ace -isnot [Security.AccessControl.QualifiedAce]) { throw 'Unexpected ancestor rule' }
+    # Windows PowerShell 5.1 cannot bit-mask byte-backed AceFlags directly.
     # Inherit-only grants apply further down the path, where we check the actual child DACL.
-    if ($ace.AceFlags -band [Security.AccessControl.AceFlags]::InheritOnly) { continue }
-    if ($ace.AceQualifier -eq 'AccessDenied') { continue }
-    if ($ace.AceQualifier -ne 'AccessAllowed') { throw 'Unexpected ancestor rule' }
+    if ([int]$ace.AceFlags -band [int][Security.AccessControl.AceFlags]::InheritOnly) { continue }
+    if ($ace.AceQualifier -eq [Security.AccessControl.AceQualifier]::AccessDenied) { continue }
+    if ($ace.AceQualifier -ne [Security.AccessControl.AceQualifier]::AccessAllowed) { throw 'Unexpected ancestor rule' }
     if ($ace.SecurityIdentifier.Value -notin $trusted) {
-      $ancestorMask = $ancestorMask -bor $ace.AccessMask
+      $ancestorMask = [int]$ancestorMask -bor [int]$ace.AccessMask
       if ($ancestorMask -band ${REPLACEMENT_RIGHTS}) { throw 'Replaceable ancestor' }
     }
   }
@@ -72,12 +74,14 @@ function Get-PrivateAcl($target, $acl) {
     throw 'Unsafe key owner or inheritance'
   }
   $allow = foreach ($ace in $descriptor.DiscretionaryAcl) {
-    if ($ace.IsInherited -or $ace.AceType -ne 'AccessAllowed' -or $ace.SecurityIdentifier.Value -notin $trusted) {
+    if ($ace -isnot [Security.AccessControl.QualifiedAce]) { throw 'Unexpected access rule' }
+    if ($ace.IsInherited -or $ace.AceType -ne [Security.AccessControl.AceType]::AccessAllowed -or
+        $ace.SecurityIdentifier.Value -notin $trusted) {
       throw 'Unexpected access rule'
     }
     $ace.SecurityIdentifier.Value
   }
-  $reparse = [bool]([IO.File]::GetAttributes($target) -band [IO.FileAttributes]::ReparsePoint)
+  $reparse = [bool]([int][IO.File]::GetAttributes($target) -band [int][IO.FileAttributes]::ReparsePoint)
   if ($reparse -or $user.Value -notin @($allow)) { throw 'Unsafe key storage' }
   return @{
     user = $user.Value
@@ -93,10 +97,12 @@ if ($kind -ne 'file') {
   $security = [Security.AccessControl.DirectorySecurity]::new()
   $security.SetAccessRuleProtection($true, $false)
   $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
-    $user, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+    $user, [Security.AccessControl.FileSystemRights]::FullControl,
+    [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit',
+    [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow))
   $null = [IO.Directory]::CreateDirectory($directory, $security)
 }
-if ([IO.File]::GetAttributes($directory) -band [IO.FileAttributes]::ReparsePoint) { throw 'Redirected key directory' }
+if ([int][IO.File]::GetAttributes($directory) -band [int][IO.FileAttributes]::ReparsePoint) { throw 'Redirected key directory' }
 $result = @{ directory = Get-PrivateAcl $directory ([IO.Directory]::GetAccessControl($directory)) }
 
 if ($kind -eq 'temporary') {
@@ -104,7 +110,8 @@ if ($kind -eq 'temporary') {
   # the key, then flush it to disk before Node publishes the hard link.
   $security = [Security.AccessControl.FileSecurity]::new()
   $security.SetAccessRuleProtection($true, $false)
-  $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($user, 'FullControl', 'Allow'))
+  $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+    $user, [Security.AccessControl.FileSystemRights]::FullControl, [Security.AccessControl.AccessControlType]::Allow))
   $stream = [IO.FileStream]::new($path, [IO.FileMode]::CreateNew,
     [Security.AccessControl.FileSystemRights]'Read, Write, Synchronize', [IO.FileShare]::None,
     4096, [IO.FileOptions]::None, $security)
@@ -121,8 +128,8 @@ if ($kind -eq 'temporary') {
     $stream.Dispose()
   }
 } elseif ($kind -eq 'file') {
-  if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { throw 'Redirected key file' }
-  $stream = [IO.File]::Open($path, 'Open', 'Read', 'Read')
+  if ([int][IO.File]::GetAttributes($path) -band [int][IO.FileAttributes]::ReparsePoint) { throw 'Redirected key file' }
+  $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
   try {
     $result.file = Get-PrivateAcl $path ($stream.GetAccessControl())
     if ($stream.Length -gt 128) { throw 'Invalid key length' }
