@@ -137,7 +137,6 @@ async function protectIdentityKeyDirectory(directory: string): Promise<boolean> 
 async function writeTemporaryIdentityKey(path: string, key: Buffer): Promise<void> {
   const handle = await open(path, "wx", 0o600);
   try {
-    if (process.platform === "win32") await checkWindowsIdentityAcl(path, "temporary");
     await handle.writeFile(`${RESOLVED_AUTH_KEY_PREFIX}${key.toString("base64url")}\n`, "utf8");
     await handle.sync();
   } finally {
@@ -152,7 +151,6 @@ async function createOrReadIdentityKey(path: string): Promise<Buffer | null> {
     if (windows) {
       const info = lstatSync(directory, { throwIfNoEntry: false });
       if (info && (!info.isDirectory() || info.isSymbolicLink())) return null;
-      await checkWindowsIdentityAcl(directory, "directory");
     } else {
       await mkdir(directory, { recursive: true, mode: 0o700 });
       if (!(await protectIdentityKeyDirectory(directory))) return null;
@@ -161,11 +159,14 @@ async function createOrReadIdentityKey(path: string): Promise<Buffer | null> {
     const existing = await readProtectedIdentityKey(path);
     if (existing) return existing;
 
-    const generated = randomBytes(RESOLVED_AUTH_KEY_BYTES);
     const temporaryPath = `${path}.tmp-${process.pid}-${randomBytes(8).toString("hex")}`;
     try {
-      await writeTemporaryIdentityKey(temporaryPath, generated);
-      if (!windows && !(await readProtectedIdentityKey(temporaryPath))) return null;
+      if (windows) {
+        await checkWindowsIdentityAcl(temporaryPath, "temporary");
+      } else {
+        await writeTemporaryIdentityKey(temporaryPath, randomBytes(RESOLVED_AUTH_KEY_BYTES));
+        if (!(await readProtectedIdentityKey(temporaryPath))) return null;
+      }
 
       try {
         await link(temporaryPath, path);

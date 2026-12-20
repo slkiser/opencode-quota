@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useOpencodeFolders } from "./helpers/opencode-folders.js";
@@ -27,15 +27,27 @@ const SAFE_ACL = {
 function mockWindowsAcl(report: (kind: string) => object = () => SAFE_ACL) {
   Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
   vi.stubEnv("SystemRoot", "C:\\Windows");
-  const execute = vi.fn(async (_exe, _args, { env }) => {
+  const execute = vi.fn((_exe, _args, { env }, callback) => {
     const { QUOTA_ACL_KIND: kind, QUOTA_ACL_PATH: path } = env;
-    if (kind === "directory") mkdirSync(path, { recursive: true });
-    const key = kind === "file" ? readFileSync(path, "utf8") : undefined;
-    return { stdout: JSON.stringify({ key, ...report(kind) }) };
+    const directory = kind === "directory" ? path : dirname(path);
+    const end = vi.fn();
+    queueMicrotask(() => {
+      try {
+        mkdirSync(directory, { recursive: true });
+        const folder = report("directory");
+        if (kind === "temporary") {
+          writeFileSync(path, `v1:${randomBytes(32).toString("base64url")}\n`, { flag: "wx" });
+        }
+        const key = kind === "file" ? readFileSync(path, "utf8") : undefined;
+        const file = kind === "directory" ? undefined : { key, ...report(kind) };
+        callback(null, JSON.stringify({ directory: folder, file }), "");
+      } catch (error) {
+        callback(error, "", "sensitive subprocess error");
+      }
+    });
+    return { stdin: { end } };
   });
-  vi.doMock("node:child_process", () => ({
-    execFile: Object.assign(vi.fn(), { [promisify.custom]: execute }),
-  }));
+  vi.doMock("node:child_process", () => ({ execFile: execute }));
   return execute;
 }
 
@@ -246,13 +258,30 @@ describe("resolved-auth identity", () => {
         /^v1:[A-Za-z0-9_-]{43}\n$/u,
       );
       const calls = execute.mock.calls.length;
-      expect(calls).toBeGreaterThan(0);
+      expect(calls).toBe(2);
+      for (const [, args, options] of execute.mock.calls) {
+        expect(args).toEqual([
+          "-NoLogo",
+          "-NoProfile",
+          "-NonInteractive",
+          "-InputFormat",
+          "None",
+          "-EncodedCommand",
+          expect.any(String),
+        ]);
+        expect(Buffer.from(args.at(-1), "base64").toString("utf16le")).toContain(
+          "$stream.GetAccessControl()",
+        );
+        expect(options).toMatchObject({ windowsHide: true, timeout: 15_000 });
+      }
+      for (const { value } of execute.mock.results) expect(value.stdin.end).toHaveBeenCalledOnce();
       expect(await derive(identity)).toBe(first);
       expect(identity.isResolvedAuthIdentityKeyDurable()).toBe(true);
       expect(execute).toHaveBeenCalledTimes(calls);
       identity.__resetResolvedAuthIdentityForTests();
       expect(await derive(identity)).toBe(first);
       expect(identity.isResolvedAuthIdentityKeyDurable()).toBe(true);
+      expect(execute).toHaveBeenCalledTimes(calls + 1);
       vi.stubEnv("XDG_STATE_HOME", join(TEST_RUNTIME_ROOT, "other"));
       expect(identity.isResolvedAuthIdentityKeyDurable()).toBe(false);
       expect(await derive(identity)).not.toBe(first);
@@ -322,6 +351,26 @@ describe("resolved-auth identity", () => {
     expect(execute.mock.calls[0]?.[2].timeout).toBe(15_000);
   });
 
+  it("accepts a single explicit user access rule for both directory and file", async () => {
+    mockWindowsAcl(() => ({ ...SAFE_ACL, allow: [WINDOWS_USER] }));
+    const identity = await import("../src/lib/resolved-auth-identity.js");
+    const first = await derive(identity);
+    expect(identity.isResolvedAuthIdentityKeyDurable()).toBe(true);
+    identity.__resetResolvedAuthIdentityForTests();
+    expect(await derive(identity)).toBe(first);
+    expect(identity.isResolvedAuthIdentityKeyDurable()).toBe(true);
+  });
+
+  it("does not expose the PowerShell command or its stderr when execution fails", async () => {
+    mockWindowsAcl(() => {
+      throw new Error("Command failed with sensitive subprocess error");
+    });
+    const { checkWindowsIdentityAcl } = await import("../src/lib/windows-identity-acl.js");
+    await expect(checkWindowsIdentityAcl(TEST_RUNTIME_ROOT, "directory")).rejects.toThrow(
+      /^Windows ACL command failed$/u,
+    );
+  });
+
   it("uses only the Windows key read from the verified handle, without reopening the path", async () => {
     let verified: string | undefined;
     mockWindowsAcl((kind) =>
@@ -388,8 +437,13 @@ describe("resolved-auth identity", () => {
       const identity = await import("../src/lib/resolved-auth-identity.js");
       const first = await derive(identity);
       expect(first).toMatch(RESOLVED_AUTH_IDENTITY_PATTERN);
-      expect(identity.isResolvedAuthIdentityKeyDurable()).toBe(true);
       const path = identity.getResolvedAuthIdentityKeyPath();
+      if (!identity.isResolvedAuthIdentityKeyDurable()) {
+        // Surface directory errors directly, without including any key material.
+        const { checkWindowsIdentityAcl } = await import("../src/lib/windows-identity-acl.js");
+        await checkWindowsIdentityAcl(dirname(path), "directory");
+      }
+      expect(identity.isResolvedAuthIdentityKeyDurable()).toBe(true);
       const raw = await readFile(path, "utf8");
       expect(raw).toMatch(/^v1:[A-Za-z0-9_-]{43}\n$/u);
       identity.__resetResolvedAuthIdentityForTests();

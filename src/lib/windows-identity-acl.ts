@@ -1,11 +1,9 @@
 import { execFile } from "node:child_process";
 import { lstatSync } from "node:fs";
-import { join } from "node:path";
-import { promisify } from "node:util";
+import { dirname, join } from "node:path";
 
 import { isRecord } from "./json-guards.js";
 
-const execute = promisify(execFile);
 const SYSTEM = "S-1-5-18";
 const ADMINISTRATORS = "S-1-5-32-544";
 // FILE_DELETE_CHILD, DELETE, WRITE_DAC, WRITE_OWNER, GENERIC_ALL. CreateFiles
@@ -18,6 +16,15 @@ const WINDOWS_ACL = String.raw`
 $ErrorActionPreference = 'Stop'
 $path = $env:QUOTA_ACL_PATH
 $kind = $env:QUOTA_ACL_KIND
+# Only the directory-only diagnostic can return exception text. It never touches a key.
+trap {
+  if ($kind -eq 'directory') {
+    @{ failure = $_.Exception.Message } | ConvertTo-Json -Compress
+    exit 0
+  }
+  exit 1
+}
+$directory = if ($kind -eq 'directory') { $path } else { [IO.Path]::GetDirectoryName($path) }
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
 $trusted = @($user.Value, '${SYSTEM}', '${ADMINISTRATORS}')
 $root = [IO.Path]::GetPathRoot($path)
@@ -33,12 +40,12 @@ function Get-Descriptor($acl) {
 
 # Check from the drive root down before trusting or creating each child.
 $ancestors = [Collections.Generic.Stack[IO.DirectoryInfo]]::new()
-for ($parent = [IO.Directory]::GetParent($path); $parent; $parent = $parent.Parent) {
+for ($parent = [IO.Directory]::GetParent($directory); $parent; $parent = $parent.Parent) {
   $ancestors.Push($parent)
 }
 $ancestorMask = 0
 foreach ($parent in $ancestors) {
-  if (!$parent.Exists -and $kind -eq 'directory') { $null = $parent.Create() }
+  if (!$parent.Exists -and $kind -ne 'file') { $null = $parent.Create() }
   if ([IO.File]::GetAttributes($parent.FullName) -band [IO.FileAttributes]::ReparsePoint) { throw 'Redirected path' }
   $descriptor = Get-Descriptor ([IO.Directory]::GetAccessControl($parent.FullName))
   # An owner can rewrite the DACL. Windows also uses TrustedInstaller as a system
@@ -59,34 +66,7 @@ foreach ($parent in $ancestors) {
   }
 }
 
-if ($kind -eq 'directory') {
-  $security = [Security.AccessControl.DirectorySecurity]::new()
-  $security.SetAccessRuleProtection($true, $false)
-  $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
-    $user, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
-  $null = [IO.Directory]::CreateDirectory($path, $security)
-}
-
-if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { throw 'Reparse point' }
-if ($kind -eq 'temporary') {
-  # The caller holds a newly created, empty file inside the verified directory.
-  $security = [Security.AccessControl.FileSecurity]::new()
-  $security.SetAccessRuleProtection($true, $false)
-  $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($user, 'FullControl', 'Allow'))
-  [IO.File]::SetAccessControl($path, $security)
-}
-
-$stream = $null
-try {
-  if ($kind -eq 'file') {
-    # Deny writers and deletion while checking and reading this exact file.
-    $stream = [IO.File]::Open($path, 'Open', 'Read', 'Read')
-    $acl = $stream.GetAccessControl()
-  } elseif ($kind -eq 'directory') {
-    $acl = [IO.Directory]::GetAccessControl($path)
-  } else {
-    $acl = [IO.File]::GetAccessControl($path)
-  }
+function Get-PrivateAcl($target, $acl) {
   $descriptor = Get-Descriptor $acl
   if (!$acl.AreAccessRulesProtected -or $descriptor.Owner.Value -notin @($user.Value, '${ADMINISTRATORS}')) {
     throw 'Unsafe key owner or inheritance'
@@ -97,49 +77,111 @@ try {
     }
     $ace.SecurityIdentifier.Value
   }
-  $reparse = [bool]([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint)
+  $reparse = [bool]([IO.File]::GetAttributes($target) -band [IO.FileAttributes]::ReparsePoint)
   if ($reparse -or $user.Value -notin @($allow)) { throw 'Unsafe key storage' }
-  $result = @{
+  return @{
     user = $user.Value
     owner = $descriptor.Owner.Value
     protected = $acl.AreAccessRulesProtected
     reparse = $reparse
-    allow = @($allow)
+    allow = [string[]]@($allow)
     ancestorMask = $ancestorMask
   }
-  if ($stream) {
+}
+
+if ($kind -ne 'file') {
+  $security = [Security.AccessControl.DirectorySecurity]::new()
+  $security.SetAccessRuleProtection($true, $false)
+  $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+    $user, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+  $null = [IO.Directory]::CreateDirectory($directory, $security)
+}
+if ([IO.File]::GetAttributes($directory) -band [IO.FileAttributes]::ReparsePoint) { throw 'Redirected key directory' }
+$result = @{ directory = Get-PrivateAcl $directory ([IO.Directory]::GetAccessControl($directory)) }
+
+if ($kind -eq 'temporary') {
+  # CreateNew with an explicit protected DACL. Verify the handle before generating
+  # the key, then flush it to disk before Node publishes the hard link.
+  $security = [Security.AccessControl.FileSecurity]::new()
+  $security.SetAccessRuleProtection($true, $false)
+  $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($user, 'FullControl', 'Allow'))
+  $stream = [IO.FileStream]::new($path, [IO.FileMode]::CreateNew,
+    [Security.AccessControl.FileSystemRights]'Read, Write, Synchronize', [IO.FileShare]::None,
+    4096, [IO.FileOptions]::None, $security)
+  try {
+    $result.file = Get-PrivateAcl $path ($stream.GetAccessControl())
+    $bytes = [byte[]]::new(32)
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+    $key = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+','-').Replace('/','_')
+    $data = [Text.Encoding]::ASCII.GetBytes('v1:' + $key + [char]10)
+    $stream.Write($data, 0, $data.Length)
+    $stream.Flush($true)
+  } finally {
+    $stream.Dispose()
+  }
+} elseif ($kind -eq 'file') {
+  if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { throw 'Redirected key file' }
+  $stream = [IO.File]::Open($path, 'Open', 'Read', 'Read')
+  try {
+    $result.file = Get-PrivateAcl $path ($stream.GetAccessControl())
     if ($stream.Length -gt 128) { throw 'Invalid key length' }
     $reader = [IO.StreamReader]::new($stream)
-    try { $result.key = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    try { $result.file.key = $reader.ReadToEnd() } finally { $reader.Dispose() }
+  } finally {
+    $stream.Dispose()
   }
-  $result | ConvertTo-Json -Compress
-} finally {
-  if ($stream) { $stream.Dispose() }
 }
+$result | ConvertTo-Json -Depth 4 -Compress
 `;
 
-/** Only a verified file returns key material. Never log subprocess output or errors. */
-export async function checkWindowsIdentityAcl(
-  path: string,
-  kind: "directory" | "temporary" | "file",
-): Promise<string | undefined> {
+const ENCODED_WINDOWS_ACL = Buffer.from(WINDOWS_ACL, "utf16le").toString("base64");
+
+type Target = "directory" | "temporary" | "file";
+
+function runWindowsAcl(path: string, kind: Target): Promise<string> {
   const root = process.env.SystemRoot;
   if (!root) throw new Error("Missing Windows system root");
-  const { stdout } = await execute(
-    join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-    ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", WINDOWS_ACL],
-    {
-      env: { ...process.env, QUOTA_ACL_PATH: path, QUOTA_ACL_KIND: kind },
-      encoding: "utf8",
-      windowsHide: true,
-      timeout: 15_000,
-    },
-  );
-  const result: unknown = JSON.parse(stdout);
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+      [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-InputFormat",
+        "None",
+        "-EncodedCommand",
+        ENCODED_WINDOWS_ACL,
+      ],
+      {
+        env: { ...process.env, QUOTA_ACL_PATH: path, QUOTA_ACL_KIND: kind },
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 15_000,
+      },
+      (error, stdout) => {
+        // execFile errors can include stderr. Never propagate the command or its output.
+        if (error)
+          reject(
+            new Error(error.killed ? "Windows ACL check timed out" : "Windows ACL command failed"),
+          );
+        else resolve(stdout);
+      },
+    );
+    child.stdin?.end();
+  });
+}
+
+function verifyAcl(
+  path: string,
+  directory: boolean,
+  result: unknown,
+): asserts result is Record<string, unknown> {
   const info = lstatSync(path);
   if (
     info.isSymbolicLink() ||
-    !(kind === "directory" ? info.isDirectory() : info.isFile()) ||
+    !(directory ? info.isDirectory() : info.isFile()) ||
     !isRecord(result) ||
     result.reparse !== false ||
     result.protected !== true ||
@@ -155,8 +197,29 @@ export async function checkWindowsIdentityAcl(
   ) {
     throw new Error("Unprotected Windows identity key storage");
   }
+}
+
+/** Verify the directory in the same process that creates or reads the key. */
+export async function checkWindowsIdentityAcl(
+  path: string,
+  kind: Target,
+): Promise<string | undefined> {
+  const stdout = await runWindowsAcl(path, kind);
+  let result: unknown;
+  try {
+    result = JSON.parse(stdout);
+  } catch {
+    throw new Error("Invalid Windows ACL response");
+  }
+  if (!isRecord(result)) throw new Error("Missing Windows ACL response");
+  if (kind === "directory" && typeof result.failure === "string") {
+    throw new Error(`Windows directory check failed: ${result.failure}`);
+  }
+  verifyAcl(kind === "directory" ? path : dirname(path), true, result.directory);
+  if (kind === "directory") return;
+  verifyAcl(path, false, result.file);
   if (kind === "file") {
-    if (typeof result.key !== "string") throw new Error("Missing Windows identity key");
-    return result.key;
+    if (typeof result.file.key !== "string") throw new Error("Missing Windows identity key");
+    return result.file.key;
   }
 }
