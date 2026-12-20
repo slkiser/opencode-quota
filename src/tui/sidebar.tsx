@@ -24,7 +24,7 @@ export type SurfaceEditing = {
   sidebarShown(): () => void;
   sidebarOnScreen(): boolean;
   studioSurface?(): Surface | undefined;
-  measureSurface?(surface: "sidebar" | "statusLine", width: number): void;
+  measureSurface?(surface: "sidebar" | "statusLine" | "above", width: number): void;
   /** The Settings tab of `surface` is open. */
   tabOpen(surface: Surface): boolean;
 };

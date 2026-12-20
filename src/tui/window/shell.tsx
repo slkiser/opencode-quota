@@ -212,6 +212,7 @@ export type QuotaWindow = {
    */
   open(tab: WindowTab | "settings"): void;
   openUsage(choice: UsageChoice): void;
+  isOpen(): boolean;
   /** The `session.composer.top` slot. */
   Slot(props: { sessionID: string }): JSX.Element;
 };
@@ -750,6 +751,7 @@ export function createQuotaWindow(
 
   return {
     open,
+    isOpen: () => tab() !== undefined,
     openUsage: (choice) => open("usage", choice),
     Slot: (props) => (
       <Show when={tab() !== undefined}>

@@ -251,6 +251,9 @@ export const FIELDS: readonly Field[] = [
   field("statusLine.home", "At the bottom of Home", SHOW.onOff, {
     note: "even when the message-box line is off",
   }),
+  field("statusLine.position", "Position", (value) =>
+    value === "above" ? "Above input" : "Below input",
+  ),
   field("statusLine.detail", "Show", SHOW.detail, { group: "What it shows" }),
   runsOutField("statusLine", "after the provider"),
   field("statusLine.width", "Width", SHOW.width, {

@@ -804,7 +804,7 @@ describe("quota window: the Settings tabs on the keyboard", () => {
     },
     {
       page: "Status line",
-      toggle: "   [x] Show the quota line under the message box",
+      toggle: "   [x] Show the quota status line",
       heading: " When it shows",
       line: "Next to the sidebar",
     },
@@ -1581,6 +1581,33 @@ describe("Customize in the mounted Settings window", () => {
     expect(host.display.shown().sidebar.hidden).toEqual([]);
     dropAt(50);
     expect(host.display.shown().sidebar.hidden).toEqual(["a"]);
+  });
+  it("previews each position at its own width and discards the draft", async () => {
+    const { host, tree, use } = await openStudio();
+    use("tab:statusLine");
+    const preview = () => {
+      const frame = findAll(tree(), (node) => node.props?.id === "quota-studio-preview")[0]!;
+      return findAll(
+        frame,
+        (node) => node.type === "text" && typeof node.props.width === "number",
+      )[0]!.props.width;
+    };
+    host.settings.measureSurface("statusLine", 25);
+    expect(preview()).toBe(25);
+    expect(words(settingLine(tree(), "statusLine.position")).join(" ")).toContain("Below input");
+    use("statusLine.position");
+    expect(host.display.shown().statusLine.position).toBe("above");
+    expect(preview()).toBeGreaterThan(25);
+    host.settings.measureSurface("above", 60);
+    host.settings.measureSurface("statusLine", 24);
+    expect(preview()).toBe(60);
+    use("statusLine.position");
+    expect(preview()).toBe(24);
+    use("statusLine.position");
+    host.press("window", "escape");
+    host.press("confirmClose", "d");
+    expect(host.display.shown().statusLine.position).toBe("below");
+    expect(host.saveCalls).toEqual([]);
   });
   it("allows a status mock wider than 60 cells up to the measured line and frame width", async () => {
     const { host, tree, use } = await openStudio();

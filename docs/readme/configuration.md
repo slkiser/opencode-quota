@@ -38,7 +38,7 @@ Nest the keys in the file:
 ## TUI surfaces
 
 - **Sidebar:** the `Quota` panel in a session's sidebar. Click its title to collapse it to one line per provider (**Collapsed**).
-- **Status line:** under the message box when no sidebar panel with quota is on screen. **Next to sidebar** on its page shows it there too.
+- **Status line:** shown when no sidebar panel with quota is on screen. In **Customize → Status line → Position**, choose **Below input** (default) or **Above input** for a full row that can fit more accounts. **Next to sidebar** on its page shows it there too.
 - **Toasts:** after compaction, when every provider fails, and after a reply once a shown limit is getting low.
 
 In OpenCode Desktop (`2.6.0+`, experimental), the command palette opens **Quota** on **Limits**, **Quota Usage** on **Cost**, and **Quota Settings** on the settings page. **Cost** and **Tokens** show daily charts and breakdowns by model, provider or day. Choose a date range for all sessions, or count a whole session with or without its subagents. Select a model for its cache hit rate and price per million tokens.
@@ -63,6 +63,7 @@ In `sidebar.providerOrder`, add `"---"` wherever you want a divider in the expan
 | `sidebar.sessionTokens`, `toast.sessionTokens` | `true` | Show the session tokens line. |
 | `sidebar.names`, `toast.names` | `{}` | Row ids mapped to names. The collapsed sidebar, status line and Limits tab use the sidebar's. |
 | `collapsed.window`, `statusLine.window` | `{}` | Provider ids, and `"*"` for all providers, mapped to `lowest`, `rpm`, `hour`, `five_hour`, `session`, `day`, `week`, `month`, `year`, `mcp`, or `code_review`. A provider's own entry wins over `"*"`. Missing means lowest left. |
+| `statusLine.position` | `"below"` | TUI sessions only. `"below"` shares the footer with the folder name. `"above"` uses a separate row above the input. Home and Desktop keep their own layouts. |
 | `statusLine.withSidebar` | `false` | The terminal's: also show the status line while a sidebar panel shows quota. |
 | `statusLine.withSidePanel` | `true` | Desktop's: also show the bottom strip while the Quota tab shows in the side panel. `false` hides it then. |
 | `statusLine.composerPill` | `true` | Desktop's: show the pill above the message box. `false` hides only the pill; the bottom strip stays. |

@@ -61,7 +61,7 @@ opencode plugin add @slkiser/opencode-quota
 
 ## 功能
 
-- **TUI** — 側邊欄面板、訊息輸入框下方的狀態列、通知和 `/quota` 視窗。
+- **TUI** — 側邊欄面板、訊息輸入框下方或上方的狀態列、通知和 `/quota` 視窗。
 - **Desktop** （實驗性，OpenCode `2.6.0+`）— 在側邊面板、標題列、輸入框、底部狀態列和通知中查看額度上限。也可以查看每日用量並修改設定。
 - **Web** — `/quota`、`/quota_usage` 和 `/quota_status` 會在聊天中貼出報告。AI 看不到這些報告。
 - **終端機** — 即使已關閉 OpenCode，也能查看配額。

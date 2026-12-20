@@ -74,7 +74,7 @@ export function createStudio(props: {
   snapshot: () => QuotaSnapshot | undefined;
   scroll: () => ScrollBoxRenderable | undefined;
   width: () => number;
-  measured: () => { sidebar: number; statusLine: number };
+  measured: () => { sidebar: number; statusLine: number; above: number };
   now: () => number;
   testToast: () => void;
   commands: () => JSX.Element;
@@ -99,12 +99,14 @@ export function createStudio(props: {
   });
   const columns = createMemo(() => {
     const available = Math.max(1, props.width() - 6);
-    const limit = settings().statusLine.width;
+    const { width: limit, position } = settings().statusLine;
+    const above = position === "above";
+    const measured = above ? props.measured().above : props.measured().statusLine;
     const content =
       surface() === "toast"
         ? toastRoom(props.api.renderer.width || props.width())
         : status()
-          ? Math.min(props.measured().statusLine || available, limit ? limit - 1 : available)
+          ? Math.min(measured || available, limit ? limit - (above ? 0 : 1) : available)
           : props.measured().sidebar;
     return studioColumns(props.width(), content);
   });
@@ -312,6 +314,7 @@ export function createStudio(props: {
     if (status()) {
       const on = studio().overflow === "simulate";
       return [
+        ...fields(["statusLine.position"]),
         {
           id: "overflow",
           label: "Overflow preview",
@@ -450,8 +453,9 @@ export function createStudio(props: {
     if (!overview()) return [];
     if (status())
       return [
-        ...switches().slice(1),
         switches()[0]!,
+        ...switches().slice(2),
+        switches()[1]!,
         ...fields([
           "statusLine.withSidebar",
           "statusLine.home",
