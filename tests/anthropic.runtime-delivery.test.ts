@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { QuotaSnapshot } from "../src/core/types.js";
 import type { AnthropicQuotaResult } from "../src/lib/anthropic.js";
+import { deriveResolvedAuthIdentity } from "../src/lib/resolved-auth-identity.js";
 import { anthropicProvider } from "../src/providers/anthropic.js";
 import { createQuotaClient } from "../src/tui/client.js";
 import { useOpencodeFolders } from "./helpers/opencode-folders.js";
@@ -121,11 +122,15 @@ describe("Anthropic runtime delivery", () => {
     credentials.available.mockReset().mockResolvedValue(true);
     credentials.cli.mockReset().mockResolvedValue(cliQuota(40));
     credentials.oauth.mockReset().mockResolvedValue(quota(90));
-    credentials.identity
-      .mockReset()
-      .mockImplementation(async (logins: unknown[]) =>
-        logins.length ? "opencode-account-A" : null,
-      );
+    credentials.identity.mockReset().mockImplementation(async (logins: unknown[]) =>
+      // Like the real login, resolve key durability before the store chooses its cache key.
+      logins.length
+        ? deriveResolvedAuthIdentity({
+            providerId: "anthropic",
+            principal: { kind: "stable-id", value: "opencode-account-A" },
+          })
+        : null,
+    );
     writePluginTestSettings(folders.configDir, {
       providers: { checking: { minIntervalMs: 60_000 } },
     });

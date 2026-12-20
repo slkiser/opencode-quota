@@ -2,7 +2,7 @@
  * OpenCode loads the plugin again many times an hour: every module starts afresh and a new store
  * reads the snapshot file the last one wrote. Through the real Claude provider, a temp
  * `opencode.db` and fake HTTP, the new instance sends no usage request before the last check's
- * wait has passed. A login that can't be saved (as on Windows) restores only its check times.
+ * wait has passed. A login that can't be saved restores only its check times.
  */
 
 import { join } from "node:path";
@@ -18,7 +18,7 @@ const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 const START_MS = Date.parse("2026-10-10T12:00:00.000Z");
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
-const POSIX_IDENTITY_STORAGE = process.platform !== "win32" && typeof process.getuid === "function";
+const IDENTITY_STORAGE = process.platform === "win32" || typeof process.getuid === "function";
 
 const world = useProviderWorld();
 const cleanups: Array<() => unknown> = [];
@@ -59,8 +59,17 @@ function rateLimited(retryAfterSeconds: number): Response {
   return new Response("{}", { status: 429, headers: { "Retry-After": `${retryAfterSeconds}` } });
 }
 
-/** As on Windows: no protected key file, so no login identity is saved. */
+/** No protected key file, so no login identity is saved. */
 function withoutIdentityStorage(): void {
+  if (process.platform === "win32") {
+    vi.doMock("../src/lib/windows-identity-acl.js", () => ({
+      checkWindowsIdentityAcl() {
+        throw new Error("ACL verification failed");
+      },
+    }));
+    cleanups.push(() => vi.doUnmock("../src/lib/windows-identity-acl.js"));
+    return;
+  }
   const getuid = process.getuid;
   Object.defineProperty(process, "getuid", { value: undefined, configurable: true });
   cleanups.push(() => {
@@ -153,13 +162,13 @@ it("keeps a longer configured interval on polls, turns and retries", async () =>
 
 describe.each([
   { login: "a saved login", saved: true },
-  { login: "a login that can't be saved (as on Windows)", saved: false },
+  { login: "a login that can't be saved", saved: false },
 ])("after a reload, with $login", ({ saved }) => {
   beforeEach(() => {
     if (!saved) withoutIdentityStorage();
   });
 
-  it.runIf(!saved || POSIX_IDENTITY_STORAGE)(
+  it.runIf(!saved || IDENTITY_STORAGE)(
     "sends no usage request within the check interval of the last check",
     async () => {
       usageReply = usage;
@@ -186,7 +195,7 @@ describe.each([
     },
   );
 
-  it.runIf(!saved || POSIX_IDENTITY_STORAGE).each([0, 240, 600, 3600])(
+  it.runIf(!saved || IDENTITY_STORAGE).each([0, 240, 600, 3600])(
     "waits out both the floor and a Retry-After of %i seconds",
     async (seconds) => {
       const dueAt = START_MS + Math.max(5 * MINUTE, seconds * SECOND);
@@ -218,7 +227,7 @@ describe.each([
     },
   );
 
-  it.runIf(!saved || POSIX_IDENTITY_STORAGE)(
+  it.runIf(!saved || IDENTITY_STORAGE)(
     "waits out the error backoff after failures in a row",
     async () => {
       // The first three waits (1, 2, 4 minutes) are raised to the provider's minimum.
