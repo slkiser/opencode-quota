@@ -45,6 +45,13 @@ import { createProviderAvailabilityContext } from "./helpers/provider-test-harne
 
 vi.mock("child_process", () => ({ execFile: vi.fn() }));
 
+// Keep Windows identities in memory so execFile records only Claude CLI probes.
+vi.mock("../src/lib/windows-identity-acl.js", () => ({
+  checkWindowsIdentityAcl() {
+    throw new Error("Windows identity storage unavailable in Claude CLI tests");
+  },
+}));
+
 vi.mock("fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("fs/promises")>();
   return {
