@@ -212,7 +212,7 @@ describe("GitHub workflows", () => {
     const steps = cleanup.jobs.stale?.steps;
     expect(steps?.map((step) => step.uses)).toEqual([
       "actions/github-script@v9",
-      "actions/stale@v10",
+      "actions/stale@v11.0.0",
     ]);
     expect(steps?.[1]?.with).toMatchObject({
       "only-issue-labels": info,
@@ -852,6 +852,10 @@ describe("GitHub workflows", () => {
       contents: "read",
       issues: "write",
     });
+    expect(checkJob?.steps?.find((step) => step.name === "Checkout repo")?.uses).toBe(
+      "actions/checkout@v7.0.1",
+    );
+    expect(setupNode?.uses).toBe("actions/setup-node@v7.2.0");
     expect(setupNode?.with?.["node-version"]).toBe(22);
     expect(reconcile?.run).toBe(
       "node .github/scripts/check-upstream-plugin-updates.mjs --write-issues",
