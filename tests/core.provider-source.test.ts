@@ -13,6 +13,7 @@ import {
   deriveResolvedAuthIdentity,
   getResolvedAuthIdentityKeyPath,
 } from "../src/lib/resolved-auth-identity.js";
+import * as windowsAcl from "../src/lib/windows-identity-acl.js";
 import type { ProviderFetchResult } from "../src/providers/contract.js";
 import { minimaxChinaCodingPlanProvider } from "../src/providers/minimax-coding-plan.js";
 import { defaultSettings } from "../src/settings/index.js";
@@ -385,12 +386,16 @@ describe("a resolved-auth login on Windows", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     if (originalPlatform) Object.defineProperty(process, "platform", originalPlatform);
     __resetResolvedAuthIdentityForTests();
     registry.providers = [];
   });
 
-  it("is told apart by an in-memory key: a poll within the interval is answered from memory, and only the last check is saved", async () => {
+  it("uses memory when ACL verification fails: a poll within the interval is answered from memory, and only the last check is saved", async () => {
+    vi.spyOn(windowsAcl, "checkWindowsIdentityAcl").mockImplementation(() => {
+      throw new Error("ACL verification failed");
+    });
     const login = { token: "token-one" };
     const fetch = vi.fn(async () =>
       answer({ name: "Z.ai", rows: [percentRow("weekly", "Weekly", 60, { window: "week" })] }),

@@ -1,8 +1,10 @@
 import { createHmac, randomBytes } from "node:crypto";
+import { lstatSync } from "node:fs";
 import { chmod, link, lstat, mkdir, open, readFile, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { getOpencodeRuntimeDirs } from "./opencode-runtime-paths.js";
+import { checkWindowsIdentityAcl } from "./windows-identity-acl.js";
 
 const RESOLVED_AUTH_IDENTITY_VERSION = "resolved-auth-identity-v1";
 const RESOLVED_AUTH_KEY_DIRNAME = "opencode-quota";
@@ -29,34 +31,34 @@ type ResolvedAuthPrincipal =
   | { kind: "stable-id"; value: string }
   | { kind: "credential"; value: string };
 
-let identityKeyPromise: Promise<Buffer | null> | null = null;
+// A failed Windows verification also stays cached: the memory key must not change mid-session.
+const identityKeys = new Map<string, { key: Promise<Buffer | null>; durable: boolean }>();
 
-export function isProtectedResolvedAuthStorageSupported(params: {
+export function isPosixIdentityStorageSupported(params: {
   platform: NodeJS.Platform;
   hasOwnerIdentity: boolean;
 }): boolean {
   return params.platform !== "win32" && params.hasOwnerIdentity;
 }
 
-function canProtectIdentityStorage(): boolean {
-  return isProtectedResolvedAuthStorageSupported({
+function canUsePosixPermissions(): boolean {
+  return isPosixIdentityStorageSupported({
     platform: process.platform,
     hasOwnerIdentity: typeof process.getuid === "function",
   });
 }
 
-/**
- * Whether identities stay the same after a reload: true where the key lives in the protected
- * key file, false where it is held in memory only (Windows, or no owner uid).
- */
+/** True only after loading a verified key for the current state directory. */
 export function isResolvedAuthIdentityKeyDurable(): boolean {
-  return canProtectIdentityStorage();
+  return identityKeys.get(getResolvedAuthIdentityKeyPath())?.durable ?? false;
 }
 
 export function getResolvedAuthIdentityKeyPath(): string {
-  return join(
+  // Windows has no legacy key. Keep its protected ACL separate from the existing
+  // snapshot and external sources directory, which may have inherited permissions.
+  return resolve(
     getOpencodeRuntimeDirs().stateDir,
-    RESOLVED_AUTH_KEY_DIRNAME,
+    process.platform === "win32" ? "opencode-quota-identity" : RESOLVED_AUTH_KEY_DIRNAME,
     RESOLVED_AUTH_KEY_FILENAME,
   );
 }
@@ -74,8 +76,18 @@ function decodeIdentityKey(raw: string): Buffer | null {
 }
 
 async function readProtectedIdentityKey(path: string): Promise<Buffer | null> {
+  if (process.platform === "win32") {
+    const info = lstatSync(path, { throwIfNoEntry: false });
+    if (!info) return null;
+    if (!info.isFile() || info.isSymbolicLink()) throw new Error("Unexpected Windows key path");
+    const raw = await checkWindowsIdentityAcl(path, "file");
+    const key = raw && decodeIdentityKey(raw);
+    if (!key) throw new Error("Invalid Windows identity key");
+    return key;
+  }
+
   try {
-    if (!canProtectIdentityStorage()) return null;
+    if (!canUsePosixPermissions()) return null;
     const uid = process.getuid?.();
     if (uid === undefined) return null;
 
@@ -106,7 +118,7 @@ async function readPublishedIdentityKey(path: string): Promise<Buffer | null> {
 }
 
 async function protectIdentityKeyDirectory(directory: string): Promise<boolean> {
-  if (!canProtectIdentityStorage()) return false;
+  if (!canUsePosixPermissions()) return false;
   const uid = process.getuid?.();
   if (uid === undefined) return false;
 
@@ -132,33 +144,39 @@ async function writeTemporaryIdentityKey(path: string, key: Buffer): Promise<voi
   }
 }
 
-async function createOrReadIdentityKey(): Promise<Buffer | null> {
-  // Where the key file can't be protected, a random key held in memory keeps identities stable
-  // while this plugin instance runs. It is never written to disk.
-  if (!canProtectIdentityStorage()) return randomBytes(RESOLVED_AUTH_KEY_BYTES);
-
-  const path = getResolvedAuthIdentityKeyPath();
-  const directory = join(getOpencodeRuntimeDirs().stateDir, RESOLVED_AUTH_KEY_DIRNAME);
-
+async function createOrReadIdentityKey(path: string): Promise<Buffer | null> {
+  const directory = dirname(path);
+  const windows = process.platform === "win32";
   try {
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-    if (!(await protectIdentityKeyDirectory(directory))) return null;
+    if (windows) {
+      const info = lstatSync(directory, { throwIfNoEntry: false });
+      if (info && (!info.isDirectory() || info.isSymbolicLink())) return null;
+    } else {
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      if (!(await protectIdentityKeyDirectory(directory))) return null;
+    }
 
     const existing = await readProtectedIdentityKey(path);
     if (existing) return existing;
 
-    const generated = randomBytes(RESOLVED_AUTH_KEY_BYTES);
     const temporaryPath = `${path}.tmp-${process.pid}-${randomBytes(8).toString("hex")}`;
     try {
-      await writeTemporaryIdentityKey(temporaryPath, generated);
-      if (!(await readProtectedIdentityKey(temporaryPath))) return null;
+      if (windows) {
+        await checkWindowsIdentityAcl(temporaryPath, "temporary");
+      } else {
+        await writeTemporaryIdentityKey(temporaryPath, randomBytes(RESOLVED_AUTH_KEY_BYTES));
+        if (!(await readProtectedIdentityKey(temporaryPath))) return null;
+      }
 
       try {
         await link(temporaryPath, path);
         return await readProtectedIdentityKey(path);
       } catch (error) {
         if ((error as NodeJS.ErrnoException | undefined)?.code !== "EEXIST") return null;
-        return await readPublishedIdentityKey(path);
+        // Windows only publishes complete, synced files. Never retry an ACL failure.
+        return windows
+          ? await readProtectedIdentityKey(path)
+          : await readPublishedIdentityKey(path);
       }
     } finally {
       await rm(temporaryPath, { force: true }).catch(() => undefined);
@@ -168,20 +186,29 @@ async function createOrReadIdentityKey(): Promise<Buffer | null> {
   }
 }
 
-async function getIdentityKey(): Promise<Buffer | null> {
-  const existing = identityKeyPromise;
-  if (existing) return existing;
+function getIdentityKey(): Promise<Buffer | null> {
+  const path = getResolvedAuthIdentityKeyPath();
+  const existing = identityKeys.get(path);
+  if (existing) return existing.key;
 
-  const attempt = createOrReadIdentityKey();
-  identityKeyPromise = attempt;
-  try {
-    const key = await attempt;
-    if (!key && identityKeyPromise === attempt) identityKeyPromise = null;
-    return key;
-  } catch (error) {
-    if (identityKeyPromise === attempt) identityKeyPromise = null;
-    throw error;
-  }
+  const windows = process.platform === "win32";
+  const canPersist = windows || canUsePosixPermissions();
+  const attempt = canPersist ? createOrReadIdentityKey(path) : Promise.resolve(null);
+  const entry = {
+    durable: false,
+    key: attempt.then((key) => {
+      if (key) {
+        entry.durable = true;
+        return key;
+      }
+      if (windows || !canPersist) return randomBytes(RESOLVED_AUTH_KEY_BYTES);
+      // Keep POSIX transient failures retryable without silently switching identities.
+      if (identityKeys.get(path) === entry) identityKeys.delete(path);
+      return null;
+    }),
+  };
+  identityKeys.set(path, entry);
+  return entry.key;
 }
 
 function identityPayload(parts: readonly unknown[]): string {
@@ -250,5 +277,5 @@ export async function loginListIdentity(
 }
 
 export function __resetResolvedAuthIdentityForTests(): void {
-  identityKeyPromise = null;
+  identityKeys.clear();
 }
