@@ -1,17 +1,18 @@
 ## What users see change
 
-Say what changes on screen, in plain words. If nothing visible changes, write `Nothing visible`.
+<!-- Describe the change in plain words. If nothing changes on screen, write `Nothing visible` and explain what changed. -->
 
 ## Linked issue
 
-`Fixes #...` (required if this changes a default or the UI).
+<!-- Use Fixes #<number> or Refs #<number> for an issue in slkiser/opencode-quota without the needs info label. For docs only, explain the change instead. -->
 
-## Before and after screenshots
+## Before and after screenshots or surface output
 
-For visible changes: matching before and after screenshots. Use the same config, model, theme and window size, and hide credentials, account names and private paths. [Which screens to check](https://github.com/slkiser/opencode-quota/blob/main/.github/CONTRIBUTING.md#before-and-after-screenshots-required)
+<!-- Use the same config, model, theme and window size. Hide credentials, account names and private paths. If nothing visible changes, write Not applicable and explain why.
+[Which screens to check](https://github.com/slkiser/opencode-quota/blob/main/.github/CONTRIBUTING.md#before-and-after-screenshots-required) -->
 
-## Checklist
+## Verification
 
-- [ ] I ran `pnpm verify`
-- [ ] I tested on released OpenCode version: 
-- [ ] For provider changes, I followed [Provider Changes](https://github.com/slkiser/opencode-quota/blob/main/.github/CONTRIBUTING.md#provider-changes), or this does not apply
+<!-- Give the released version number and one result (passed, failed or not run). Include notes if verification didn't pass. -->
+- OpenCode version tested:
+- pnpm verify:

@@ -42,11 +42,14 @@ describe("contribution guidance", () => {
     expect(headings).toEqual([
       "## What users see change",
       "## Linked issue",
-      "## Before and after screenshots",
-      "## Checklist",
+      "## Before and after screenshots or surface output",
+      "## Verification",
     ]);
     expect(prTemplate).toContain("`Nothing visible`");
-    expect(prTemplate).toContain("`Fixes #...` (required if this changes a default or the UI)");
+    expect(prTemplate).toContain("Fixes #<number> or Refs #<number>");
+    expect(prTemplate).toContain("slkiser/opencode-quota");
+    expect(prTemplate).toContain("For docs only");
+    expect(prTemplate).toContain("Not applicable");
     expect(prTemplate).toContain("same config, model, theme and window size");
     expect(prTemplate).toContain(
       "(https://github.com/slkiser/opencode-quota/blob/main/.github/CONTRIBUTING.md#before-and-after-screenshots-required)",
@@ -67,7 +70,8 @@ describe("contribution guidance", () => {
       /(?:no|avoid).*function.*file.*commit.*unless asked/i,
       /issue form/i,
       /released OpenCode/i,
-      /(?:default|UI).*linked issue/i,
+      /non-docs PR.*linked issue/i,
+      /actual `pnpm verify` result/i,
     ])
       expect(section).toMatch(rule);
   });
@@ -91,6 +95,21 @@ describe("contribution guidance", () => {
     );
   });
 
+  it("documents automatic categorization, both deadlines and local issue eligibility", () => {
+    const issues = readMarkdownSection(contributing, /^Issues first$/);
+    expect(issues).toMatch(
+      /CLI or an agent.*exact `###`.*every required field.*category automatically/,
+    );
+    expect(issues).toMatch(/without a category.*needs info.*1 day.*Edit the description/);
+    expect(issues).toMatch(/categorized issues and non-draft PRs.*14 days.*7 more days.*21 days/);
+    expect(issues).toContain("blocked: upstream");
+    const linking = readMarkdownSection(contributing, /^Linking a PR$/);
+    expect(linking).toMatch(/non-docs PR.*slkiser\/opencode-quota.*without.*needs info/);
+    expect(linking).toMatch(/Markdown.*docs\/.*explain the change/);
+    expect(linking).toContain("Draft PRs skip intake and CI");
+    expect(linking).toContain("`passed`, `failed` or `not run`");
+  });
+
   it("names no v5 surface", () => {
     for (const surface of V5_SURFACES) {
       expect(prTemplate).not.toContain(surface);
@@ -99,11 +118,14 @@ describe("contribution guidance", () => {
   });
 
   it("uses canonical pnpm verify and keeps the released-OpenCode requirement", () => {
-    expect(prTemplate).toContain("I ran `pnpm verify`");
+    expect(prTemplate).toMatch(/^- OpenCode version tested:$/m);
+    expect(prTemplate).toMatch(/^- pnpm verify:$/m);
+    expect(prTemplate).toContain("passed, failed or not run");
+    expect(prTemplate).not.toContain("[ ]");
     expect(prTemplate).not.toContain("I ran `pnpm run typecheck`");
     expect(prTemplate).not.toContain("I ran `pnpm run build`");
     expect(prTemplate).not.toContain("I ran `pnpm test`");
-    expect(contributing).toContain("`pnpm verify` passes");
+    expect(contributing).toContain("`pnpm verify` result reported honestly");
     expect(contributing).toContain("Tested on the current released OpenCode");
     expect(contributing).toContain("smallest safe fix");
   });

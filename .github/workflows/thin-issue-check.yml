@@ -2,7 +2,7 @@ name: Thin issue check
 
 on:
   issues:
-    types: [opened, edited]
+    types: [opened, edited, reopened]
 
 concurrency:
   group: thin-issue-check-${{ github.event.issue.number }}
@@ -18,89 +18,146 @@ jobs:
       issues: write
 
     steps:
-      - name: Label thin issues as needs info
+      - name: Check required form answers and label issues
         uses: actions/github-script@v9
         with:
           script: |
-            const label = "needs info";
-            const marker = "<!-- thin-issue-check -->";
-            const noFormMarker = "<!-- no-form-issue-check -->";
-            // The issue forms add one of these labels when the issue is created.
-            const formLabels = ["bug", "feature", "provider"];
-            const issue = context.payload.issue;
-            const params = {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: issue.number,
-            };
+            const params = { ...context.repo, issue_number: context.payload.issue.number };
+            const { data: issue } = await github.rest.issues.get(params);
+            const has = (name) => issue.labels.some((label) => label.name === name);
 
-            // An issue opened without a form (for example by an AI agent using `gh issue create`)
-            // has none of the form labels. Ask for a new issue made with a form, once.
-            const fromForm = issue.labels.some((l) => formLabels.includes(l.name));
-            if (context.payload.action === "opened" && !fromForm) {
-              const comments = await github.paginate(github.rest.issues.listComments, params);
-              if (!comments.some((c) => c.body?.includes(noFormMarker))) {
-                if (!issue.labels.some((l) => l.name === label)) {
-                  await github.rest.issues.addLabels({ ...params, labels: [label] });
+            // Keep the required headings, dropdown options and examples in sync with ISSUE_TEMPLATE.
+            const common = [
+              "In one sentence, what do you see?",
+              "Which OpenCode do you use?",
+              "Your OpenCode version",
+              "Your plugin version",
+            ];
+            const forms = {
+              bug: [...common, "What went wrong?", "How can we make it happen?"],
+              feature: [...common, "What's the problem?", "What would you like to happen?"],
+              provider: [
+                "In one sentence, what should the plugin show for this provider?",
+                "Provider name and website",
+                "Which plan do you pay for, and what's the limit?",
+                "Where does the provider show your usage?",
+                "Can you try a test version before we release it?",
+                "Do you work for this provider?",
+              ],
+            };
+            const dropdowns = new Map([
+              ["Which OpenCode do you use?", ["OpenCode 2", "OpenCode 1"]],
+              ["Can you try a test version before we release it?", ["Yes, I have an account and can test", "No"]],
+              ["Do you work for this provider?", ["No", "Yes"]],
+            ]);
+            const examples = [
+              "Example Provider - https://example.com",
+              "Pro plan. 100 requests every 5 hours, plus $20 of credit each month.",
+              "1. I set up ... 2. I typed ... 3. I saw ...",
+            ];
+
+            const text = (issue.body ?? "").replace(/\r/g, "").replace(/<!--[\s\S]*?-->/g, "");
+            const sections = new Map();
+            let lines, fence;
+            for (const line of text.split("\n")) {
+              if (fence) {
+                const end = /^\s*(`{3,}|~{3,})\s*$/.exec(line)?.[1];
+                if (end?.startsWith(fence)) fence = undefined;
+                else lines?.push(line);
+                continue;
+              }
+              fence = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+              if (fence) continue;
+              if (line.startsWith("### ")) {
+                lines = [];
+                sections.set(line.slice(4).trimEnd(), lines);
+              } else {
+                lines?.push(line);
+              }
+            }
+            const answers = new Map();
+            for (const [field, values] of sections) {
+              const answer = values.join("\n")
+                .replace(/^[ \t]*(?:_No response_|- \[[ xX]\].*)[ \t]*$/gim, "")
+                .trim();
+              if (!/[\p{L}\p{N}]/u.test(answer) || /^(?:x\.y\.z|todo|tbd|n\/a)$/i.test(answer)) continue;
+              if (examples.includes(answer.replace(/\s+/g, " "))) continue;
+              answers.set(field, answer);
+            }
+            const missingFields = (category) => forms[category].filter((field) => {
+              const answer = answers.get(field);
+              return !answer || (dropdowns.has(field) && !dropdowns.get(field).includes(answer));
+            });
+
+            const categories = Object.keys(forms);
+            const category = categories.find(has);
+            const missing = [];
+            let noForm = false;
+            if (!category) {
+              const matches = categories.filter((name) => missingFields(name).length === 0);
+              if (matches.length === 1) {
+                await github.rest.issues.addLabels({ ...params, labels: matches });
+              } else {
+                noForm = true;
+              }
+            } else {
+              missing.push(...missingFields(category));
+            }
+            if (!noForm) {
+              const title = issue.title.replace(/^\s*\[[^\]]*\]\s*:?/, "").trim();
+              if (title.length < 8) missing.push("A descriptive title (at least 8 characters)");
+              const typed = [...answers].filter(([field]) => !dropdowns.has(field))
+                .map(([, answer]) => answer).join("").replace(/\s/g, "");
+              if (typed.length < 40) missing.push("More detail (at least 40 non-space characters)");
+            }
+
+            if (!noForm && !missing.length && !has("needs info") && !has("stale")) return;
+            const bot = "github-actions[bot]";
+            const events = await github.paginate(github.rest.issues.listEvents, params);
+            const lastChange = (name) => events.findLast((event) =>
+              ["labeled", "unlabeled"].includes(event.event) && event.label?.name === name
+            );
+            const botAdded = (name) => {
+              const last = lastChange(name);
+              return last?.event === "labeled" && last.actor?.login === bot;
+            };
+            const info = "needs info";
+            const last = lastChange(info);
+            const manuallyRemoved = last?.event === "unlabeled" && last.actor?.login !== bot;
+            if (!noForm && !missing.length) {
+              for (const name of [info, "stale"]) {
+                if (has(name) && botAdded(name)) {
+                  await github.rest.issues.removeLabel({ ...params, name });
                 }
-                await github.rest.issues.createComment({
-                  ...params,
-                  body: [
-                    noFormMarker,
-                    "Thanks for opening this! This issue was not made with one of our forms, so we added the `needs info` label.",
-                    "",
-                    "Please open a new issue with a form: https://github.com/slkiser/opencode-quota/issues/new/choose. The forms ask for the details we need to help.",
-                  ].join("\n"),
-                });
               }
               return;
             }
 
-            // Title without a "[bug]:" style prefix.
-            const title = issue.title.replace(/^\s*\[[^\]]*\]\s*:?/u, "").trim();
-            // Fixed answers of the version dropdown are picked, not typed. GitHub writes
-            // each answer as "### <label>", a blank line, then the answer, so they are
-            // ignored only on the answer line of their own dropdown, never elsewhere.
-            const dropdownAnswers = new Map([
-              [
-                "### Which OpenCode do you use?",
-                ["OpenCode 2", "OpenCode 1"],
-              ],
-            ]);
-            // Body text the reporter typed: drop dropdown answers, form headings, empty-field
-            // placeholders, checkbox lines, HTML comments, and whitespace.
-            const lines = (issue.body ?? "").replace(/<!--[\s\S]*?-->/gu, "").split("\n");
-            const typedBody = lines
-              .filter((line, index) => !dropdownAnswers.get(lines[index - 2]?.trim())?.includes(line.trim()))
-              .filter((line) => !/^\s*(###\s|_No response_|- \[[ xX]\]\s)/u.test(line))
-              .join("")
-              .replace(/\s+/gu, "");
-            const thin = title.length < 8 || typedBody.length < 40;
-            const labeled = issue.labels.some((l) => l.name === label);
+            if (!has(info) && !manuallyRemoved) {
+              await github.rest.issues.addLabels({ ...params, labels: [info] });
+            }
+            const marker = "<!-- thin-issue-check -->";
+            const noFormMarker = "<!-- no-form-issue-check -->";
+            const comments = await github.paginate(github.rest.issues.listComments, params);
+            const comment = comments.find((c) => c.user?.login === bot &&
+              (c.body?.includes(marker) || c.body?.includes(noFormMarker)));
 
-            if (thin && !labeled) {
-              await github.rest.issues.addLabels({ ...params, labels: [label] });
-              await github.rest.issues.createComment({
-                ...params,
-                body: [
-                  marker,
-                  "Thanks for opening this! It looks a bit short right now, so we added the `needs info` label.",
-                  "",
-                  "Please edit the issue to add a clear title and fill in the form fields with the details they ask for. The label comes off automatically once the details are in.",
-                  "",
-                  "Issues labeled `needs info` close after 21 days without activity.",
-                ].join("\n"),
-              });
-            } else if (!thin && labeled) {
-              // Only undo a label this workflow added, never a maintainer's.
-              const comments = await github.paginate(github.rest.issues.listComments, params);
-              // Never undo the label on an issue that was flagged as not from a form.
-              if (
-                comments.some((c) => c.body?.includes(marker)) &&
-                !comments.some((c) => c.body?.includes(noFormMarker))
-              ) {
-                await github.rest.issues.removeLabel({ ...params, name: label });
-              }
+            const message = noForm ? [
+              noFormMarker,
+              "Thanks for opening this issue! It arrived without a complete issue form.",
+              "Please [file a new issue](https://github.com/slkiser/opencode-quota/issues/new/choose) or edit the description to include all required form headings and answers.",
+              "Without those details, an uncategorized issue labeled by this check will close automatically in 1 day.",
+            ].join("\n\n") : [
+              marker,
+              "Thanks for opening this issue! Please edit the description or title to complete the following:",
+              ...missing.map((field) => "- " + field),
+              "",
+              "Issues labeled `needs info` get a reminder after 14 days without activity and close after 21 days.",
+            ].join("\n");
+            if (!comment) {
+              await github.rest.issues.createComment({ ...params, body: message });
+            } else if (comment.body !== message) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: comment.id, body: message });
             }
 
   version-labels:
@@ -113,26 +170,18 @@ jobs:
         uses: actions/github-script@v9
         with:
           script: |
-            const issue = context.payload.issue;
-            // GitHub writes each form answer as "### <label>", a blank line, then the answer.
-            const lines = (issue.body ?? "").split(/\r?\n/u);
-            const answer = (label) => {
-              const index = lines.indexOf(`### ${label}`);
-              return index === -1 ? undefined : lines[index + 2]?.trim();
-            };
-
-            const labels = [];
-            if (answer("Which OpenCode do you use?") === "OpenCode 1") {
-              labels.push("v4");
-            }
-
-            // Only add labels, never remove them.
-            const missing = labels.filter((name) => !issue.labels.some((l) => l.name === name));
-            if (missing.length > 0) {
-              await github.rest.issues.addLabels({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issue.number,
-                labels: missing,
-              });
+            const params = { ...context.repo, issue_number: context.payload.issue.number };
+            const { data: issue } = await github.rest.issues.get(params);
+            const answer = issue.body?.match(/^### Which OpenCode do you use\?\s*\n(OpenCode [12])[ \t]*$/m)?.[1];
+            const labeled = issue.labels.some(({ name }) => name === "v4");
+            if (answer === "OpenCode 1" && !labeled) {
+              await github.rest.issues.addLabels({ ...params, labels: ["v4"] });
+            } else if (answer === "OpenCode 2" && labeled) {
+              const events = await github.paginate(github.rest.issues.listEvents, params);
+              const last = events.findLast((event) =>
+                ["labeled", "unlabeled"].includes(event.event) && event.label?.name === "v4"
+              );
+              if (last?.event === "labeled" && last.actor?.login === "github-actions[bot]") {
+                await github.rest.issues.removeLabel({ ...params, name: "v4" });
+              }
             }

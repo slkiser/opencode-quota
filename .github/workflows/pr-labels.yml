@@ -2,7 +2,7 @@ name: PR labels
 
 on:
   pull_request_target:
-    types: [opened, reopened, edited]
+    types: [opened, reopened, edited, ready_for_review]
 
 concurrency:
   group: pr-labels-${{ github.event.pull_request.number }}
@@ -13,31 +13,70 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
+      issues: read
 
     steps:
-      - name: Label pull requests from title
+      - name: Label pull requests from linked issues or title
         uses: actions/github-script@v9
         with:
           script: |
-            // This pull_request_target workflow never checks out or runs PR code. It only reads
-            // the title and label metadata from the event, then calls the labels API.
-            const pullRequest = context.payload.pull_request;
-            const title = pullRequest.title;
+            // Metadata only. Never check out or execute contributor code in pull_request_target.
+            const params = { ...context.repo, issue_number: context.payload.pull_request.number };
+            const pull = { ...context.repo, pull_number: params.issue_number };
+            const { data: pullRequest } = await github.rest.pulls.get(pull);
+            const has = (name) => pullRequest.labels.some((label) => label.name === name);
 
-            let label;
-            if (/^feat(?:\([^()\r\n]+\))?!?:/u.test(title)) {
-              label = "feature";
-            } else if (/^fix(?:\([^()\r\n]+\))?!?:/u.test(title)) {
-              label = "bug";
+            // Match local references in the description, ignoring template instructions.
+            const body = (pullRequest.body ?? "").replace(/<!--[\s\S]*?-->/g, "").replace(/\r/g, "");
+            const linkTargets = body.replace(/\[[^\]\n]*\]\(([^)\n]+)\)/g, " $1 ");
+            const references = /(?:^|[\s([])(?:(?:fixes|refs)\s+#|https:\/\/github\.com\/slkiser\/opencode-quota\/issues\/)([1-9]\d*)\b/gi;
+            const numbers = new Set(Array.from(linkTargets.matchAll(references), (match) => Number(match[1])));
+            async function eligibleIssue(issue_number) {
+              try {
+                const { data: issue } = await github.rest.issues.get({ ...context.repo, issue_number });
+                // A transferred issue can redirect to another repository.
+                if (issue.repository_url?.toLowerCase() !== "https://api.github.com/repos/slkiser/opencode-quota") return;
+                if (!issue.pull_request && !issue.labels.some(({ name }) => ["needs info", "stale"].includes(name.toLowerCase()))) return issue;
+              } catch (error) {
+                if (error.status !== 404 && error.status !== 410) throw error;
+              }
             }
 
-            if (label === undefined || pullRequest.labels.some(({ name }) => name === label)) {
-              return;
+            const categories = ["bug", "feature", "provider"];
+            const linked = new Set();
+            for (const number of numbers) {
+              const issue = await eligibleIssue(number);
+              for (const label of issue?.labels ?? []) {
+                if (categories.includes(label.name)) linked.add(label.name);
+              }
+              if (linked.size > 1) break;
             }
 
-            await github.rest.issues.addLabels({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: pullRequest.number,
-              labels: [label],
-            });
+            let desired;
+            if (linked.size === 1) {
+              [desired] = linked;
+            } else if (/^feat(?:\([^()\r\n]+\))?!?:/.test(pullRequest.title)) {
+              desired = "feature";
+            } else if (/^fix(?:\([^()\r\n]+\))?!?:/.test(pullRequest.title)) {
+              desired = "bug";
+            }
+            if (!desired) return;
+
+            // A human category takes precedence. Replace only conflicting bot labels.
+            const existing = categories.filter(has);
+            if (existing.length) {
+              const events = await github.paginate(github.rest.issues.listEvents, params);
+              const manual = existing.filter((name) => {
+                const last = events.findLast((event) =>
+                  ["labeled", "unlabeled"].includes(event.event) && event.label?.name === name
+                );
+                return last?.event !== "labeled" || last.actor?.login !== "github-actions[bot]";
+              });
+              for (const name of existing) {
+                if (!manual.includes(name) && (manual.length || name !== desired)) {
+                  await github.rest.issues.removeLabel({ ...params, name });
+                }
+              }
+              if (manual.length || has(desired)) return;
+            }
+            await github.rest.issues.addLabels({ ...params, labels: [desired] });

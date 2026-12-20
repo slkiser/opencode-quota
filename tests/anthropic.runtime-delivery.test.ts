@@ -223,12 +223,13 @@ describe("Anthropic runtime delivery", () => {
   });
 
   it("fetches B independently when both identity reads time out and A is still in flight", async () => {
-    const realSetTimeout = globalThis.setTimeout;
-    // Shorten only the store's 15 s read deadline; its timeout and fallback code still run.
-    vi.spyOn(globalThis, "setTimeout").mockImplementation((callback, ms, ...args) =>
-      realSetTimeout(callback, ms === 15_000 ? 10 : ms, ...args),
-    );
-    credentials.identity.mockImplementation(() => new Promise(() => {}));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    cleanups.push(() => vi.useRealTimers());
+    credentials.identity.mockImplementation(() => {
+      // Session and provider reads share the 15 s deadline. Advance only once identity is pending.
+      vi.advanceTimersByTime(15_000);
+      return new Promise(() => {});
+    });
     const pendingA = Promise.withResolvers<AnthropicQuotaResult>();
     credentials.oauth.mockReturnValueOnce(pendingA.promise);
     const server = await setup();

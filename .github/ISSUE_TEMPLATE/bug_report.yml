@@ -32,8 +32,8 @@ body:
     id: opencode_version
     attributes:
       label: Your OpenCode version
-      description: "`/quota_status` shows it under `environment:`, in the `opencode:` line. Example `2.0.20`"
-      placeholder: 2.0.20
+      description: "`/quota_status` shows it under `environment:`, in the `opencode:` line."
+      placeholder: x.y.z
     validations:
       required: true
 
@@ -42,7 +42,7 @@ body:
     attributes:
       label: Your plugin version
       description: Run `/quota_status` in OpenCode. The version is in the first line. If it has `beta` in it, update first, because it may already be fixed.
-      placeholder: 6.0.0
+      placeholder: x.y.z
     validations:
       required: true
 

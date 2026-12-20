@@ -2,7 +2,7 @@ name: PR intake check
 
 on:
   pull_request_target:
-    types: [opened, edited, synchronize]
+    types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft]
 
 concurrency:
   group: pr-intake-check-${{ github.event.pull_request.number }}
@@ -16,99 +16,119 @@ jobs:
     permissions:
       pull-requests: write
       issues: write
-      contents: read
 
     steps:
-      - name: Ask for a linked issue when a PR changes a default or the UI
+      - name: Check issue links and verification details
         uses: actions/github-script@v9
         with:
           script: |
-            // This pull_request_target workflow never checks out or runs PR code. It only reads
-            // the PR body and the list of changed file names through the GitHub API.
+            // Metadata only. Never check out or execute contributor code in pull_request_target.
+            const params = { ...context.repo, issue_number: context.payload.pull_request.number };
+            const pull = { ...context.repo, pull_number: params.issue_number };
+            const { data: pullRequest } = await github.rest.pulls.get(pull);
+            const has = (name) => pullRequest.labels.some((label) => label.name === name);
+            const bot = "github-actions[bot]";
+            const events = await github.paginate(github.rest.issues.listEvents, params);
+            const lastChange = (name) => events.findLast((event) =>
+              ["labeled", "unlabeled"].includes(event.event) && event.label?.name === name
+            );
+            const botAdded = (name) => {
+              const last = lastChange(name);
+              return last?.event === "labeled" && last.actor?.login === bot;
+            };
+            const info = "needs info";
+            const last = lastChange(info);
+            const manuallyRemoved = last?.event === "unlabeled" && last.actor?.login !== bot;
+            async function clearLabels() {
+              for (const name of [info, "stale"]) {
+                if (has(name) && botAdded(name)) {
+                  await github.rest.issues.removeLabel({ ...params, name });
+                }
+              }
+            }
+            if (pullRequest.draft === true) {
+              await clearLabels();
+              return;
+            }
 
-            // A PR "changes a default or the UI" when it changes a file under one of these folders
-            // or is one of these files:
-            // - src/tui/: the OpenCode TUI plugin (sidebar, status line, toasts, /quota window).
-            // - src/gui/: the experimental Desktop GUI plugin.
-            // - src/view/: text, formatting and layout shared by the TUI and the GUI.
-            // - src/settings/display.ts: the table of every setting with its default value.
-            // - src/settings/schema.ts: the server's settings checks on top of that table.
-            // - src/settings/shared.ts: settings where "unset" is not the same as the default.
+            // Match local references in the description, ignoring template instructions.
+            const body = (pullRequest.body ?? "").replace(/<!--[\s\S]*?-->/g, "").replace(/\r/g, "");
+            const linkTargets = body.replace(/\[[^\]\n]*\]\(([^)\n]+)\)/g, " $1 ");
+            const references = /(?:^|[\s([])(?:(?:fixes|refs)\s+#|https:\/\/github\.com\/slkiser\/opencode-quota\/issues\/)([1-9]\d*)\b/gi;
+            const numbers = new Set(Array.from(linkTargets.matchAll(references), (match) => Number(match[1])));
+            async function eligibleIssue(issue_number) {
+              try {
+                const { data: issue } = await github.rest.issues.get({ ...context.repo, issue_number });
+                // A transferred issue can redirect to another repository.
+                if (issue.repository_url?.toLowerCase() !== "https://api.github.com/repos/slkiser/opencode-quota") return;
+                if (!issue.pull_request && !issue.labels.some(({ name }) => ["needs info", "stale"].includes(name.toLowerCase()))) return issue;
+              } catch (error) {
+                if (error.status !== 404 && error.status !== 410) throw error;
+              }
+            }
+
             const DEFAULT_OR_UI_PATHS = [
               "src/tui/",
               "src/gui/",
+              "src/rune/",
               "src/view/",
               "src/settings/display.ts",
               "src/settings/schema.ts",
               "src/settings/shared.ts",
             ];
+            const files = await github.paginate(github.rest.pulls.listFiles, { ...pull, per_page: 100 });
+            // A rename counts under both names. GitHub caps listFiles at 3,000 entries.
+            const paths = files.flatMap((file) => [file.filename, file.previous_filename].filter(Boolean));
+            const docsOnly = paths.length > 0 && !(pullRequest.changed_files > files.length) &&
+              paths.every((path) => /^(?:README|CHANGELOG|\.github\/CONTRIBUTING|docs\/.+)\.md$/.test(path));
+            const changesDefaultOrUi = paths.some((path) => DEFAULT_OR_UI_PATHS.some((prefix) => path.startsWith(prefix)));
 
-            const label = "needs info";
+            const missing = [];
+            let linked = false;
+            for (const number of numbers) {
+              if (await eligibleIssue(number)) {
+                linked = true;
+                break;
+              }
+            }
+            if (!linked) {
+              if (!docsOnly) {
+                missing.push("Link an issue in slkiser/opencode-quota without `needs info` or `stale` using `Fixes #<number>` or `Refs #<number>`.");
+              } else {
+                const explanation = body.split("\n").filter((line) =>
+                  !/^\s*(?:#|[-*]?\s*(?:OpenCode version tested:|pnpm verify:|Not applicable|Nothing visible))/i.test(line)
+                ).join(" ");
+                if (!/\p{L}{2,}\s+\p{L}{2,}/u.test(explanation)) missing.push("Please explain the documentation change.");
+              }
+            }
+            if (!/^[ \t]*(?:[-*] )?OpenCode version tested:[ \t]*`?v?\d+\.\d+\.\d+`?[ \t]*$/im.test(body)) {
+              missing.push("Fill in `OpenCode version tested:` with the released version number.");
+            }
+            if (!/^[ \t]*(?:[-*] )?pnpm verify:[ \t]*`?(?:passed|failed|not run)`?(?:[ \t]+[-—(].*|:.*|\.)?[ \t]*$/im.test(body)) {
+              missing.push("Report `pnpm verify:` as `passed`, `failed` or `not run`. Add notes if it didn't pass.");
+            }
+
+            if (!missing.length) {
+              await clearLabels();
+            } else if (!has(info) && !manuallyRemoved) {
+              await github.rest.issues.addLabels({ ...params, labels: [info] });
+            }
+
+            // Evidence is a reminder. A filename alone can't tell us what changed on screen.
+            const evidence = body.match(/(?:^|\n)## Before and after[^\n]*\n([\s\S]*?)(?=\n## |$)/i)?.[1]?.trim();
+            const remind = changesDefaultOrUi && !evidence;
+            if (!missing.length && !remind) return;
             const marker = "<!-- pr-intake-check -->";
-            const workflowBot = "github-actions[bot]";
-            const params = {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.payload.pull_request.number,
-            };
-
-            // Read the PR as it is now, not as it was when this run was queued.
-            const { data: pullRequest } = await github.rest.pulls.get({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: params.issue_number,
-            });
-
-            const files = await github.paginate(github.rest.pulls.listFiles, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: params.issue_number,
-              per_page: 100,
-            });
-            // A renamed file counts under both its new and its old name.
-            const changesDefaultOrUi = files.some((file) =>
-              [file.filename, file.previous_filename].some(
-                (path) => path !== undefined && DEFAULT_OR_UI_PATHS.some((prefix) => path.startsWith(prefix)),
-              ),
-            );
-
-            // Any issue reference: "Fixes #12", "Fix #12", "#12", "owner/repo#12", or a full issue URL.
-            const body = pullRequest.body ?? "";
-            const issueLink =
-              /(?:^|[\s([])(?:[\w.-]+\/[\w.-]+)?#\d+\b/u.test(body) ||
-              /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+/iu.test(body);
-
-            const needsIssue = changesDefaultOrUi && !issueLink;
-            const labeled = pullRequest.labels.some((l) => l.name === label);
-
-            // Who last added or removed the label decides who owns it.
-            const events = await github.paginate(github.rest.issues.listEvents, params);
-            const lastLabelEvent = events
-              .filter((e) => (e.event === "labeled" || e.event === "unlabeled") && e.label?.name === label)
-              .at(-1);
-            const lastChangeByThisWorkflow = lastLabelEvent?.actor?.login === workflowBot;
-            const maintainerRemovedLabel = lastLabelEvent?.event === "unlabeled" && !lastChangeByThisWorkflow;
-
             const comments = await github.paginate(github.rest.issues.listComments, params);
-            const asked = comments.some((c) => c.user?.login === workflowBot && c.body?.includes(marker));
-
-            if (needsIssue) {
-              // Never re-add a label a maintainer took off.
-              if (!labeled && !maintainerRemovedLabel) {
-                await github.rest.issues.addLabels({ ...params, labels: [label] });
-              }
-              if (!asked) {
-                await github.rest.issues.createComment({
-                  ...params,
-                  body: [
-                    marker,
-                    "Thanks for the PR! It changes a default setting or the UI, so please link an issue first: add `Fixes #<issue number>` to the description. If there is no issue yet, open one with a form.",
-                    "",
-                    "Please also add before and after screenshots of what changes on screen. The `needs info` label comes off automatically once the issue is linked.",
-                  ].join("\n"),
-                });
-              }
-            } else if (labeled && lastLabelEvent?.event === "labeled" && lastChangeByThisWorkflow) {
-              // Only undo a label this workflow added, never a maintainer's.
-              await github.rest.issues.removeLabel({ ...params, name: label });
+            const comment = comments.find((c) => c.user?.login === bot && c.body?.includes(marker));
+            const message = [
+              marker,
+              "Thanks for the PR! Please update the description:",
+              ...missing.map((item) => "- " + item),
+              ...(remind ? ["- Include before and after screenshots or surface output. If nothing visible changes, write `Not applicable` and explain why."] : []),
+            ].join("\n");
+            if (!comment) {
+              await github.rest.issues.createComment({ ...params, body: message });
+            } else if (comment.body !== message) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: comment.id, body: message });
             }

@@ -4,17 +4,22 @@ Thanks for contributing! Please read this before you open an issue or PR.
 
 ## Issues first
 
-- Open an issue before a feature, fix, refactor, or behavior change. Opening the issue and PR together is fine.
-- Link it in the PR with `Fixes #<issue>` or `Refs #<issue>`. A PR that changes a default setting or the UI (the TUI, the Desktop GUI) needs a linked issue first; without one it gets the `needs info` label. For anything else without an issue, explain the reason and scope in the PR.
-- Use an issue form (bug, feature, or provider request). Write a short title that names the problem you see, not the fix; the form adds the label, so skip `[bug]`-style prefixes.
-- An issue opened without a form gets the `needs info` label and a request to open a new one with a form.
-- Very short or mostly empty issues get the `needs info` label. Adding the details removes it. `needs info` issues close after 21 days without activity; nothing else auto-closes.
+- Choose a [bug, feature, or provider form](https://github.com/slkiser/opencode-quota/issues/new/choose). Name the problem you see in the title. Use at least 8 characters without a category prefix and at least 40 non-space characters of typed answers.
+- Filing through the CLI or an agent? Copy the exact `###` headings from one form, answer every required field and use the listed dropdown choices. The bot adds the matching category automatically.
+- An issue without a category or a complete form gets `needs info` and closes after 1 day. Edit the description to supply all required headings and answers or file a new issue through a form.
+- For incomplete categorized issues and non-draft PRs labeled `needs info`, a reminder comes after 14 days without activity. They close after 7 more days (21 days total). Items labeled `blocked: upstream` are exempt from automatic closure. Edit the description to supply the requested details so the bot can clear its labels.
+
+## Linking a PR
+
+Open an issue before a feature, fix, refactor, or behavior change. Opening the issue and PR together is fine. Every non-docs PR needs a linked issue in `slkiser/opencode-quota` without the `needs info` label. Use `Fixes #<number>`, `Refs #<number>` or the full GitHub issue URL. Another PR doesn't count. For changes limited to `README.md`, `CHANGELOG.md`, `.github/CONTRIBUTING.md` or Markdown in `docs/`, you can explain the change instead.
+
+Draft PRs skip intake and CI until you mark them ready for review. Report the released OpenCode version you tested and the actual `pnpm verify` result, including for documentation changes. Use `passed`, `failed` or `not run` and add notes if verification didn't pass.
 
 ## If an AI writes your issue or PR
 
 Paste this to your AI first:
 
-> Start with what a user sees on screen. Make the title the problem, not the fix. Keep it under 15 lines. Name no function, file or commit unless asked. Fill in every field of the issue form. Test on a released OpenCode version first. A PR that changes a default or the UI needs a linked issue first.
+> Start with what a user sees on screen. Make the title the problem, not the fix. Keep it under 15 lines. Name no function, file or commit unless asked. Keep the exact issue form headings and fill in every required field. Test on a released OpenCode version and report the actual `pnpm verify` result. Every non-docs PR needs a linked issue here.
 
 ## Setup
 
@@ -117,8 +122,8 @@ Every PR that changes what users see must include before-and-after screenshots t
 
 ## PR checklist
 
-- [ ] Linked issue (required if the PR changes a default or the UI), or a short reason there is none
-- [ ] `pnpm verify` passes
+- [ ] Linked local issue without `needs info`, or an explanation for a docs-only PR
+- [ ] `pnpm verify` result reported honestly, with notes for `failed` or `not run`
 - [ ] Tested on the current released OpenCode; version noted in the PR description
 - [ ] Before-and-after screenshots and surface results, or `Not applicable`
 - [ ] Docs updated if commands, config, or workflow changed (usually `README.md`)
