@@ -32,6 +32,7 @@ interface Workflow {
 
 const text = (path: string) => readFile(new URL(path, import.meta.url), "utf8");
 const pkg = JSON.parse(await text("../package.json"));
+const vitePlus = JSON.parse(await text("../node_modules/vite-plus/package.json"));
 const pnpmWorkspace = await text("../pnpm-workspace.yaml");
 const tsconfig = JSON.parse(await text("../tsconfig.json"));
 const viteConfig = await text("../vite.config.ts");
@@ -139,7 +140,7 @@ describe("package manifest compatibility", () => {
       ["dependencies", "solid-js", undefined],
       ["devDependencies", "@opentui/core", expect.stringMatching(/^\^0\.\d+\.\d+$/)],
       ["devDependencies", "@opentui/solid", pkg.devDependencies["@opentui/core"]],
-      ["devDependencies", "solid-js", "^1.9.12"],
+      ["devDependencies", "solid-js", "^1.9.21"],
       ["peerDependencies", "@opentui/core", ">=0.5.17"],
       ["peerDependencies", "@opentui/solid", ">=0.5.17"],
       ["peerDependencies", "solid-js", ">=1.9.0"],
@@ -149,11 +150,7 @@ describe("package manifest compatibility", () => {
       ["pnpm", "peerDependencyRules", undefined],
       // Vite+ is the only formatter, linter and Git hook runner.
       ["devDependencies", "vite-plus", expect.stringMatching(/^1\.\d+\.\d+$/)],
-      [
-        "devDependencies",
-        "vite",
-        `npm:@voidzero-dev/vite-plus-core@${pkg.devDependencies["vite-plus"]}`,
-      ],
+      ["devDependencies", "vite", vitePlus.dependencies.vite],
       ["devDependencies", "vite-plugin-solid", undefined],
       ["devDependencies", "@biomejs/biome", undefined],
       ["devDependencies", "prettier", undefined],
@@ -179,7 +176,7 @@ describe("package manifest compatibility", () => {
       ["devDependencies", "@opentelemetry/api", undefined],
       ["peerDependencies", "@opentelemetry/api", undefined],
       ["peerDependenciesMeta", "@opentelemetry/api", undefined],
-      ["devDependencies", "@opentelemetry/sdk-metrics", "2.10.0"],
+      ["devDependencies", "@opentelemetry/sdk-metrics", "2.12.2"],
       ["dependencies", "@opentelemetry/sdk-metrics", undefined],
       ["peerDependencies", "@opentelemetry/sdk-metrics", undefined],
       // One ordered repository gate, and a release-only alias on top of it.
@@ -221,6 +218,8 @@ describe("package manifest compatibility", () => {
     );
     expect(prePushHook).toBe("pnpm verify\n");
     // Hardens dependency resolution against fresh-package supply-chain attacks.
+    expect(vitePlus.dependencies.vite).toMatch(/^npm:@voidzero-dev\/vite-plus-core@\d+\.\d+\.\d+$/);
+    expect(parse(pnpmWorkspace).overrides["vite@*"]).toBe(vitePlus.dependencies.vite);
     expect(parse(pnpmWorkspace).allowBuilds).toEqual({
       esbuild: true,
       "msgpackr-extract": true,
