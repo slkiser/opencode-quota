@@ -435,6 +435,26 @@ describe("view text", () => {
     ]);
   });
 
+  it("keeps the custom heading only for a custom account whose label collides with another provider", () => {
+    const custom = provider("quota-providers", "Custom providers", [
+      row("quota-providers.custom.team.balance", {
+        account: "Claude",
+        label: "Balance",
+        text: "$5.00",
+      }),
+      row("quota-providers.custom.proxy.balance", {
+        account: "ProxyAPI",
+        label: "Balance",
+        text: "485.40 RUB",
+      }),
+    ]);
+    expect(groups("sidebar", [CLAUDE, custom]).map((group) => group.title)).toEqual([
+      "Claude",
+      "Custom providers (Claude)",
+      "ProxyAPI",
+    ]);
+  });
+
   it("keeps the custom heading distinct from another provider's account title", () => {
     const claude = provider("anthropic", "Claude", [
       row("anthropic.weekly", { account: "Work", label: "Weekly", percentRemaining: 80 }),
