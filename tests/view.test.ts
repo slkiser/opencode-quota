@@ -401,7 +401,7 @@ describe("view text", () => {
     window: {},
   });
 
-  it("titles a single custom sidebar group with its own name and keeps multiple accounts distinct", () => {
+  it("titles custom groups with their own labels and keeps multiple accounts distinct", () => {
     const balance = (account: string) =>
       row(`quota-providers.custom.${account}.balance`, {
         account,
@@ -416,8 +416,8 @@ describe("view text", () => {
       " Balance  485.40 RUB",
     ]);
     expect(groups("sidebar", [custom("ProxyAPI", "Team")]).map((group) => group.title)).toEqual([
-      "Custom providers (ProxyAPI)",
-      "Custom providers (Team)",
+      "ProxyAPI",
+      "Team",
     ]);
   });
 

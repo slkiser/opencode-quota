@@ -228,10 +228,12 @@ export function visibleGroups(
     return groupsOf(provider, rows);
   });
 
-  // Only a single account has the bare provider id. A partial failure may belong to
-  // a different custom source with no rows, so keep the collective heading there.
-  const custom = groups.find((group) => group.id === "quota-providers");
-  if (custom?.account && !custom.error) {
+  // A custom account uses its own label as the heading, whether it is the only one
+  // (bare provider id) or one of several (group id carries the account). A partial
+  // failure may belong to a different custom source with no rows, so keep the
+  // collective heading there.
+  for (const custom of groups) {
+    if (custom.providerId !== "quota-providers" || !custom.account || custom.error) continue;
     const name = custom.account.toLowerCase();
     const collision = groups.some(
       (other) =>
