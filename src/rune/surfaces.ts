@@ -193,6 +193,8 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
       id: "quota",
       at: "window.bottom",
       render(view, props) {
+        // Read the reactive route even when Home and a draft have identical slot props.
+        const draft = ctx.GetService("App").Route?.().kind === "draft";
         const width = props.width && props.width > 0 ? Math.floor(props.width) : undefined;
         if (windowWidth !== width) {
           windowWidth = width;
@@ -204,7 +206,9 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
         if (!screen) return null;
         // The slot still observes panel changes when the strip itself returns null.
         const panelOnScreen = !!screen.sessionID && side.window(screen.sessionID, width);
-        if (!statusStripShows(screen.settings, { home: !screen.sessionID, panelOnScreen }))
+        if (
+          !statusStripShows(screen.settings, { home: !screen.sessionID && !draft, panelOnScreen })
+        )
           return null;
         return view.Memo("quota-strip", screen.version + ":" + resize, () =>
           strip(screen, view, width ?? 800),

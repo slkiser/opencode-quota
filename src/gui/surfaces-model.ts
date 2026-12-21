@@ -255,7 +255,7 @@ export function pickedText(group: PickedGroup, unchecked: string, withName = fal
 }
 
 /**
- * The bottom strip shows: on Home, when `statusLine.home` is on; in a session, when the status
+ * The bottom strip shows: on Home, when `statusLine.home` is on; in a draft or session, when the status
  * line is on and `statusLine.withSidePanel` lets it show next to the Quota tab, or the tab is not
  * on screen. The TUI's `statusLine.withSidebar` does not apply here.
  */

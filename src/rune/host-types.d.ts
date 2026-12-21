@@ -169,7 +169,11 @@ export type RunePill = {
 };
 export type RuneRender = (view: RuneView, props: RuneProps) => RuneNode | null;
 export type RuneServices = {
-  App: { VisibilityChanged?: RuneSignal<boolean> };
+  App: {
+    // Available on hosts with contract 1.22; older hosts still load this plugin.
+    Route?(): { kind: string };
+    VisibilityChanged?: RuneSignal<boolean>;
+  };
   Composer: { Directory(): string };
   Server: RuneServer;
   Servers: { Current(): string | null };

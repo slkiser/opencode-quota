@@ -96,7 +96,7 @@ describe("shipped Rune window in a restricted VM", () => {
     h.dispose();
   });
 
-  it("shows the Home strip for selected projects and drafts without sending their directory", async () => {
+  it("shows the opted-in Home strip for a selected project without sending its directory", async () => {
     const h = host(null);
     h.calls[0].finish(answer("Home", 1, { "statusLine.home": true }));
     await settle();
@@ -106,6 +106,32 @@ describe("shipped Rune window in a restricted VM", () => {
     );
     expect(h.strip({ server: "http://remote:4096", directory: "/selected" })).toBeNull();
     expect(h.strip({ server: "sidecar", ...props })).toBeNull();
+    h.dispose();
+  });
+
+  it("shows the session strip on a local draft before there is a session ID", async () => {
+    const h = host(null);
+    h.calls[0].finish(answer("Local", 1, { "statusLine.home": false, "statusLine.show": true }));
+    await settle();
+    const draft = { server: "sidecar", directory: "/selected" };
+    expect(h.strip(draft)).toBeNull();
+    h.draft();
+    expect(JSON.stringify(h.strip(draft))).toContain("Local");
+    expect(h.strip({ ...draft, server: "http://remote:4096" })).toBeNull();
+    expect(h.calls.map((call) => call.input)).toEqual([{}]);
+    h.route(null);
+    expect(h.strip(draft)).toBeNull();
+    h.dispose();
+  });
+
+  it("keeps the draft strip hidden when only the Home strip is enabled", async () => {
+    const h = host(null);
+    h.calls[0].finish(answer("Home", 1, { "statusLine.home": true, "statusLine.show": false }));
+    await settle();
+    const draft = { server: "sidecar", directory: "/selected" };
+    expect(JSON.stringify(h.strip(draft))).toContain("Home");
+    h.draft();
+    expect(h.strip(draft)).toBeNull();
     h.dispose();
   });
 

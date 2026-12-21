@@ -158,6 +158,7 @@ export function host(
   composerDirectory = "",
 ) {
   let session = initial;
+  let routeKind = initial ? "session" : "home";
   const routed = signal<RuneSession | undefined>();
   const updated = signal<RuneSession>();
   const connected = signal<boolean>();
@@ -192,7 +193,7 @@ export function host(
   const visibility = signal<boolean>();
   const services: RuneServices = {
     Composer: { Directory: () => composerDirectory },
-    App: { VisibilityChanged: visibility },
+    App: { VisibilityChanged: visibility, Route: () => ({ kind: routeKind }) },
     Servers: { Current: () => session?.serverId ?? selectedServer },
     Sessions: { Routed: () => session, RoutedChanged: routed, Changed: updated },
     Server: {
@@ -409,8 +410,12 @@ export function host(
     render: (input: RuneProps = props) => panel.render(view, input) as Tree | null,
     status: () => dialog.render(view) as Tree,
     strip: (input: RuneProps = props) => bottom.render(view, input) as Tree | null,
+    draft() {
+      routeKind = "draft";
+    },
     route(next: RuneSession | null) {
       session = next;
+      routeKind = next ? "session" : "home";
       routed.emit(next ?? undefined);
     },
     listeners: () =>
