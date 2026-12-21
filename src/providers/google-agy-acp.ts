@@ -177,6 +177,9 @@ export const googleAgyAcpProvider: QuotaProvider = {
   async fetch(ctx) {
     const invocation = await resolveAgy(ctx.workspaceRoot ?? process.cwd());
     if (!invocation) return failure("agy CLI not found on the trusted PATH");
+    const configuredTimeoutMs = ctx.config.requestTimeoutMsConfigured
+      ? ctx.config.requestTimeoutMs
+      : undefined;
     const run = (args: readonly string[]) =>
       runQuotaCli(
         {
@@ -185,7 +188,7 @@ export const googleAgyAcpProvider: QuotaProvider = {
           shell: false,
           stdin: "ignore",
           // Leave time for process cleanup before the store's 60 s deadline.
-          timeoutMs: Math.min(ctx.config.requestTimeoutMs ?? 15_000, 55_000),
+          timeoutMs: Math.min(configuredTimeoutMs ?? 15_000, 55_000),
           killGraceMs: 250,
           stdoutLimitBytes: 1024 * 1024,
           stderrLimitBytes: 16 * 1024,
