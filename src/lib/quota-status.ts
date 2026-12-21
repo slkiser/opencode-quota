@@ -1163,6 +1163,7 @@ const DEBUG_DETAILS = {
   "google-gemini-cli": GOOGLE_DETAILS,
   "google-agy": GOOGLE_DETAILS,
   "google-agy-acp": {},
+  "google-ai-plan": {},
   openrouter: {},
   commandcode: {},
   zai: {},

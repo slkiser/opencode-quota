@@ -18,6 +18,7 @@ import { deepseekProvider } from "./deepseek.js";
 import { zaiProvider, zhipuProvider } from "./glm-coding-plan.js";
 import { googleAgyAcpProvider } from "./google-agy-acp.js";
 import { googleAgyProvider } from "./google-agy.js";
+import { googleAiPlanProvider } from "./google-ai-plan.js";
 import { googleGeminiCliProvider } from "./google-gemini-cli.js";
 import { kimiCodePlanCnProvider, kimiCodePlanGlobalProvider } from "./kimi-code.js";
 import { xiaomiProvider } from "./mimo.js";
@@ -46,6 +47,7 @@ const PROVIDERS_BY_ID = {
   "google-gemini-cli": googleGeminiCliProvider,
   "google-agy": googleAgyProvider,
   "google-agy-acp": googleAgyAcpProvider,
+  "google-ai-plan": googleAiPlanProvider,
   zai: zaiProvider,
   zhipu: zhipuProvider,
   "minimax-coding-plan": minimaxCodingPlanProvider,

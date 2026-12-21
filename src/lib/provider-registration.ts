@@ -136,6 +136,13 @@ export const QUOTA_PROVIDER_REGISTRATION_SOURCE = [
     rowKeys: AGY_ROW_KEYS,
   },
   {
+    id: "google-ai-plan",
+    label: "Google AI Plan",
+    runtimeIds: ["google-ai-plan"],
+    synonyms: ["google-ai-ultra"],
+    rowKeys: ["monthly"],
+  },
+  {
     id: "zai",
     label: "Z.ai",
     runtimeIds: ["zai", "glm", "zai-coding-plan"],
