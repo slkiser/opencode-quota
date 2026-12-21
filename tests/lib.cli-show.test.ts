@@ -43,6 +43,7 @@ import {
   runCliShowCommand,
   runCliStatusCommand,
 } from "../src/lib/cli-show.js";
+import { agyCompanion } from "../src/lib/google-companion-credentials.js";
 import { describePriceList } from "../src/lib/modelsdev-pricing.js";
 import { createSqliteCredentialSource } from "../src/lib/opencode-auth-sqlite.js";
 import {
@@ -98,6 +99,7 @@ function writeSettings(settings: Record<string, unknown>): void {
 }
 
 beforeEach(() => {
+  agyCompanion.clearCacheForTests();
   authMocks.anthropicConfigured = false;
   authMocks.kimiGlobalState = "none";
   authMocks.kimiCnState = "none";
@@ -124,6 +126,7 @@ afterEach(() => {
   if (savedConfigDir !== undefined) process.env.OPENCODE_CONFIG_DIR = savedConfigDir;
   else delete process.env.OPENCODE_CONFIG_DIR;
   mockProviders.length = 0;
+  agyCompanion.clearCacheForTests();
   clearCredentialRowCacheForTests();
   rmSync(tempDir, { recursive: true, force: true });
 });
@@ -196,6 +199,150 @@ describe("createCliProviderIdLoader", () => {
     });
 
     await expect(listProviderIds()).resolves.toEqual(["claude-agent"]);
+  });
+
+  it("discovers google-agy-acp from the opencode-agy-auth plugin without a provider block", async () => {
+    writeFileSync(
+      join(globalConfigDir, "opencode.jsonc"),
+      JSON.stringify({ plugins: ["@anthonyhaussman/opencode-agy-auth@latest"] }),
+      "utf8",
+    );
+
+    const listProviderIds = createCliProviderIdLoader({
+      directory: workspaceDir,
+      anthropicBinaryPath: "claude",
+    });
+
+    await expect(listProviderIds()).resolves.toEqual(["google-agy-acp"]);
+  });
+
+  it("discovers google-agy-acp and antigravity-acp from stored external credentials", async () => {
+    writeCredentialDatabase(join(tempDir, "opencode.db"), [
+      {
+        id: "acp-1",
+        integrationId: "google-agy-acp",
+        active: 1,
+        updated: 2,
+        value: { type: "external", methodID: "oauth-personal" },
+      },
+      {
+        id: "acp-2",
+        integrationId: "antigravity-acp",
+        active: 1,
+        updated: 1,
+        value: { type: "external", methodID: "oauth-personal" },
+      },
+    ]);
+    const unbind = bindCredentialSource(createSqliteCredentialSource());
+    try {
+      const listProviderIds = createCliProviderIdLoader({
+        directory: workspaceDir,
+        anthropicBinaryPath: "claude",
+      });
+      await expect(listProviderIds()).resolves.toEqual(["google-agy-acp", "antigravity-acp"]);
+    } finally {
+      unbind();
+    }
+  });
+
+  it("suppresses plugin-inferred google-agy-acp when legacy google-agy OAuth is active", async () => {
+    const companionDir = join(
+      tempDir,
+      "cache",
+      "opencode",
+      "node_modules",
+      "@anthonyhaussman",
+      "opencode-agy-auth",
+      "src",
+    );
+    mkdirSync(companionDir, { recursive: true });
+    writeFileSync(
+      join(companionDir, "constants.ts"),
+      'export const AGY_CLIENT_ID = "client-id";\nexport const AGY_CLIENT_SECRET = "client-secret";\n',
+      "utf8",
+    );
+    writeFileSync(
+      join(globalConfigDir, "opencode.jsonc"),
+      JSON.stringify({ plugins: ["@anthonyhaussman/opencode-agy-auth@1.5.8-alpha.0"] }),
+      "utf8",
+    );
+    writeCredentialDatabase(join(tempDir, "opencode.db"), [
+      {
+        id: "legacy",
+        integrationId: "google-agy",
+        active: 1,
+        updated: 1,
+        value: {
+          type: "oauth",
+          refresh: "refresh-token|project-1",
+          access: "access-token",
+          expires: Date.now() + 3_600_000,
+        },
+      },
+    ]);
+    const unbind = bindCredentialSource(createSqliteCredentialSource());
+    try {
+      const listProviderIds = createCliProviderIdLoader({
+        directory: workspaceDir,
+        anthropicBinaryPath: "claude",
+      });
+      await expect(listProviderIds()).resolves.toEqual([]);
+
+      // An explicit provider block still keeps google-agy-acp available.
+      writeFileSync(
+        join(workspaceDir, "opencode.json"),
+        JSON.stringify({ provider: { "google-agy-acp": {} } }),
+        "utf8",
+      );
+      await expect(
+        createCliProviderIdLoader({ directory: workspaceDir, anthropicBinaryPath: "claude" })(),
+      ).resolves.toEqual(["google-agy-acp"]);
+    } finally {
+      unbind();
+    }
+  });
+
+  it("still infers google-agy-acp when modern opencode-agy-auth replaces legacy OAuth exports", async () => {
+    const companionDir = join(
+      tempDir,
+      "cache",
+      "opencode",
+      "node_modules",
+      "@anthonyhaussman",
+      "opencode-agy-auth",
+      "src",
+    );
+    mkdirSync(companionDir, { recursive: true });
+    writeFileSync(join(companionDir, "constants.ts"), "export const ACP_ONLY = true;\n", "utf8");
+    writeFileSync(
+      join(globalConfigDir, "opencode.jsonc"),
+      JSON.stringify({ plugins: ["@anthonyhaussman/opencode-agy-auth@latest"] }),
+      "utf8",
+    );
+    writeCredentialDatabase(join(tempDir, "opencode.db"), [
+      {
+        id: "stale-legacy",
+        integrationId: "google-agy",
+        active: 1,
+        updated: 1,
+        value: {
+          type: "oauth",
+          refresh: "refresh-token|project-1",
+          access: "access-token",
+          expires: Date.now() + 3_600_000,
+        },
+      },
+    ]);
+    const unbind = bindCredentialSource(createSqliteCredentialSource());
+    try {
+      const listProviderIds = createCliProviderIdLoader({
+        directory: workspaceDir,
+        anthropicBinaryPath: "claude",
+      });
+      await expect(listProviderIds()).resolves.toEqual(["google-agy-acp"]);
+    } finally {
+      unbind();
+    }
   });
 });
 

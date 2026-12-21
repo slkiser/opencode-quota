@@ -42,6 +42,7 @@ const COMPANION_PLUGIN_PROVIDER_IDS: ReadonlyArray<{
 }> = [
   { providerId: "google-gemini-cli", matches: ["opencode-gemini-auth"] },
   { providerId: "cursor", matches: ["cursor-opencode-provider"] },
+  { providerId: "google-agy-acp", matches: ["opencode-agy-auth"] },
 ];
 
 function mergeOpenCodeConfig(
@@ -99,13 +100,23 @@ async function loadMergedOpenCodeConfig(directory: string): Promise<Record<strin
   return config;
 }
 
+/** The providers the OpenCode config files that count for `directory` declare vs imply via plugins. */
+export async function loadConfiguredProviderIdSources(
+  directory: string,
+): Promise<{ declared: string[]; inferred: string[] }> {
+  const config = await loadMergedOpenCodeConfig(directory);
+  return {
+    declared: dedupeNonEmptyStrings(extractProviderIdsFromParsedConfig(config)),
+    inferred: dedupeNonEmptyStrings(
+      inferProviderIdsFromPluginSpecs(extractPluginSpecsFromParsedConfig(config)),
+    ),
+  };
+}
+
 /** The providers the OpenCode config files that count for `directory` declare or imply. */
 export async function loadConfiguredProviderIds(directory: string): Promise<string[]> {
-  const config = await loadMergedOpenCodeConfig(directory);
-  return dedupeNonEmptyStrings([
-    ...extractProviderIdsFromParsedConfig(config),
-    ...inferProviderIdsFromPluginSpecs(extractPluginSpecsFromParsedConfig(config)),
-  ]);
+  const { declared, inferred } = await loadConfiguredProviderIdSources(directory);
+  return dedupeNonEmptyStrings([...declared, ...inferred]);
 }
 
 function isDetectedProviderDeclared(
