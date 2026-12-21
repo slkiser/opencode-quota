@@ -101,6 +101,8 @@ npx @slkiser/opencode-quota@latest status
 
 TUI では `/quota_settings`、Rune Desktop では **Settings → Quota**（**Quota Settings**）を開くと、実際の表示と同じプレビューで、サイドバーの展開・折りたたみ表示、ステータス行、通知をカスタマイズできます。サイドバーのプロバイダー、行、区切り線をドラッグして並べ替え、色の変更をその場で確認したり、警告、クォータ残量低下、エラーを再現したりできます。
 
+TUI で **Plugin → Settings menu** から **Classic** を選ぶと、従来の **Layout** タブと **Colors** タブに戻せます。
+
 Quota はコメントを残したまま、OpenCode の設定フォルダー内の `opencode-quota/settings.jsonc` に設定を保存します。カスタムプロバイダー、Claude CLI のパス、エクスポート先はファイルを直接編集して設定します。
 
 `sidebar.providerOrder` に `"---"` を加えると区切り線が入ります。バーの両端を丸くするには、`layout.bar` を既定の `blocks`（角形）から `rounded-blocks` または `rounded-shades` に変更します。端末では丸みのあるグリフを含む Nerd Font または Powerline 対応のパッチを適用したフォントが必要です。 [設定、既定値、TUI と Desktop での表示場所](../configuration.md)

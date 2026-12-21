@@ -57,7 +57,7 @@ describe("the Settings page's sections", () => {
       ...SURFACES.flatMap((surface) => editorKeys(surface, RULES)),
     ];
     // The terminal's "Next to the sidebar": Desktop's page has "Next to the side panel" instead.
-    const terminalOnly = ["statusLine.withSidebar", "statusLine.position"];
+    const terminalOnly = ["statusLine.withSidebar", "statusLine.position", "system.settingsMenu"];
     const editable = Object.entries(SETTINGS_SCHEMA)
       .filter(([key, rule]) => key !== "version" && !("fileOnly" in rule && rule.fileOnly))
       .map(([key]) => key)
@@ -623,6 +623,11 @@ describe("Desktop Settings search", () => {
     (key) => en[key as keyof typeof en] ?? key,
   );
   const search = (query: string) => desktopMatches(index, query);
+
+  it("omits the terminal settings menu from Desktop controls and search", () => {
+    expect(SECTIONS.flatMap((group) => group.keys)).not.toContain("system.settingsMenu");
+    expect(index.map((item) => item.key)).not.toContain("system.settingsMenu");
+  });
 
   it("keeps a nested provider hit with its switch and omits unrelated siblings", () => {
     const codex = search("providers.openai.codexCliSource");

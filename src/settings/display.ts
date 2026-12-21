@@ -173,6 +173,8 @@ export const SETTINGS_SCHEMA = {
   "system.telemetry": bool(false),
   /** The 4.x and 5.x /tokens_* commands, each `/quota_usage` on its range. */
   "system.oldCommands": bool(true),
+  /** TUI only: "new" opens Customize; "classic" shows the old Layout and Colors tabs. */
+  "system.settingsMenu": choice(["new", "classic"], "new"),
 } as const satisfies Record<string, SettingRule>;
 
 type KindValue<CustomProvider> = {

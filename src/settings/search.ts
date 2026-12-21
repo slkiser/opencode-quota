@@ -8,6 +8,25 @@ export type SearchableSetting = {
   key?: string;
 };
 
+/** Index the Plugin rows by their visible labels, including both TUI menu choices. */
+export function pluginSearchItem(line: {
+  id: string;
+  title: string;
+  value: () => string;
+  note?: () => string;
+}) {
+  return {
+    tab: "system" as const,
+    section: "Plugin",
+    title: line.title,
+    description: line.note?.(),
+    key: line.id,
+    id: line.id,
+    value: line.value(),
+    keywords: line.id === "system.settingsMenu" ? ["New", "Classic", "Customize"] : [],
+  };
+}
+
 function fold(text: string): string {
   return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 }

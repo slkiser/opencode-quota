@@ -210,6 +210,17 @@ async function startHosts() {
   };
 }
 
+/** Select Classic through the real immediate-save control before using its pages. */
+async function selectClassic(windowTree: () => unknown) {
+  clickable(windowTree(), "Plugin").props.onMouseUp();
+  const menu = () => settingLine(windowTree(), "system.settingsMenu");
+  await waitForHost(() => expect(words(menu())).toContain("New"));
+  clickable(menu(), "›").props.onMouseUp();
+  await waitForHost(() => expect(words(menu())).toContain("Classic"));
+  expect(words(windowTree())).toEqual(expect.arrayContaining(["Layout", "Colors", "Providers"]));
+  expect(words(windowTree())).not.toContain("Customize");
+}
+
 type Observation = { value: number; attributes?: Record<string, unknown> };
 type GaugeCallback = (result: {
   observe(value: number, attributes?: Observation["attributes"]): void;
@@ -410,8 +421,7 @@ describe("v6 surfaces on the quota snapshot", () => {
         "Plugin",
         // Every tab and the Settings label fit in the 120 columns the window starts with.
         "Settings",
-        "Layout",
-        "Colors",
+        "Customize",
         "Providers",
         "esc",
         // Like the window's other tabs: a provider one column in, its rows and errors three.
@@ -426,7 +436,7 @@ describe("v6 surfaces on the quota snapshot", () => {
     expect(quotaWindow()).not.toContain("Close");
 
     // /quota_usage opens it on Usage (its range list; the window starts without the keyboard, so
-    // no key hint), /quota_status on Plugin, /quota_settings on Layout's first page, All places.
+    // no key hint), /quota_status on Plugin, /quota_settings on Customize by default.
     await tui.command("usage").run();
     await waitForHost(() =>
       expect(quotaWindow()).toContainEqual(expect.stringContaining("90 days")),
@@ -434,7 +444,9 @@ describe("v6 surfaces on the quota snapshot", () => {
     await tui.command("status").run();
     expect(quotaWindow()).toContainEqual(expect.stringContaining("Copy the report"));
     await tui.command("settings").run();
-    expect(quotaWindow()).toContainEqual(expect.stringContaining("Layout preset"));
+    expect(activeLabels(tui.render("session.composer.top", { sessionID: "ses_1" }))).toContain(
+      "Customize",
+    );
 
     // The export file (version 3) and the gauges follow the snapshot without asking a provider
     // again.
@@ -510,9 +522,14 @@ describe("v6 surfaces on the quota snapshot", () => {
     expect(words(windowTree())).not.toContain("Session 1.20K (300) in · 45 out");
     expect(words(studioTokens())).toEqual(["Session tokens line", "[○─]"]);
     studioTokens().props.onMouseUp({ button: 0 });
-    // The keyboard list still previews its edits directly in the live panel.
-    clickable(windowTree(), "Limits").props.onMouseUp();
-    clickable(windowTree(), "Layout").props.onMouseUp();
+    // The classic list previews its edits directly in the live panel.
+    await selectClassic(windowTree);
+    tui.typed("/quota_settings");
+    expect(activeLabels(windowTree())).toEqual(expect.arrayContaining(["Layout", "All places"]));
+    expect(quotaWindow()).toContainEqual(expect.stringContaining("Layout preset"));
+    clickable(windowTree(), "Sidebar").props.onMouseUp();
+    await tui.command("settings").run();
+    expect(activeLabels(windowTree())).toEqual(expect.arrayContaining(["Layout", "All places"]));
     clickable(windowTree(), "Sidebar").props.onMouseUp();
     expect(words(sidebar())).toContain("Session 1.20K (300) in · 45 out");
     const sessionTokens = settingLine(windowTree(), "sidebar.sessionTokens");
@@ -540,6 +557,7 @@ describe("v6 surfaces on the quota snapshot", () => {
       const tui = await startHosts();
       await tui.command("settings").run();
       const windowTree = () => tui.render("session.composer.top", { sessionID: "ses_1" });
+      if (tab === "Layout") await selectClassic(windowTree);
       // The tab bar shows the tabs around the current one; tab steps on to the others.
       for (let step = 0; step < 12 && !clickable(windowTree(), tab); step += 1) {
         tui.press("window", "tab");
@@ -683,7 +701,7 @@ describe("v6 surfaces on the quota snapshot", () => {
           "Next to sidebar",
           "[○─]",
         ]);
-        clickable(windowTree(), "Limits").props.onMouseUp();
+        await selectClassic(windowTree);
         clickable(windowTree(), "Layout").props.onMouseUp();
         clickable(windowTree(), "Status line").props.onMouseUp();
         expect(words(settingLine(windowTree(), "statusLine.withSidebar")).join(" ")).toContain(
