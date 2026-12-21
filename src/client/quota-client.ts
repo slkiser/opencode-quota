@@ -236,7 +236,7 @@ export function createQuotaClient(
   const unavailableExhausted = new Set<string>();
   // A watch must not subscribe its caller to the reactive folder map while starting a call.
   const restarts = new Map<string, number>();
-  /** Cancels every pending retry timer immediately on `stop()`. */
+  /** Cancels every pending retry timer and stuck-call release immediately on `stop()`. */
   const retryCancels = new Set<() => void>();
   /** The `changed` subscription while running, made with the first snapshot call. */
   let events: AbortController | undefined;
@@ -463,6 +463,18 @@ export function createQuotaClient(
     const at = mount;
     const client = host.client;
     loading.set(key, call);
+    // A call that outlives its time limit without settling (OpenCode has kept one open for an
+    // hour) no longer holds the session's place: the next poll asks again. An answer it still
+    // brings is ordered like any other.
+    const release = setTimeout(() => {
+      retryCancels.delete(cancelRelease);
+      if (loading.get(key) === call) loading.delete(key);
+    }, RPC_TIMEOUT_MS);
+    const cancelRelease = () => {
+      clearTimeout(release);
+      retryCancels.delete(cancelRelease);
+    };
+    retryCancels.add(cancelRelease);
     subscribe();
     void runWithUnavailableRetry(at, (options) =>
       client.rpc(QuotaRpc).snapshot(sessionID ? { sessionID } : {}, options),
@@ -477,6 +489,7 @@ export function createQuotaClient(
         }
       })
       .finally(() => {
+        cancelRelease();
         if (loading.get(key) === call) loading.delete(key);
       });
   }

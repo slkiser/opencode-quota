@@ -152,6 +152,32 @@ describe("TUI quota client", () => {
     stop();
   });
 
+  it("asks again once a call outlives its time limit without settling", async () => {
+    vi.useFakeTimers();
+    const { client, rpc, answer } = fakeRpc();
+    const stop = client.start();
+
+    // OpenCode keeps this call open and never answers it.
+    client.watch("ses_1");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rpc.snapshot).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(rpc.snapshot).toHaveBeenCalledTimes(1);
+
+    // The minute polls after the time limit ask again.
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(rpc.snapshot).toHaveBeenCalledTimes(2);
+    answer(1, snapshot(2));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.snapshot("ses_1")?.revision).toBe(2);
+
+    // The stuck call's late answer does not undo the newer one.
+    answer(0, snapshot(1));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.snapshot("ses_1")?.revision).toBe(2);
+    stop();
+  });
+
   it("keeps a late answer with the folder named when its call started", async () => {
     const { client, host, answer } = fakeRpc();
     const folderA = host.location;
