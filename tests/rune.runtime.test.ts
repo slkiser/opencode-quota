@@ -109,44 +109,308 @@ describe("shipped Rune window in a restricted VM", () => {
     h.dispose();
   });
 
-  it.each(["session", "draft"])(
-    "keeps local quota active when a remote %s disconnects",
-    async (kind) => {
-      const remote = "http://remote:4096";
-      const h = host(kind === "session" ? { ...first, serverId: remote } : null, remote);
-      h.calls[0].finish(answer("Local"));
-      await settle();
-      h.connected.emit(false);
-      expect(h.title.show()?.label).toContain("Local");
-      h.commands.quota.run();
-      expect(h.open).toHaveBeenCalledWith("quota");
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(h.calls[1]).toMatchObject({
-        method: "snapshot",
-        input: {},
-        options: { server: "local", timeout: 60 },
-      });
-      h.connected.emit(true);
-      expect(h.calls).toHaveLength(2);
-      h.dispose();
-      expect(vi.getTimerCount()).toBe(0);
-    },
-  );
-
-  it("sends neither remote session nor remote folder to the local server", async () => {
-    const h = host({ ...first, serverId: "ssh:remote", directory: "/private" });
-    h.commands.refresh.run();
-    for (const call of h.calls) {
-      expect(call.options).toEqual({ server: "local", timeout: 60 });
-      expect(call.input).not.toHaveProperty("sessionID");
+  it("follows a remote session's server for quota, surfaces and events", async () => {
+    const remote = "ssh:remote";
+    const session = { ...first, serverId: remote, directory: "/private" };
+    const remoteProps = { sessionId: "a", directory: "/private", server: remote };
+    const h = host(session, remote);
+    expect(h.calls[0]).toMatchObject({
+      method: "snapshot",
+      input: { sessionID: "a" },
+      options: { server: remote, directory: "/private", timeout: 60 },
+    });
+    const snapshot = { ...answer("Remote"), sessionID: "a" };
+    snapshot.providers.push(
+      providerSnapshot(
+        "xai",
+        "Grok",
+        [quotaRow("xai.week", { label: "Weekly", window: "week", percentRemaining: 61 })],
+        { checkedAtMs: Date.now() },
+      ),
+    );
+    expect(h.strip(remoteProps)).toBeNull();
+    h.calls[0].finish(snapshot);
+    await settle();
+    for (const surface of [
+      h.render(remoteProps),
+      h.status(),
+      h.strip(remoteProps),
+      h.composer.show(remoteProps),
+      h.title.show(),
+    ]) {
+      expect(JSON.stringify(surface)).toContain("Remote");
     }
+    for (const surface of [h.render(remoteProps), h.status(), h.strip(remoteProps)]) {
+      expect(JSON.stringify(surface)).toContain("Grok");
+    }
+    expect(h.panel.enabled("a")).toBe(true);
+    for (const server of ["local", "sidecar", "ssh:other"]) {
+      expect(h.strip({ ...remoteProps, server })).toBeNull();
+    }
+    expect(h.strip({ ...remoteProps, directory: "/other" })).toBeNull();
+    const wrong = { ...answer("Wrong", 99), sessionID: "a" };
+    h.emit(
+      changed,
+      { snapshot: wrong, eventLocation: { directory: "/private" } },
+      { serverId: "local", directory: "/private" },
+    );
+    expect(JSON.stringify(h.status())).not.toContain("Wrong");
+    const updated = { ...answer("Updated", 2), sessionID: "a" };
+    h.emit(
+      changed,
+      { snapshot: updated, eventLocation: { directory: "/private" } },
+      { serverId: remote, directory: "/private" },
+    );
+    expect(JSON.stringify(h.status())).toContain("Updated");
+    named(h.status(), "Refresh").onPress!();
+    expect(h.calls[1]).toMatchObject({
+      method: "refresh",
+      input: { reason: "manual", sessionID: "a" },
+      options: { server: remote, directory: "/private", timeout: 60 },
+    });
+    h.calls[1].finish({ ...answer("Refreshed", 3), sessionID: "a" });
+    await settle();
+    expect(h.title.show()?.label).toContain("Refreshed");
+    h.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("follows a remote Home draft's server and composer directory", async () => {
+    const remote = "http://remote:4096";
+    const h = host(null, remote, "/private/draft");
+    expect(h.calls[0]).toMatchObject({
+      method: "snapshot",
+      input: {},
+      options: { server: remote, directory: "/private/draft", timeout: 60 },
+    });
+    h.calls[0].finish(answer("Remote Home", 1, { "statusLine.home": true }));
+    await settle();
+    const homeProps = { server: remote, directory: "/private/draft" };
+    expect(JSON.stringify(h.strip(homeProps))).toContain("Remote Home");
+    expect(h.strip({ server: "sidecar" })).toBeNull();
+    expect(h.strip({ server: "local" })).toBeNull();
+    h.dispose();
+  });
+
+  it("follows the selected server on Home when it changes", async () => {
+    const remote = "ssh:remote";
+    const localHome = { server: "local", directory: "/draft" };
+    const remoteHome = { server: remote, directory: "/private/draft" };
+    const h = host(null, "local", "/draft");
+    expect(h.calls[0]).toMatchObject({
+      method: "snapshot",
+      input: {},
+      options: { server: "local", directory: "/draft", timeout: 60 },
+    });
+    h.calls[0].finish(answer("Local Home", 1, { "statusLine.home": true }));
+    await settle();
+    expect(JSON.stringify(h.strip(localHome))).toContain("Local Home");
+    h.select(remote, "/private/draft");
+    expect(h.calls[1]).toMatchObject({
+      method: "snapshot",
+      input: {},
+      options: { server: remote, directory: "/private/draft", timeout: 60 },
+    });
+    expect(h.strip(localHome)).toBeNull();
+    expect(h.strip(remoteHome)).toBeNull();
+    h.calls[1].finish(answer("Remote Home", 1, { "statusLine.home": true }));
+    await settle();
+    const shownRemote = JSON.stringify(h.strip(remoteHome));
+    expect(shownRemote).toContain("Remote Home");
+    expect(shownRemote).not.toContain("Local Home");
+    h.select("local", "/draft");
+    expect(h.calls[2]).toMatchObject({
+      method: "snapshot",
+      input: {},
+      options: { server: "local", directory: "/draft", timeout: 60 },
+    });
+    expect(h.strip(localHome)).toBeNull();
+    expect(h.strip(remoteHome)).toBeNull();
+    h.calls[2].finish(answer("Local restored", 2, { "statusLine.home": true }));
+    await settle();
+    expect(JSON.stringify(h.strip(localHome))).toContain("Local restored");
+    h.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("clears a remote session's figures on disconnect and restores them on reconnect", async () => {
+    const remote = "ssh:remote";
+    const session = { ...first, serverId: remote, directory: "/private" };
+    const remoteProps = { sessionId: "a", directory: "/private", server: remote };
+    const h = host(session, remote);
+    h.calls[0].finish({ ...answer("Remote"), sessionID: "a" });
+    await settle();
+    expect(h.title.show()?.label).toContain("Remote");
+    expect(JSON.stringify(h.strip(remoteProps))).toContain("Remote");
+    h.connected.emit(false);
+    await settle();
+    expect(h.title.show()).toBeNull();
+    expect(h.composer.show(remoteProps)).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    for (const surface of [h.render(remoteProps), h.status(), h.strip(remoteProps)]) {
+      expect(JSON.stringify(surface)).toContain("server is offline");
+      expect(JSON.stringify(surface)).not.toContain("Remote");
+    }
+    expect(h.calls).toHaveLength(1);
+    // Refresh in the unavailable dialog retries with a fresh watch instead of calling the stopped client.
+    named(h.status(), "Refresh").onPress!();
+    expect(h.calls).toHaveLength(2);
+    expect(h.calls[1]).toMatchObject({
+      method: "snapshot",
+      input: { sessionID: "a" },
+      options: { server: remote, directory: "/private", timeout: 60 },
+    });
+    h.calls[1].fail({ type: "rpc.unavailable" });
+    await settle();
+    h.connected.emit(true);
+    await settle();
+    expect(h.calls).toHaveLength(3);
+    expect(h.calls[2]).toMatchObject({
+      method: "snapshot",
+      input: { sessionID: "a" },
+      options: { server: remote, directory: "/private", timeout: 60 },
+    });
+    h.calls[2].finish({ ...answer("Restored", 2), sessionID: "a" });
+    await settle();
+    expect(h.title.show()?.label).toContain("Restored");
+    expect(JSON.stringify(h.strip(remoteProps))).toContain("Restored");
+    h.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("clears the previous server's figures when switching between local and remote sessions", async () => {
+    const remote = "ssh:remote";
+    const remoteSession = { ...first, serverId: remote, directory: "/private" };
+    const remoteProps = { sessionId: "a", directory: "/private", server: remote };
+    const h = host();
     h.calls[0].finish(answer("Local"));
     await settle();
-    expect(h.panel.enabled("a")).toBe(false);
-    expect(h.render()).toBeNull();
+    expect(JSON.stringify(h.strip(props))).toContain("Local");
+    h.route(remoteSession);
+    expect(h.calls[1]).toMatchObject({
+      method: "snapshot",
+      input: { sessionID: "a" },
+      options: { server: remote, directory: "/private", timeout: 60 },
+    });
+    expect(h.title.show()).toBeNull();
+    expect(h.composer.show(remoteProps)).toBeNull();
+    expect(h.strip(remoteProps)).toBeNull();
+    for (const surface of [h.render(remoteProps), h.status()]) {
+      expect(JSON.stringify(surface)).toContain("Asking the server");
+      expect(JSON.stringify(surface)).not.toContain("Local");
+    }
+    h.emit(
+      changed,
+      { snapshot: answer("Local late", 5), eventLocation: { directory: "/one" } },
+      { serverId: "local", directory: "/one" },
+    );
+    expect(JSON.stringify(h.status())).not.toContain("Local late");
+    h.calls[1].finish({ ...answer("Remote"), sessionID: "a" });
+    await settle();
+    for (const surface of [
+      h.render(remoteProps),
+      h.status(),
+      h.strip(remoteProps),
+      h.composer.show(remoteProps),
+      h.title.show(),
+    ]) {
+      expect(JSON.stringify(surface)).toContain("Remote");
+      expect(JSON.stringify(surface)).not.toContain("Local");
+    }
+    h.route(first);
+    expect(h.calls[2]).toMatchObject({
+      method: "snapshot",
+      input: { sessionID: "a" },
+      options: { server: "local", directory: "/one", timeout: 60 },
+    });
+    expect(h.title.show()).toBeNull();
     expect(h.composer.show(props)).toBeNull();
-    expect(h.strip({ ...props, server: "ssh:remote" })).toBeNull();
+    expect(h.strip(props)).toBeNull();
+    for (const surface of [h.render(props), h.status()]) {
+      expect(JSON.stringify(surface)).toContain("Asking the server");
+      expect(JSON.stringify(surface)).not.toContain("Remote");
+    }
+    h.calls[2].finish(answer("Local again", 2));
+    await settle();
+    expect(JSON.stringify(h.strip(props))).toContain("Local again");
+    expect(h.title.show()?.label).toContain("Local again");
     h.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("isolates the same folder path on two servers and ignores events from the other", async () => {
+    const remote = "ssh:remote";
+    const remoteSession = { ...first, serverId: remote };
+    const remoteProps = { sessionId: "a", directory: "/one", server: remote };
+    const h = host();
+    h.calls[0].finish(answer("Local one"));
+    await settle();
+    h.route(remoteSession);
+    expect(h.calls[1]).toMatchObject({
+      method: "snapshot",
+      options: { server: remote, directory: "/one", timeout: 60 },
+    });
+    h.calls[1].finish({ ...answer("Remote one"), sessionID: "a" });
+    await settle();
+    expect(JSON.stringify(h.strip(remoteProps))).toContain("Remote one");
+    const remoteUpdate = { ...answer("Remote event", 2), sessionID: "a" };
+    h.emit(
+      changed,
+      { snapshot: remoteUpdate, eventLocation: { directory: "/one" } },
+      { serverId: remote, directory: "/one" },
+    );
+    expect(JSON.stringify(h.status())).toContain("Remote event");
+    h.route(first);
+    expect(h.calls[2]).toMatchObject({
+      method: "snapshot",
+      options: { server: "local", directory: "/one", timeout: 60 },
+    });
+    h.calls[2].finish(answer("Local two", 2));
+    await settle();
+    expect(JSON.stringify(h.strip(props))).toContain("Local two");
+    h.emit(
+      changed,
+      {
+        snapshot: { ...answer("Late remote", 3), sessionID: "a" },
+        eventLocation: { directory: "/one" },
+      },
+      { serverId: remote, directory: "/one" },
+    );
+    expect(JSON.stringify(h.status())).toContain("Local two");
+    expect(JSON.stringify(h.status())).not.toContain("Late remote");
+    h.dispose();
+  });
+
+  it("shows a brief unavailable state when the remote server lacks a compatible plugin", async () => {
+    const remote = "ssh:remote";
+    const session = { ...first, serverId: remote, directory: "/private" };
+    const remoteProps = { sessionId: "a", directory: "/private", server: remote };
+    const h = host(session, remote);
+    expect(h.strip(remoteProps)).toBeNull();
+    h.calls[0].fail({ type: "rpc.unavailable" });
+    await settle();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(h.calls).toHaveLength(2);
+    h.calls[1].fail({ type: "rpc.unavailable" });
+    await settle();
+    await vi.advanceTimersByTimeAsync(700);
+    expect(h.calls).toHaveLength(3);
+    h.calls[2].fail({ type: "rpc.unavailable" });
+    await settle();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(h.calls).toHaveLength(4);
+    h.calls[3].fail({ type: "rpc.unavailable" });
+    await settle();
+    expect(h.title.show()).toBeNull();
+    expect(h.composer.show(remoteProps)).toBeNull();
+    for (const surface of [h.render(remoteProps), h.status(), h.strip(remoteProps)]) {
+      expect(JSON.stringify(surface)).toContain("not loaded on this server");
+    }
+    for (const call of h.calls) {
+      expect(call.options).toMatchObject({ server: remote, directory: "/private", timeout: 60 });
+    }
+    h.dispose();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it.each(["/one", "/two"])(
@@ -671,12 +935,18 @@ describe("shipped Rune window in a restricted VM", () => {
     app.dispose();
   });
 
-  it("uses the local composer folder on initial Home, never a remote draft folder", () => {
+  it("uses each server's own composer folder on initial Home", () => {
     const local = host(null, "local", "/draft");
-    expect(local.call("snapshot").options).toMatchObject({ directory: "/draft" });
+    expect(local.call("snapshot").options).toMatchObject({
+      server: "local",
+      directory: "/draft",
+    });
     local.dispose();
     const remote = host(null, "ssh:remote", "/private");
-    expect(remote.call("snapshot").options).not.toHaveProperty("directory");
+    expect(remote.call("snapshot").options).toMatchObject({
+      server: "ssh:remote",
+      directory: "/private",
+    });
     remote.dispose();
   });
 
@@ -701,7 +971,7 @@ describe("shipped Rune window in a restricted VM", () => {
     h.commands.quota.run();
     h.calls[0].finish(answer("Ready", 1, { "statusLine.autoScrollSeconds": 2 }));
     await settle();
-    expect(h.listeners()).toBe(11);
+    expect(h.listeners()).toBe(12);
     h.commands.refresh.run();
     h.dispose();
     expect(h.listeners()).toBe(0);
@@ -843,7 +1113,7 @@ describe("shipped Rune window in a restricted VM", () => {
     await settle();
     expect(h.show).toHaveBeenCalledTimes(1);
     expect(dismiss).not.toHaveBeenCalled();
-    expect(h.listeners()).toBe(11);
+    expect(h.listeners()).toBe(12);
     h.dispose();
     expect(dismiss).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);

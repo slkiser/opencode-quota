@@ -4,8 +4,13 @@ import { isRecord } from "../lib/json-guards.js";
 import { QUOTA_RPC_ID } from "../rpc.js";
 import type { RuneSignal, RuneEvent, RuneServer } from "./host-types.js";
 
-export type Scope = { directory?: string; sessionID?: string };
+export type Scope = { server?: string; directory?: string; sessionID?: string };
 type Method = Exclude<keyof QuotaRpcClient, "events">;
+
+/** Desktop names its own server "local"; older windows also call it "sidecar". */
+export function targetServer(server?: string | null): string {
+  return server == null || server === "local" || server === "sidecar" ? "local" : server;
+}
 
 function snapshotFor(value: unknown, scope: Scope): value is QuotaSnapshot {
   return (
@@ -23,10 +28,15 @@ export function localEvents(server: RuneServer) {
   const signals = new Map<string, RuneSignal<RuneEvent>>();
   return (type: string, scope: Scope, receive: (data: Record<string, unknown>) => void) => {
     if (!scope.directory) return () => {};
-    const signal = signals.get(type) ?? server.OnEvent(type, { server: "local" });
-    signals.set(type, signal);
+    const target = targetServer(scope.server);
+    const key = target + ":" + type;
+    let signal = signals.get(key);
+    if (!signal) {
+      signal = server.OnEvent(type, { server: target });
+      signals.set(key, signal);
+    }
     const connection = signal.Connect((event) => {
-      if (event.serverId !== "local" || event.type !== type || !isRecord(event.data)) return;
+      if (event.serverId !== target || event.type !== type || !isRecord(event.data)) return;
       // Session events identify the session, often with no folder at all. RPC changes
       // are folder-scoped. Reject conflicting locations even on a nested turn payload.
       const payload = event.data;
@@ -57,7 +67,7 @@ export function localClient(
 ) {
   async function call<T>(method: Method, input: unknown, options: QuotaRpcCallOptions): Promise<T> {
     const response = await server.RpcAsync(QUOTA_RPC_ID, method, input, {
-      server: "local",
+      server: targetServer(scope.server),
       timeout: 60,
       ...(scope.directory ? { directory: scope.directory } : {}),
     });

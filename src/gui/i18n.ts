@@ -9,6 +9,7 @@ export const en = {
   "window.title": "OpenCode Quota",
   "window.loading": "Asking the server for quota…",
   "window.unavailable": "OpenCode Quota's server plugin is not loaded on this server.",
+  "window.offline": "This server is offline. Quota will return when it reconnects.",
   "window.error": "Could not load quota: {{message}}",
   "window.refresh": "Check providers now",
 
