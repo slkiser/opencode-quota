@@ -57,14 +57,10 @@ const CANARIES = {
 const folders = useOpencodeFolders();
 
 const mocks = vi.hoisted(() => ({
-  terminal: { width: 120, height: 40 },
   getProviders: vi.fn(),
   sessionUsage: vi.fn(),
 }));
 
-vi.mock("@opentui/solid", () => ({
-  useTerminalDimensions: () => () => mocks.terminal,
-}));
 vi.mock("../src/core/usage.js", async (importOriginal) =>
   createSessionUsageModuleMock(await importOriginal(), mocks.sessionUsage),
 );
@@ -257,7 +253,6 @@ describe("v6 surfaces on the quota snapshot", () => {
   let telemetry = fakeTelemetry();
 
   beforeEach(async () => {
-    mocks.terminal = { width: 120, height: 40 };
     process.env.V6_TEAM_KEY = CANARIES.teamKey;
     process.env.V6_FAILING_KEY = CANARIES.failingKey;
     seedDefaultPluginBootstrapMocks(mocks, { resetPluginState: true });

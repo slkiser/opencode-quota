@@ -56,6 +56,7 @@ export type FakeTuiHostOptions = {
   appOwner?: boolean;
   theme?: unknown;
   width?: number;
+  height?: number;
 };
 
 export type FakeTuiHost = ReturnType<typeof createFakeTuiHost>;
@@ -112,6 +113,7 @@ export function createFakeTuiHost(options: FakeTuiHostOptions = {}) {
   const editor = { plainText: "", clear: vi.fn() };
   const renderer = {
     width: options.width ?? 120,
+    height: options.height ?? 40,
     currentFocusedEditor: null as typeof editor | null,
     root: { on: () => {}, off: () => {} },
     on: (_event: "resize", listener: () => void) => resizeListeners.push(listener),

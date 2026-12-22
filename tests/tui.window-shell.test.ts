@@ -48,10 +48,6 @@ import { localDate, writeUsageHistory } from "./helpers/usage-history.js";
 const RANGE_AFTER_DEFAULT =
   USAGE_RANGES[USAGE_RANGES.findIndex((item) => item.range === DEFAULT_USAGE_RANGE) + 1]?.label;
 
-/** The terminal's size, as the Usage tab's popup reads it. */
-const terminal = vi.hoisted(() => ({ size: { width: 120, height: 40 } }));
-vi.mock("@opentui/solid", () => ({ useTerminalDimensions: () => () => terminal.size }));
-
 /** Clicks the innermost clickable part that shows `text`. */
 function click(tree: unknown, text: string): void {
   const target = findAll(
@@ -1219,7 +1215,6 @@ describe("quota window: the Usage tab", () => {
     vi.stubEnv("XDG_STATE_HOME", join(root, "state"));
     vi.stubEnv("OPENCODE_CONFIG_DIR", join(root, "config"));
     vi.stubEnv("OPENCODE_DB", "");
-    terminal.size = { width: 120, height: 40 };
     writeUsageHistory(databasePath());
   });
 
@@ -1482,10 +1477,11 @@ describe("quota window: the Usage tab", () => {
   });
 
   it("keeps the model popup's esc whole on a 32 × 16 terminal", async () => {
-    terminal.size = { width: 32, height: 16 };
     await rm(databasePath());
     writeUsageHistory(databasePath(), "claude-sonnet-4-5-with-a-very-long-model-name");
     const { tui, usageTab } = usageHost();
+    tui.context.renderer.width = 32;
+    tui.context.renderer.height = 16;
     tui.quotaWindow.open("usage");
     await vi.waitFor(() => expect(words(usageTab())).toContain("Breakdown"));
 
