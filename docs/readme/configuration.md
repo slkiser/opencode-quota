@@ -113,6 +113,7 @@ These settings apply across surfaces. JSON output never changes with them.
 | `words.rowNames` | `"short"` | `short` (`5h`, `7d`) or `full` (`Weekly`), on the sidebar, collapsed panel, status line and toasts. |
 | `words.detail` | `"summary"` | `detailed` includes supplementary rows. |
 | `words.onlyCurrentModel` | `false` | Show only providers serving the current model. |
+| `words.customProviderPrefix` | `true` | Prefix multiple custom providers with `Custom providers (...)`. `false` drops the prefix except on name clashes or partial errors. |
 | `words.sessionTokens` | `"current"` | `current` counts this chat; `tree` adds its subagent sessions. |
 
 ### Providers

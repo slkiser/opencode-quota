@@ -276,6 +276,9 @@ export const en = {
   "setting.words.detail": "Extra rows",
   "setting.words.detail.description": "Include code review and extra usage rows.",
   "setting.words.onlyCurrentModel": "Only the current model's providers",
+  "setting.words.customProviderPrefix": "Custom providers prefix",
+  "setting.words.customProviderPrefix.description":
+    "Show 'Custom providers (...)' when several custom sources appear. Off keeps it only for name clashes or partial errors.",
   "setting.words.sessionTokens": "Session tokens count",
   "setting.providers.cursor.plan": "Cursor plan",
   "setting.providers.cursor.plan.description": "Shows included API budget as %.",

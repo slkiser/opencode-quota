@@ -110,6 +110,7 @@ const EXPECTED = {
     rowNames: "short",
     detail: "summary",
     onlyCurrentModel: false,
+    customProviderPrefix: true,
     sessionTokens: "current",
   },
   providers: {

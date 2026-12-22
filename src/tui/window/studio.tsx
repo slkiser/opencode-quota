@@ -463,6 +463,7 @@ export function createStudio(props: {
           "statusLine.runsOut",
           "statusLine.window." + ALL_PROVIDERS,
           "words.onlyCurrentModel",
+          "words.customProviderPrefix",
         ]),
       ];
     if (surface() === "toast") {
@@ -498,7 +499,11 @@ export function createStudio(props: {
       "sidebar.runsOut",
       "layout.providerGap",
       "preset.layout",
-      ...(["words.onlyCurrentModel", "words.detail"].includes(selected()) ? [selected()] : []),
+      ...(["words.onlyCurrentModel", "words.customProviderPrefix", "words.detail"].includes(
+        selected(),
+      )
+        ? [selected()]
+        : []),
     ]);
   });
   const context = createMemo((): Action[] => {

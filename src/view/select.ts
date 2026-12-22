@@ -228,21 +228,27 @@ export function visibleGroups(
     return groupsOf(provider, rows);
   });
 
-  // Only a single account has the bare provider id. A partial failure may belong to
-  // a different custom source with no rows, so keep the collective heading there.
-  const custom = groups.find((group) => group.id === "quota-providers");
-  if (custom?.account && !custom.error) {
-    const name = custom.account.toLowerCase();
-    const collision = groups.some(
+  // Only a single account has the bare provider id, unless the collective prefix is turned off.
+  // A partial failure may belong to a different custom source with no rows, so keep the collective
+  // heading there; check collisions before mutating so duplicate custom names stay distinct.
+  const canUnwrap = (group: Group) => {
+    if (!group.account || group.error) return false;
+    const name = group.account.toLowerCase();
+    return !groups.some(
       (other) =>
-        other !== custom &&
-        (other.name.toLowerCase() === name || other.title.toLowerCase() === name),
+        other !== group &&
+        (other.name.toLowerCase() === name ||
+          other.title.toLowerCase() === name ||
+          (other.providerId === "quota-providers" && other.account?.toLowerCase() === name)),
     );
-    if (!collision) {
-      custom.name = custom.account;
-      custom.title = custom.account;
-      delete custom.account;
-    }
+  };
+  const customCandidates = words.customProviderPrefix
+    ? groups.filter((group) => group.id === "quota-providers")
+    : groups.filter((group) => group.providerId === "quota-providers");
+  for (const custom of customCandidates.filter(canUnwrap)) {
+    custom.name = custom.account!;
+    custom.title = custom.account!;
+    delete custom.account;
   }
   return groups;
 }

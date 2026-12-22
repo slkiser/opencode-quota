@@ -335,6 +335,10 @@ export const FIELDS: readonly Field[] = [
   }),
   field("words.detail", "Extra rows", SHOW.rows, { ...ALL_PLACES, group: "What shows" }),
   field("words.onlyCurrentModel", "Providers shown", SHOW.models, ALL_PLACES),
+  field("words.customProviderPrefix", "Custom providers prefix", SHOW.onOff, {
+    ...ALL_PLACES,
+    note: "kept on name clashes or partial errors",
+  }),
   field("words.sessionTokens", "Session tokens count", SHOW.tokens, ALL_PLACES),
   field("providers.cursor.plan", "Plan", cursorPlan, {
     ...CURSOR,

@@ -122,6 +122,7 @@ export const SECTIONS: readonly Section[] = [
       "words.rowNames",
       "words.detail",
       "words.onlyCurrentModel",
+      "words.customProviderPrefix",
       "words.sessionTokens",
     ],
   },
