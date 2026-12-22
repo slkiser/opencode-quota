@@ -102,7 +102,10 @@ export function limitCards(
   providerId?: string,
 ): LimitCard[] {
   const { words } = display;
-  const rows: RowSettings = { ...display.rows, sidebar: { ...display.rows.sidebar, hidden: [] } };
+  const rows: RowSettings = {
+    ...display.rows,
+    sidebar: { ...display.rows.sidebar, hidden: [], showPlan: true },
+  };
   const place: Place = {
     words,
     nowMs,

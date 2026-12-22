@@ -12,6 +12,7 @@ import type {
 import { ALL_PROVIDERS } from "../src/core/windows.js";
 import { loadSettings, saveSettings } from "../src/settings/index.js";
 import { defaultSettings } from "../src/settings/schema.js";
+import { limitsLines } from "../src/tui/window/limits.js";
 import { columnsOf } from "../src/view/columns.js";
 import {
   amountText,
@@ -1462,5 +1463,87 @@ describe("expanded sidebar dividers", () => {
       }),
     ];
     for (const line of text) expect(line).not.toMatch(/---|─{3}/u);
+  });
+});
+
+describe("subscription plan labels", () => {
+  const PLANS = provider("openai", "OpenAI", [
+    row("openai.personal", {
+      account: "Personal (Plus)",
+      label: "5h",
+      window: "five_hour",
+      percentRemaining: 40,
+    }),
+    row("openai.work", {
+      account: "Work (Plus)",
+      label: "5h",
+      window: "five_hour",
+      percentRemaining: 82,
+    }),
+    row("openai.backup", {
+      account: "Backup (Plus)",
+      label: "5h",
+      window: "five_hour",
+      percentRemaining: 96,
+    }),
+  ]);
+
+  it("hides the repeated plan on the sidebar only, keeping aliases and the Limits tab", () => {
+    const display = defaultSettings();
+    const data = snapshot([PLANS]);
+    const sidebar = () => sidebarPanel(data, display, { nowMs: NOW, width: 40, open: true });
+    expect(sidebar().lines.map(lineText)).toContain("OpenAI (Personal (Plus))");
+    expect(sidebar().lines.map(lineText)).toContain("OpenAI (Work (Plus))");
+    display.sidebar.showPlan = false;
+    const lines = sidebar().lines.map(lineText);
+    expect(lines).toEqual(
+      expect.arrayContaining(["OpenAI (Personal)", "OpenAI (Work)", "OpenAI (Backup)"]),
+    );
+    expect(lines.join("\n")).not.toMatch(/Plus|\(Plus\)/u);
+    // The status line has its own switch and keeps its plan.
+    const status = statusLayout(statusLineInput(data, display, NOW), 200, 0, "full").shown.map(
+      lineText,
+    );
+    expect(status.join("\n")).toContain("Personal (Plus)");
+    // The Limits tab always names the plan.
+    const limits = limitsLines({ snapshot: data, display, nowMs: NOW, width: 80 })
+      .map(lineText)
+      .join("\n");
+    expect(limits).toContain("Personal (Plus)");
+  });
+
+  it("hides the repeated plan on the status line only, keeping aliases", () => {
+    const display = defaultSettings();
+    const data = snapshot([PLANS]);
+    display.statusLine.showPlan = false;
+    const status = statusLayout(statusLineInput(data, display, NOW), 200, 0, "full").shown.map(
+      lineText,
+    );
+    const text = status.join(" · ");
+    expect(text).toContain("OpenAI (Personal)");
+    expect(text).toContain("OpenAI (Work)");
+    expect(text).not.toMatch(/Plus/u);
+    expect(
+      sidebarPanel(data, display, { nowMs: NOW, width: 40, open: true }).lines.map(lineText),
+    ).toContain("OpenAI (Personal (Plus))");
+  });
+
+  it("keeps custom provider account labels untouched", () => {
+    const custom = provider("quota-providers", "Custom providers", [
+      row("quota-providers.custom.team.balance", {
+        account: "Team (EU)",
+        label: "Balance",
+        type: "balance",
+        percentRemaining: 50,
+      }),
+    ]);
+    const display = defaultSettings();
+    display.sidebar.showPlan = false;
+    const lines = sidebarPanel(snapshot([custom]), display, {
+      nowMs: NOW,
+      width: 40,
+      open: true,
+    }).lines.map(lineText);
+    expect(lines.join("\n")).toContain("Team (EU)");
   });
 });

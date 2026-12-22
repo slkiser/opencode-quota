@@ -28,6 +28,7 @@ const EXPECTED = {
   sidebar: {
     show: true,
     sessionTokens: true,
+    showPlan: true,
     runsOut: true,
     hidden: [],
     providerOrder: [],
@@ -48,6 +49,7 @@ const EXPECTED = {
     withSidebar: false,
     withSidePanel: true,
     composerPill: true,
+    showPlan: true,
     runsOut: false,
     hidden: [],
     providerOrder: [],

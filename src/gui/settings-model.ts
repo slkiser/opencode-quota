@@ -56,7 +56,11 @@ const colorKeys = (roles: readonly string[]) => roles.map((role) => `colors.${ro
 /** Every section, in page order. */
 export const SECTIONS: readonly Section[] = [
   { id: "places", keys: ["sidebar.show", "collapsed.show", "statusLine.show", "toast.show"] },
-  { id: "sidebar", keys: ["sidebar.sessionTokens", "sidebar.runsOut"], editor: "sidebar" },
+  {
+    id: "sidebar",
+    keys: ["sidebar.sessionTokens", "sidebar.showPlan", "sidebar.runsOut"],
+    editor: "sidebar",
+  },
   { id: "collapsed", keys: ["collapsed.runsOut"], editor: "collapsed" },
   {
     id: "statusLine",
@@ -65,6 +69,7 @@ export const SECTIONS: readonly Section[] = [
       "statusLine.composerPill",
       "statusLine.home",
       "statusLine.detail",
+      "statusLine.showPlan",
       "statusLine.runsOut",
       "statusLine.width",
       "statusLine.autoScrollSeconds",

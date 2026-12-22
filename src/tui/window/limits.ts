@@ -191,7 +191,10 @@ export function limitsLines(input: LimitsInput): Line[] {
   const { snapshot, display, nowMs, width } = input;
   // Every row: the supplementary ones too, and none hidden.
   const words: Words = { ...display.words, detail: "detailed" };
-  const settings: RowSettings = { ...display, sidebar: { ...display.sidebar, hidden: [] } };
+  const settings: RowSettings = {
+    ...display,
+    sidebar: { ...display.sidebar, hidden: [], showPlan: true },
+  };
   const groups = visibleGroups(snapshot, settings, "sidebar", {
     ...words,
     onlyCurrentModel: false,

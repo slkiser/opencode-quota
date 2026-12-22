@@ -31,6 +31,8 @@ export type SurfaceRows = {
    * line share, and on the toast.
    */
   names?: Record<string, string>;
+  /** Show a subscription plan after an account alias, such as "Work (Plus)". */
+  showPlan?: boolean;
 };
 
 /** The window a provider shows in the collapsed sidebar and the status line. */
@@ -111,6 +113,24 @@ export function compactName(group: Group): string {
     return group.id.endsWith(".codex_credits") ? `${group.name} (Codex CLI)` : "Codex CLI";
   }
   return group.name;
+}
+
+/** "Personal (Plus)" → "Personal": a subscription plan is the trailing category after an alias. */
+export function accountWithoutPlan(account: string): string {
+  return account.replace(/\s+\([^()]+\)$/u, "").trim() || account;
+}
+
+/** A built-in provider group with its plan category left out ("Copilot (Work)" from "Work (Plus)"). */
+function withoutPlan(group: Group): Group {
+  if (
+    group.account === undefined ||
+    group.providerId === "quota-providers" ||
+    group.providerId.startsWith("ext-")
+  )
+    return group;
+  const account = accountWithoutPlan(group.account);
+  if (account === group.account) return group;
+  return { ...group, account, title: `${group.name} (${account})` };
 }
 
 /** `ids` first in the given order, then the rest in their own order. */
@@ -244,7 +264,7 @@ export function visibleGroups(
       delete custom.account;
     }
   }
-  return groups;
+  return settings[surface].showPlan === false ? groups.map(withoutPlan) : groups;
 }
 
 /**

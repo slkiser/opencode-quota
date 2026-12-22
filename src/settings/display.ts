@@ -39,6 +39,7 @@ export const SETTINGS_SCHEMA = {
   version: { ...whole(6, 6), default: 6 },
   "sidebar.show": bool(true),
   "sidebar.sessionTokens": bool(true),
+  "sidebar.showPlan": bool(true),
   "sidebar.runsOut": bool(true),
   "sidebar.hidden": { kind: "strings", default: [] },
   "sidebar.providerOrder": { kind: "strings", dividers: true, default: [] },
@@ -60,6 +61,7 @@ export const SETTINGS_SCHEMA = {
   "statusLine.withSidePanel": bool(true),
   /** Desktop's: the pill above the message box; else only the bottom strip shows. */
   "statusLine.composerPill": bool(true),
+  "statusLine.showPlan": bool(true),
   "statusLine.runsOut": bool(false),
   "statusLine.hidden": { kind: "strings", default: [] },
   "statusLine.providerOrder": { kind: "strings", default: [] },

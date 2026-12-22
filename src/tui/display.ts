@@ -243,6 +243,9 @@ export const FIELDS: readonly Field[] = [
   field("sidebar.sessionTokens", "Session tokens line", SHOW.tokensLine, {
     group: "What it shows",
   }),
+  field("sidebar.showPlan", "Show subscription plan", SHOW.onOff, {
+    group: "What it shows",
+  }),
   runsOutField("sidebar", "under the row"),
   runsOutField("collapsed", "under the provider", { group: "What it shows" }),
   field("statusLine.withSidebar", "Next to the sidebar", onOff("hide the line", "show it too"), {
@@ -255,6 +258,9 @@ export const FIELDS: readonly Field[] = [
     value === "above" ? "Above input" : "Below input",
   ),
   field("statusLine.detail", "Show", SHOW.detail, { group: "What it shows" }),
+  field("statusLine.showPlan", "Show subscription plan", SHOW.onOff, {
+    group: "What it shows",
+  }),
   runsOutField("statusLine", "after the provider"),
   field("statusLine.width", "Width", SHOW.width, {
     group: "Width and scrolling",

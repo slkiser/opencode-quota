@@ -154,6 +154,7 @@ describe("the Settings page's sections", () => {
   it("resets a surface's rows and tree but keeps its row names", () => {
     expect(resetKeys(section("sidebar"), RULES)).toEqual([
       "sidebar.sessionTokens",
+      "sidebar.showPlan",
       "sidebar.runsOut",
       "sidebar.hidden",
       "sidebar.providerOrder",
