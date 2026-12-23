@@ -112,7 +112,7 @@ Ajoutez `"---"` à `sidebar.providerOrder` pour insérer un séparateur. Pour ar
 Connectez-vous avec `/connect` et le fournisseur apparaît. Activez ou désactivez les fournisseurs dans `/quota_settings` → **Providers**.
 
 <details>
-<summary>24 fournisseurs pris en charge, offres et instructions de configuration</summary>
+<summary>25 fournisseurs pris en charge, offres et instructions de configuration</summary>
 
 <table>
 <tr>
@@ -128,6 +128,7 @@ Connectez-vous avec `/connect` et le fournisseur apparaît. Activez ou désactiv
 | GitHub Copilot | Particulier · [Entreprise](../providers.md#github-copilot)\* |
 | [Google AGY](../providers.md#google-agy-quick-setup)\* | Particulier · Entreprise |
 | [Google AGY (ACP)](../providers.md#google-agy-acp)\* | Particulier · Entreprise |
+| Google AI Plan | Particulier |
 | Ollama Cloud | Particulier |
 | OpenAI | Particulier · Entreprise |
 | OpenCode Go | Particulier |

@@ -112,7 +112,7 @@ Añade `"---"` a `sidebar.providerOrder` para insertar un separador. Para redond
 Inicia sesión con `/connect` y el proveedor aparece. Activa o desactiva proveedores en `/quota_settings` → **Providers**.
 
 <details>
-<summary>24 proveedores compatibles, planes e instrucciones de configuración</summary>
+<summary>25 proveedores compatibles, planes e instrucciones de configuración</summary>
 
 <table>
 <tr>
@@ -128,6 +128,7 @@ Inicia sesión con `/connect` y el proveedor aparece. Activa o desactiva proveed
 | GitHub Copilot | Personal · [Empresa](../providers.md#github-copilot)\* |
 | [Google AGY](../providers.md#google-agy-quick-setup)\* | Personal · Empresa |
 | [Google AGY (ACP)](../providers.md#google-agy-acp)\* | Personal · Empresa |
+| Google AI Plan | Personal |
 | Ollama Cloud | Personal |
 | OpenAI | Personal · Empresa |
 | OpenCode Go | Personal |

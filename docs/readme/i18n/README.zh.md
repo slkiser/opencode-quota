@@ -112,7 +112,7 @@ Quota 会将设置保存到 OpenCode 配置文件夹中的 `opencode-quota/setti
 用 `/connect` 登录后，提供商就会出现。在 `/quota_settings` → **Providers** 中开启或关闭各个提供商。
 
 <details>
-<summary>支持的 24 个提供商、套餐和配置说明</summary>
+<summary>支持的 25 个提供商、套餐和配置说明</summary>
 
 <table>
 <tr>
@@ -128,6 +128,7 @@ Quota 会将设置保存到 OpenCode 配置文件夹中的 `opencode-quota/setti
 | GitHub Copilot | 个人 · [企业](../providers.md#github-copilot)\* |
 | [Google AGY](../providers.md#google-agy-quick-setup)\* | 个人 · 企业 |
 | [Google AGY (ACP)](../providers.md#google-agy-acp)\* | 个人 · 企业 |
+| Google AI Plan | 个人 |
 | Ollama Cloud | 个人 |
 | OpenAI | 个人 · 企业 |
 | OpenCode Go | 个人 |

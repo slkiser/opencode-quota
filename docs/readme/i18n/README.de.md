@@ -112,7 +112,7 @@ Mit `"---"` in `sidebar.providerOrder` fügst du eine Trennlinie ein. Für runde
 Melde dich mit `/connect` an, und der Anbieter erscheint. Schalte Anbieter in `/quota_settings` → **Providers** ein oder aus.
 
 <details>
-<summary>24 unterstützte Anbieter, Tarife und Einrichtungshinweise</summary>
+<summary>25 unterstützte Anbieter, Tarife und Einrichtungshinweise</summary>
 
 <table>
 <tr>
@@ -128,6 +128,7 @@ Melde dich mit `/connect` an, und der Anbieter erscheint. Schalte Anbieter in `/
 | GitHub Copilot | Privat · [Business](../providers.md#github-copilot)\* |
 | [Google AGY](../providers.md#google-agy-quick-setup)\* | Privat · Business |
 | [Google AGY (ACP)](../providers.md#google-agy-acp)\* | Privat · Business |
+| Google AI Plan | Privat |
 | Ollama Cloud | Privat |
 | OpenAI | Privat · Business |
 | OpenCode Go | Privat |

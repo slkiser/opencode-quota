@@ -112,7 +112,7 @@ Quota はコメントを残したまま、OpenCode の設定フォルダー内�
 `/connect` でログインすると、そのプロバイダーが表示されます。プロバイダーのオン／オフは `/quota_settings` → **Providers** で切り替えます。
 
 <details>
-<summary>対応する 24 のプロバイダー、プラン、設定方法</summary>
+<summary>対応する 25 のプロバイダー、プラン、設定方法</summary>
 
 <table>
 <tr>
@@ -128,6 +128,7 @@ Quota はコメントを残したまま、OpenCode の設定フォルダー内�
 | GitHub Copilot | 個人 · [ビジネス](../providers.md#github-copilot)\* |
 | [Google AGY](../providers.md#google-agy-quick-setup)\* | 個人 · ビジネス |
 | [Google AGY (ACP)](../providers.md#google-agy-acp)\* | 個人 · ビジネス |
+| Google AI Plan | 個人 |
 | Ollama Cloud | 個人 |
 | OpenAI | 個人 · ビジネス |
 | OpenCode Go | 個人 |
