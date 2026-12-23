@@ -272,6 +272,73 @@ describe("refreshPricesIfDue", () => {
     expect(pricing.connectedUsagePrices()).toBeUndefined();
   });
 
+  it("uses connected prices for the whole request above each context threshold, even after restart", async () => {
+    const settings = { ...STALE, refreshConnectedProviders: true };
+    const first = await start(settings);
+    first.pricing.usePricingProviders(async () => ({
+      providerIds: ["gateway"],
+      missingModels: true,
+    }));
+    const base = { input: 5, output: 30, cache_read: 0.5 };
+    const cost = {
+      ...base,
+      context_over_200k: { input: 10, output: 45 },
+      tiers: [{ tier: { type: "context", size: 272_000 }, input: 10, output: 45, cache_read: 1 }],
+    };
+    const models = { demo: { cost } };
+    first.fetch.mockResolvedValue(Response.json({ gateway: { models }, openai: { models } }));
+    await first.pricing.refreshPricesIfDue();
+
+    for (const pricing of [first.pricing, (await start(settings, { root: first.root })).pricing]) {
+      const { priceMessage } = await import("../src/lib/pricing-key.js");
+      const source = { providerID: "gateway", modelID: "demo" };
+      const tokens = { input: 272_000, output: 2_000, cache_read: 0, cache_write: 0, reasoning: 0 };
+      const options = { connectedPrices: pricing.connectedUsagePrices() };
+      expect(priceMessage(source, tokens, options)).toMatchObject({ usd: expect.closeTo(1.42, 8) });
+      expect(priceMessage(source, { ...tokens, input: 300_000 }, options)).toMatchObject({
+        usd: expect.closeTo(3.09, 8),
+      });
+      expect(
+        priceMessage(source, { ...tokens, input: 271_001, cache_read: 1_000 }, options),
+      ).toMatchObject({
+        usd: expect.closeTo(2.80101, 8),
+      });
+      expect(pricing.lookupBaselineCost("openai", "demo")).toEqual(base);
+    }
+  });
+
+  it("keeps valid connected rates when a cached tier is malformed, and honors explicit zero prices", async () => {
+    const { pricing, writeDownloaded } = await start({ ...STALE, refreshConnectedProviders: true });
+    const { priceMessage } = await import("../src/lib/pricing-key.js");
+    const tier = (size: number, input: number) => ({
+      tier: { type: "context", size },
+      input,
+      output: 4,
+    });
+    const tiers = [
+      tier(200, 10),
+      tier(100, 5),
+      tier(200, 999),
+      tier(201.5, 999),
+      { ...tier(202, 999), cache_write: -1 },
+      { ...tier(203, 999), output: "4" },
+      { ...tier(204, 999), tier: { type: "service", size: 204 } },
+    ];
+    const demo = { input: 2, output: 3, cache_read: 1, tiers };
+    await writeDownloaded({ _meta: { generatedAt: NOW }, providers: { gateway: { demo } } });
+    const source = { providerID: "gateway", modelID: "demo" };
+    const tokens = { input: 198, output: 0, cache_read: 2, cache_write: 5, reasoning: 1 };
+    const connectedPrices = pricing.connectedUsagePrices();
+    expect(priceMessage(source, tokens, { connectedPrices })).toMatchObject({
+      usd: expect.closeTo((203 * 10 + 2 + 4) / 1_000_000, 10),
+    });
+    const free = { input: 0, output: 0, reasoning: 0, cache_read: 0, cache_write: 0 };
+    const configuredPrices = { providers: { gateway: { demo: [free] } }, fingerprint: "" };
+    expect(priceMessage(source, tokens, { connectedPrices, configuredPrices })).toMatchObject({
+      usd: 0,
+    });
+  });
+
   it("does not auto-download connected prices when pinned to bundled", async () => {
     const { pricing, fetch } = await start({
       source: "bundled",
