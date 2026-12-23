@@ -135,6 +135,7 @@ const railLabels: Record<string, string> = {
   "google-gemini-cli": "Gem",
   "google-agy": "AGY",
   "google-agy-acp": "ACP",
+  "google-ai-plan": "GAI",
   "minimax-coding-plan": "MM",
   "minimax-china-coding-plan": "MM CN",
   "kimi-code-plan-global": "Kimi",

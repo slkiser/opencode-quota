@@ -112,7 +112,7 @@ Add `"---"` to `sidebar.providerOrder` for a divider. For rounded ends, change `
 Sign in with `/connect` to see your provider. Turn individual providers on or off in `/quota_settings` → **Providers**.
 
 <details>
-<summary>24 supported providers, plans and setup notes</summary>
+<summary>25 supported providers, plans and setup notes</summary>
 
 <table>
 <tr>
@@ -128,6 +128,7 @@ Sign in with `/connect` to see your provider. Turn individual providers on or of
 | GitHub Copilot | Personal · [Business](docs/readme/providers.md#github-copilot)\* |
 | [Google AGY](docs/readme/providers.md#google-agy-quick-setup)\* | Personal · Business |
 | [Google AGY (ACP)](docs/readme/providers.md#google-agy-acp)\* | Personal · Business |
+| Google AI Plan | Personal |
 | Ollama Cloud | Personal |
 | OpenAI | Personal · Business |
 | OpenCode Go | Personal |

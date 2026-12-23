@@ -27,6 +27,7 @@ const PROVIDER_FILES: Readonly<Record<string, readonly string[]>> = {
   "glm-coding-plan.ts": ["zai", "zhipu"],
   "google-agy.ts": ["google-agy"],
   "google-agy-acp.ts": ["google-agy-acp"],
+  "google-ai-plan.ts": ["google-ai-plan"],
   "google-gemini-cli.ts": ["google-gemini-cli"],
   "kimi-code.ts": ["kimi-code-plan-global", "kimi-code-plan-cn"],
   "mimo.ts": ["xiaomi"],
