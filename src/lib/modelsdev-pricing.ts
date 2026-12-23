@@ -51,6 +51,8 @@ type PricingSnapshot = {
     generatedAt: number;
     /** The full catalog was checked, including providers without any prices. */
     checkedConnected?: boolean;
+    /** Connected prices were fetched with support for context tiers. */
+    connectedTiers?: boolean;
     providers: string[];
     units: string;
   };
@@ -232,6 +234,7 @@ function normalizeSnapshot(raw: unknown): PricingSnapshot | null {
       source: typeof meta.source === "string" && meta.source ? meta.source : SOURCE_URL,
       generatedAt: Math.trunc(generatedAt),
       ...(meta.checkedConnected === true ? { checkedConnected: true } : {}),
+      ...(meta.connectedTiers === true ? { connectedTiers: true } : {}),
       units: typeof meta.units === "string" && meta.units ? meta.units : UNITS,
     },
     Object.entries(providers),
@@ -443,10 +446,14 @@ async function refresh(force: boolean): Promise<RefreshResult> {
   // A successful connected-provider download also caches negative answers until the
   // list expires. A private model or provider may never appear in the public catalog.
   const stale = listHealth(list.snapshot._meta.generatedAt, nowMs).stale;
-  if (!force && !stale && list.snapshot._meta.checkedConnected) {
+  const refreshConnected = pricingSettings().refreshConnectedProviders;
+  // A 304 would keep a downloaded list from before context tiers were saved.
+  const needsTiers =
+    refreshConnected && list.source === "runtime" && !list.snapshot._meta.connectedTiers;
+  if (!force && !stale && !needsTiers && list.snapshot._meta.checkedConnected) {
     return { updated: false, reason: "fresh" };
   }
-  const connected = pricingSettings().refreshConnectedProviders
+  const connected = refreshConnected
     ? await PROVIDER_BINDINGS.at(-1)
         ?.current()
         .catch(() => undefined)
@@ -456,7 +463,8 @@ async function refresh(force: boolean): Promise<RefreshResult> {
   ];
   const missing =
     connected &&
-    (connected.missingModels ||
+    (needsTiers ||
+      connected.missingModels ||
       connected.providerIds.some((id) => !Object.hasOwn(list.snapshot.providers, id)));
   if (!force && PROCESS_REFRESH_CHECKED && !missing) {
     return { updated: false, reason: "already_checked_this_process" };
@@ -496,7 +504,10 @@ async function refresh(force: boolean): Promise<RefreshResult> {
       }
       snapshot = keepRetiredModels(fresh, [runtimeBefore, bundled]);
     }
-    if (connected && fetched.kind === "success") snapshot._meta.checkedConnected = true;
+    if (connected && fetched.kind === "success") {
+      snapshot._meta.checkedConnected = true;
+      snapshot._meta.connectedTiers = true;
+    }
     await writeJsonAtomic(paths.snapshot, snapshot, { trailingNewline: true });
     LOADED = chooseList(selection);
     next = {

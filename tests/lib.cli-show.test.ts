@@ -245,6 +245,35 @@ describe("createCliProviderIdLoader", () => {
     }
   });
 
+  it("ignores unregistered google-agy-acp credentials during discovery", async () => {
+    const unbind = bindCredentialSource({
+      kind: "sqlite",
+      async readRows({ integrationIds }) {
+        return integrationIds.includes("google-agy-acp")
+          ? [
+              {
+                id: "acp",
+                integrationId: "google-agy-acp",
+                label: "default",
+                active: true,
+                registered: false,
+                value: { type: "external", methodID: "oauth-personal" },
+              },
+            ]
+          : [];
+      },
+    });
+    try {
+      const listProviderIds = createCliProviderIdLoader({
+        directory: workspaceDir,
+        anthropicBinaryPath: "claude",
+      });
+      await expect(listProviderIds()).resolves.not.toContain("google-agy-acp");
+    } finally {
+      unbind();
+    }
+  });
+
   it("suppresses plugin-inferred google-agy-acp when legacy google-agy OAuth is active", async () => {
     const companionDir = join(
       tempDir,

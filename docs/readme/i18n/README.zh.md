@@ -159,7 +159,7 @@ Quota 会将设置保存到 OpenCode 配置文件夹中的 `opencode-quota/setti
 \* 标有星号的提供商或套餐请按链接中的说明配置。其余的登录后即可使用。
 
 - **ChatGPT** — 在 OpenCode 中使用 Codex 登录。如果使用 **Sign in with ChatGPT**，请[启用 Codex CLI 配额](../providers.md#openai-and-xai)。
-- **Gemini** — Gemini CLI 仅支持 Gemini Code Assist Standard 或 Enterprise 组织账号。个人 Google 账号请使用 Google AGY。
+- **Gemini** — Gemini CLI 仅支持 Gemini Code Assist Standard 或 Enterprise 组织账号。个人 Google 账号请使用 Google AGY 或 Google AI Plan。
 - **中国提供商的企业套餐** — 只显示你自己 API 密钥的用量。Alibaba Token Plan 为每个席位显示一行 Credits。
 - **API 密钥** — Quota 从 OpenCode 或[环境变量](../providers.md#api-keys)读取密钥。
 

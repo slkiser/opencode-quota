@@ -307,6 +307,20 @@ describe("quota_settings_get", () => {
     expect(result.text).not.toContain("gateway-key-value-123");
   });
 
+  it("keeps boolean environment flags readable while hiding short keys", async () => {
+    vi.stubEnv("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1");
+    vi.stubEnv("TOKEN_ENABLED", " true ");
+    vi.stubEnv("TOKEN_DEBUG", "0");
+    vi.stubEnv("TOKEN_VERBOSE", "OFF");
+    vi.stubEnv("MY_SERVICE_TOKEN", "k7");
+    const label = "from 1 to 30 true 0 OFF k7";
+    writeSettings(JSON.stringify({ providers: { custom: [{ ...OTHER, label }] } }));
+
+    expect(shownLabels(await call("quota_settings_get", {}))).toEqual([
+      "from 1 to 30 true 0 OFF [redacted]",
+    ]);
+  });
+
   it("never shows a key the plugin can read, wherever the file holds it", async () => {
     vi.stubEnv("MY_SERVICE_TOKEN", "token-from-env-1");
     vi.stubEnv("ALIAS_VAR", "alias-key-value-77");

@@ -159,7 +159,7 @@ Sign in with `/connect` to see your provider. Turn individual providers on or of
 \* Follow the linked setup instructions for these providers or plans. The rest work once you sign in.
 
 - **ChatGPT** — Sign in with Codex in OpenCode. If you use **Sign in with ChatGPT**, [enable Codex CLI quota](docs/readme/providers.md#openai-and-xai).
-- **Gemini** — Gemini CLI works only with Gemini Code Assist Standard or Enterprise (organization) accounts. For personal Google accounts, use Google AGY.
+- **Gemini** — Gemini CLI works only with Gemini Code Assist Standard or Enterprise (organization) accounts. For personal Google accounts, use Google AGY or Google AI Plan.
 - **Chinese business plans** — You see only your own API key's usage. Alibaba Token Plan shows one Credits row per seat.
 - **API keys** — Quota uses keys from OpenCode or an [environment variable](docs/readme/providers.md#api-keys).
 

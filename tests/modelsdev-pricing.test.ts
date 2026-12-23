@@ -222,6 +222,55 @@ describe("refreshPricesIfDue", () => {
     },
   );
 
+  it.each(["refreshPricesIfDue", "downloadPrices"] as const)(
+    "%s upgrades a fresh connected cache without tiers before reusing validators",
+    async (method) => {
+      const settings: Settings = {
+        source: "auto",
+        autoRefreshDays: 7,
+        refreshConnectedProviders: true,
+      };
+      const first = await start(settings);
+      const connected = async () => ({ providerIds: ["gateway"], missingModels: false });
+      first.pricing.usePricingProviders(connected);
+      const base = { input: 2, output: 6 };
+      await first.writeDownloaded({
+        _meta: { ...downloadedList(NOW, 1)._meta, providers: ["gateway"], checkedConnected: true },
+        providers: { gateway: { demo: base } },
+      });
+      await first.writeRefreshState({
+        version: 1,
+        updatedAt: NOW,
+        etag: "old",
+        lastModified: "yesterday",
+      });
+      const tiers = [{ tier: { type: "context", size: 200_000 }, input: 4, output: 12 }];
+      const cost = { ...base, tiers };
+      first.fetch.mockResolvedValue(
+        Response.json({ gateway: { models: { demo: { cost } } } }, { headers: { etag: "new" } }),
+      );
+
+      await first.pricing[method]();
+
+      expect(first.fetch).toHaveBeenCalledOnce();
+      const headers = new Headers(first.fetch.mock.calls[0]?.[1]?.headers);
+      expect(headers.has("if-none-match")).toBe(false);
+      expect(headers.has("if-modified-since")).toBe(false);
+      const saved = await first.readDownloaded();
+      expect(saved._meta.connectedTiers).toBe(true);
+      expect(saved.providers.gateway.demo.tiers).toEqual(tiers);
+
+      const next = await start(settings, { root: first.root });
+      next.pricing.usePricingProviders(connected);
+      await next.pricing.refreshPricesIfDue();
+      expect(next.fetch).not.toHaveBeenCalled();
+      next.fetch.mockResolvedValue(new Response(null, { status: 304 }));
+      await next.pricing.downloadPrices();
+      expect(new Headers(next.fetch.mock.calls[0]?.[1]?.headers).get("if-none-match")).toBe("new");
+      expect(next.pricing.connectedUsagePrices()?.gateway?.demo).toEqual(cost);
+    },
+  );
+
   it("does not discover connected providers when disabled", async () => {
     const { pricing, fetch } = await start({ source: "auto", autoRefreshDays: 7 });
     const connected = vi.fn(async () => ({ providerIds: ["mistral"], missingModels: true }));

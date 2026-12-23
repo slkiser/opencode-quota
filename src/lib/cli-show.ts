@@ -172,7 +172,11 @@ async function loadCliAuthenticatedProviderIds(
       resolveApiKeyLogin(API_KEY_VENDORS["kimi-code-plan-cn"], directory),
       resolveOpenCodeConsoleAuth(),
       readCredentialRows(getQuotaProviderRuntimeIds("google-agy-acp")).then(
-        (rows) => [...new Set(rows.map((row) => row.integrationId))],
+        (rows) => [
+          ...new Set(
+            rows.filter((row) => row.registered !== false).map((row) => row.integrationId),
+          ),
+        ],
         () => [],
       ),
     ]);
