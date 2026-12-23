@@ -159,7 +159,7 @@ Connectez-vous avec `/connect` et le fournisseur apparaît. Activez ou désactiv
 \* Pour les fournisseurs ou offres marqués d’un astérisque, suivez les instructions du lien. Pour les autres, il suffit de vous connecter.
 
 - **ChatGPT** — Connectez-vous avec Codex dans OpenCode. Si vous utilisez **Sign in with ChatGPT**, [activez le quota de Codex CLI](../providers.md#openai-and-xai).
-- **Gemini** — Gemini CLI fonctionne uniquement avec les comptes d’organisation Gemini Code Assist Standard ou Enterprise. Pour un compte Google personnel, utilisez Google AGY.
+- **Gemini** — Gemini CLI fonctionne uniquement avec les comptes d’organisation Gemini Code Assist Standard ou Enterprise. Pour un compte Google personnel, utilisez Google AGY ou Google AI Plan.
 - **Offres Entreprise des fournisseurs chinois** — Seule la consommation de votre propre clé d’API apparaît. Alibaba Token Plan affiche une ligne Credits par siège.
 - **Clés d’API** — Quota utilise les clés d’OpenCode ou d’une [variable d’environnement](../providers.md#api-keys).
 

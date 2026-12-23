@@ -159,7 +159,7 @@ Quota はコメントを残したまま、OpenCode の設定フォルダー内�
 \* 星印のあるプロバイダーやプランはリンク先の手順に従って設定してください。ほかはログインするだけで使えます。
 
 - **ChatGPT** — OpenCode で Codex にログインします。**Sign in with ChatGPT** を使う場合は、[Codex CLI のクォータを有効にしてください](../providers.md#openai-and-xai)。
-- **Gemini** — Gemini CLI は Gemini Code Assist Standard または Enterprise の組織アカウント専用です。個人の Google アカウントでは Google AGY を使ってください。
+- **Gemini** — Gemini CLI は Gemini Code Assist Standard または Enterprise の組織アカウント専用です。個人の Google アカウントでは Google AGY または Google AI Plan を使ってください。
 - **中国のプロバイダーのビジネスプラン** — 自分の API キーの使用量だけが表示されます。Alibaba Token Plan ではシートごとに Credits が 1 行表示されます。
 - **API キー** — Quota は OpenCode または[環境変数](../providers.md#api-keys)からキーを取得します。
 
