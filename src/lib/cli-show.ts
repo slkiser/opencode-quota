@@ -17,12 +17,14 @@ import {
 } from "./cli-reports.js";
 import { findGitWorktreeRoot } from "./config-file-utils.js";
 import { externalProviderId } from "./external-sources.js";
+import { AGY_FLAVOR } from "./google-agy.js";
+import { hasGoogleQuotaRuntimeAvailable } from "./google-oauth-quota.js";
 import { usePricingSettings } from "./modelsdev-pricing.js";
 import { createSqliteCredentialSource } from "./opencode-auth-sqlite.js";
-import { bindCredentialSource } from "./opencode-auth.js";
-import { loadConfiguredProviderIds } from "./opencode-config-providers.js";
+import { bindCredentialSource, readCredentialRows } from "./opencode-auth.js";
+import { loadConfiguredProviderIdSources } from "./opencode-config-providers.js";
 import { resolveOpenCodeConsoleAuth } from "./opencode-console-auth.js";
-import { getCanonicalQuotaProviderId } from "./provider-metadata.js";
+import { getCanonicalQuotaProviderId, getQuotaProviderRuntimeIds } from "./provider-metadata.js";
 
 interface RunCliCommandOptions {
   argv?: string[];
@@ -158,23 +160,29 @@ async function loadCliAuthenticatedProviderIds(
       configDirs = undefined;
     }
   }
-  const [anthropicConfigured, kimiGlobalAuth, kimiCnAuth, consoleAuth] = await Promise.all([
-    options.skipClaudeCliProbe
-      ? readAnthropicLogins().then(
-          (logins) => logins.length > 0,
-          () => false,
-        )
-      : hasAnthropicCredentialsConfigured({ binaryPath: anthropicBinaryPath, configDirs }),
-    resolveApiKeyLogin(API_KEY_VENDORS["kimi-code-plan-global"], directory),
-    resolveApiKeyLogin(API_KEY_VENDORS["kimi-code-plan-cn"], directory),
-    resolveOpenCodeConsoleAuth(),
-  ]);
+  const [anthropicConfigured, kimiGlobalAuth, kimiCnAuth, consoleAuth, agyAcpIds] =
+    await Promise.all([
+      options.skipClaudeCliProbe
+        ? readAnthropicLogins().then(
+            (logins) => logins.length > 0,
+            () => false,
+          )
+        : hasAnthropicCredentialsConfigured({ binaryPath: anthropicBinaryPath, configDirs }),
+      resolveApiKeyLogin(API_KEY_VENDORS["kimi-code-plan-global"], directory),
+      resolveApiKeyLogin(API_KEY_VENDORS["kimi-code-plan-cn"], directory),
+      resolveOpenCodeConsoleAuth(),
+      readCredentialRows(getQuotaProviderRuntimeIds("google-agy-acp")).then(
+        (rows) => [...new Set(rows.map((row) => row.integrationId))],
+        () => [],
+      ),
+    ]);
 
   return [
     ...(anthropicConfigured ? ["anthropic"] : []),
     ...(kimiGlobalAuth.state === "configured" ? ["kimi-code-plan-global"] : []),
     ...(kimiCnAuth.state === "configured" ? ["kimi-code-plan-cn"] : []),
     ...(consoleAuth.state === "none" ? [] : ["opencode-go"]),
+    ...agyAcpIds,
   ];
 }
 
@@ -190,7 +198,8 @@ export function createCliProviderIdLoader(params: {
 
   return () => {
     providerIdsPromise ??= (async () => {
-      const configuredIds = await loadConfiguredProviderIds(params.directory);
+      const { declared, inferred } = await loadConfiguredProviderIdSources(params.directory);
+      const configuredIds = [...new Set([...declared, ...inferred])];
       // A Claude CLI login belongs to the declared runtime. Stored OpenCode OAuth logins
       // still contribute their own Anthropic provider.
       const skipClaudeCliProbe =
@@ -201,7 +210,17 @@ export function createCliProviderIdLoader(params: {
         params.directory,
         { skipClaudeCliProbe },
       );
-      return [...new Set([...configuredIds, ...authenticatedIds])];
+      const agyAcpRuntimeIds = getQuotaProviderRuntimeIds("google-agy-acp");
+      const hasExplicitAgyAcp =
+        declared.some((id) => agyAcpRuntimeIds.includes(id.trim().toLowerCase())) ||
+        authenticatedIds.some((id) => agyAcpRuntimeIds.includes(id.trim().toLowerCase()));
+      const effectiveInferred =
+        inferred.includes("google-agy-acp") &&
+        !hasExplicitAgyAcp &&
+        (await hasGoogleQuotaRuntimeAvailable(AGY_FLAVOR, params.directory).catch(() => false))
+          ? inferred.filter((id) => id !== "google-agy-acp")
+          : inferred;
+      return [...new Set([...declared, ...effectiveInferred, ...authenticatedIds])];
     })();
     return providerIdsPromise;
   };
