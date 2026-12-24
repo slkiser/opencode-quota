@@ -452,6 +452,39 @@ describe("view text", () => {
     ]);
   });
 
+  it("keeps the prefix for older snapshots and honors Off on collapsed rows and toasts", () => {
+    const data = snapshot([
+      provider("quota-providers", "Custom providers", [
+        row("quota-providers.custom.a.weekly", { account: "Team", percentRemaining: 70 }),
+        row("quota-providers.custom.b.weekly", { account: "Work", percentRemaining: 80 }),
+      ]),
+    ]);
+    const legacy = words();
+    Reflect.deleteProperty(legacy, "customProviderPrefix");
+    expect(visibleGroups(data, display, "sidebar", legacy).map((group) => group.title)).toEqual([
+      "Custom providers (Team)",
+      "Custom providers (Work)",
+    ]);
+
+    const off = words({ customProviderPrefix: false });
+    const collapsed = collapsedLines({
+      ...drawn,
+      words: off,
+      groups: visibleGroups(data, display, "collapsed", off),
+      width: 50,
+      window: {},
+    });
+    const toast = toastLines(
+      toastInput(data, { ...display, words: off }, { nowMs: NOW, width: 50 }),
+    );
+    for (const lines of [collapsed, toast]) {
+      const text = lines.map(lineText).join("\n");
+      expect(text).toContain("Team");
+      expect(text).toContain("Work");
+      expect(text).not.toContain("Custom providers");
+    }
+  });
+
   it("drops the custom prefix for multiple custom providers when customProviderPrefix is false", () => {
     const balance = (account: string, key = account) =>
       row(`quota-providers.custom.${key}.balance`, {

@@ -242,9 +242,10 @@ export function visibleGroups(
           (other.providerId === "quota-providers" && other.account?.toLowerCase() === name)),
     );
   };
-  const customCandidates = words.customProviderPrefix
-    ? groups.filter((group) => group.id === "quota-providers")
-    : groups.filter((group) => group.providerId === "quota-providers");
+  const customCandidates =
+    words.customProviderPrefix !== false
+      ? groups.filter((group) => group.id === "quota-providers")
+      : groups.filter((group) => group.providerId === "quota-providers");
   for (const custom of customCandidates.filter(canUnwrap)) {
     custom.name = custom.account!;
     custom.title = custom.account!;
