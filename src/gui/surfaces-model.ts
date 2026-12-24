@@ -85,7 +85,10 @@ export function barPositions(
 }
 
 /** A group with the one row a provider shows on the one-row surfaces. */
-export type PickedGroup = Omit<SurfaceGroup, "rows"> & { row?: SurfaceRow };
+export type PickedGroup = Omit<SurfaceGroup, "rows"> & {
+  row?: SurfaceRow;
+  valueSeparator?: string;
+};
 
 export type PanelView = {
   groups: SurfaceGroup[];
@@ -207,10 +210,20 @@ export function pickedGroups(
   const groups = surface === "statusLine" ? statusGroups(shown, settings.statusLine.window) : shown;
   return groups.map((group) => {
     const picked = pickRow(group, windowFor(settings[surface].window, group));
-    return {
-      ...surfaceGroup(shown, group, nowMs),
-      ...(picked ? { row: surfaceRow(settings, rowFacts(picked, group, rowPlace)) } : {}),
-    };
+    const base = surfaceGroup(shown, group, nowMs);
+    if (!picked) return base;
+    const row = surfaceRow(settings, rowFacts(picked, group, rowPlace));
+    if (surface === "collapsed") return { ...base, row };
+
+    // The strip reads row.value directly, while the composer uses pickedText.
+    const credits = group.rows.find((item) => item.row.id === "openai.reset_credits");
+    if (!credits?.row.amount) return { ...base, row };
+    const value = `${credits.label} ${credits.row.text}`;
+    if (picked === credits) {
+      return { ...base, row: { ...row, value }, valueSeparator: settings.layout.separator };
+    }
+    if (row.percent !== undefined) row.value += settings.layout.separator + value;
+    return { ...base, row };
   });
 }
 
@@ -256,7 +269,8 @@ export function pickedText(group: PickedGroup, unchecked: string, withName = fal
       retainedStatusBalance(row, group.error) ??
       group.error ??
       (group.unchecked ? unchecked : row?.value);
-    return state ? `${name} ${state}` : name;
+    const separator = group.error || group.unchecked ? " " : (group.valueSeparator ?? " ");
+    return state ? name + separator + state : name;
   }
   const pace = row.pace ? ` (${row.pace.words})` : "";
   return `${name} ${row.value}${pace}`;

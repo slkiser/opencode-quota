@@ -126,7 +126,7 @@ describe("GUI limit cards", () => {
     const reset = row("openai.reset_credits", {
       label: "Credits",
       amount: { decimal: "3", unit: { kind: "count", unit: "credit" } },
-      resetCreditExpiries: ["2026-10-28T01:00:00.000Z", "2026-10-29T01:00:00.000Z"],
+      resetCreditExpiries: [28, 29].map((day) => new Date(2026, 9, day, 1).toISOString()),
     });
     const snapshot: QuotaSnapshot = {
       ...SNAPSHOT,
@@ -149,6 +149,17 @@ describe("GUI limit cards", () => {
       ["Expires", "2026-10-28 01:00"],
       ["Expires", "2026-10-29 01:00"],
     ]);
+  });
+
+  it("keeps a percent row's level even when it carries credit expiries", () => {
+    const mixed = row("openai.reset_credits", {
+      percentRemaining: 30,
+      amount: { decimal: "3", unit: { kind: "count", unit: "credit" } },
+      resetCreditExpiries: ["2026-10-28T01:00:00.000Z"],
+    });
+    const providers = [{ providerId: "openai", label: "OpenAI", refreshing: false, rows: [mixed] }];
+    const [card] = limitCards({ ...SNAPSHOT, providers }, displayOf(SNAPSHOT), NOW);
+    expect(card?.rows[0]).toMatchObject({ percent: 30, level: "warning", value: "30% left" });
   });
 
   it("shows each row's percent, reset, pace, even-use mark and level by share left", () => {

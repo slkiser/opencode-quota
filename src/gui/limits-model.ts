@@ -133,7 +133,11 @@ export function limitCards(
         current: isCurrentGroup(snapshot, group),
         rows: group.rows.flatMap((item) => {
           const facts = rowFacts(item, group, place);
-          if (item.row.resetCreditExpiries?.length && item.row.amount) {
+          if (
+            facts.percent === undefined &&
+            item.row.resetCreditExpiries?.length &&
+            item.row.amount
+          ) {
             return [
               { ...facts, value: amountText(item.row.amount) },
               ...item.row.resetCreditExpiries.map((iso, index) => ({
