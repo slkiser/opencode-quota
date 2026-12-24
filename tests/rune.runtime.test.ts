@@ -898,7 +898,7 @@ describe("shipped Rune window in a restricted VM", () => {
   });
 
   it("retains local providers on the way to Settings while refreshing the folder without session events", async () => {
-    const app = host(first, "local", first.directory);
+    const app = host(first, "local", "/unrelated-draft");
     const snapshot = { ...answer("Live local"), sessionID: first.id };
     app.calls[0].finish(snapshot);
     await settle();
@@ -986,6 +986,15 @@ describe("shipped Rune window in a restricted VM", () => {
     h.dispose();
   });
 
+  it("tracks a new Home draft after retaining the local session folder for Settings", () => {
+    const h = host(first, "local", "/unrelated-draft");
+    h.route(null);
+    expect(h.call("snapshot").options).toMatchObject({ directory: "/one" });
+    h.select("local", "/two");
+    expect(h.call("snapshot").options).toMatchObject({ directory: "/two" });
+    h.dispose();
+  });
+
   it("uses native compact mode and invalidates the panel memo on each toggle", async () => {
     const h = host();
     h.calls[0].finish(answer("Active"));
@@ -1066,7 +1075,7 @@ describe("shipped Rune window in a restricted VM", () => {
     },
   );
 
-  it("dismisses a persistent all-provider error after the configured seconds", async () => {
+  it("dismisses an all-provider error after the configured seconds and remembers it across routes", async () => {
     const h = host();
     const snapshot = answer("Offline", 1, { "toast.seconds": 2, "toast.afterReply": "off" });
     snapshot.providers[0].error = { code: "network" };
@@ -1081,6 +1090,16 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(dismiss).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(dismiss).toHaveBeenCalledTimes(1);
+    h.route({ ...first, id: "b", directory: "/two" });
+    h.call("snapshot").finish(answer("Second"));
+    await settle();
+    h.route(first);
+    h.call("snapshot").finish(snapshot);
+    await settle();
+    h.emit("session.execution.succeeded", { sessionID: "a", eventLocation: { directory: "/one" } });
+    h.call("refresh").finish(snapshot);
+    await settle();
+    expect(h.show).toHaveBeenCalledTimes(1);
     h.dispose();
     expect(dismiss).toHaveBeenCalledTimes(1);
   });
@@ -1122,7 +1141,7 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(h.show).toHaveBeenCalledTimes(1);
     const oldToast = h.show.mock.results[0].value;
     h.emit("session.execution.succeeded", { sessionID: "a", eventLocation });
-    const snapshot = answer("First", 2, values);
+    const snapshot = answer("Queued reset", 3, values);
     snapshot.resetNotices.push({
       id: "waiting",
       atMs: Date.now(),
@@ -1133,11 +1152,12 @@ describe("shipped Rune window in a restricted VM", () => {
       percentRemaining: 100,
     });
     h.emit(changed, { snapshot, eventLocation });
+    expect(h.title.show()?.label).toContain("Queued reset");
     expect(h.show).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(100);
     h.route({ ...first, id: "b", directory: "/two" });
     expect(oldToast.Dismiss).toHaveBeenCalledTimes(1);
-    h.calls[3].finish(answer("Second", 1, { ...values, "toast.resetNotice": "off" }));
+    h.calls[3].finish(answer("Second", 1, values));
     await settle();
     expect(h.show).toHaveBeenCalledTimes(1);
     h.calls[2].finish(snapshot);
@@ -1148,7 +1168,7 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("uses shared turn triggers and announces a reset once, after the pending turn", async () => {
+  it("uses shared turn triggers and announces a reset once, even after returning to the route", async () => {
     const h = host();
     const options = {
       "toast.afterQuestion": true,
@@ -1204,6 +1224,13 @@ describe("shipped Rune window in a restricted VM", () => {
       h.calls.at(-1)!.finish(snapshot);
       await settle();
     }
+    expect(h.show).toHaveBeenCalledTimes(4);
+    h.route({ ...first, id: "b", directory: "/two" });
+    h.call("snapshot").finish(answer("Second", 1, options));
+    await settle();
+    h.route(first);
+    h.call("snapshot").finish(snapshot);
+    await settle();
     expect(h.show).toHaveBeenCalledTimes(4);
     h.dispose();
     expect(vi.getTimerCount()).toBe(0);

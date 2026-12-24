@@ -227,7 +227,7 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
   ];
 }
 
-/** Turn listeners follow the route. Visible toasts and reset history follow that route's server. */
+/** Turn listeners and visible toasts follow the route. The window remembers past announcements. */
 export function createWindowToasts(ctx: RuneContext) {
   const toast = ctx.GetService("Toast");
   const sessions = ctx.GetService("Sessions");
@@ -250,7 +250,7 @@ export function createWindowToasts(ctx: RuneContext) {
         const started = route;
         if (!started || !started.active() || id !== started.scope.sessionID) return;
         const { scope, quota } = started;
-        // Release queued reset notices on navigation even if the old request is still pending.
+        // Let this turn finish on navigation even if its request is still pending.
         let release!: () => void;
         const detached = new Promise<void>((resolve) => {
           release = resolve;
@@ -367,7 +367,7 @@ export function createWindowToasts(ctx: RuneContext) {
         waiting.clear();
       };
     },
-    dispose() {
+    clearActive() {
       toasts.cancel();
       for (const dismiss of pending) dismiss();
       pending.clear();
