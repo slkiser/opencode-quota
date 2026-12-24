@@ -898,7 +898,7 @@ describe("shipped Rune window in a restricted VM", () => {
   });
 
   it("retains local providers on the way to Settings while refreshing the folder without session events", async () => {
-    const app = host(first, "local", "/unrelated-draft");
+    const app = host(first, "local", first.directory);
     const snapshot = { ...answer("Live local"), sessionID: first.id };
     app.calls[0].finish(snapshot);
     await settle();
@@ -948,6 +948,42 @@ describe("shipped Rune window in a restricted VM", () => {
       directory: "/private",
     });
     remote.dispose();
+  });
+
+  it("follows a changed local Home folder after moving from a local session through remote", async () => {
+    const remote = "ssh:remote";
+    const h = host();
+    h.calls[0].finish(answer("Local session"));
+    await settle();
+    h.route({ ...first, serverId: remote, directory: "/private" });
+    expect(h.calls[1]).toMatchObject({
+      method: "snapshot",
+      options: { server: remote, directory: "/private", timeout: 60 },
+    });
+    h.calls[1].finish({ ...answer("Remote session"), sessionID: first.id });
+    await settle();
+    h.select("local", "/two");
+    h.route(null);
+    expect(h.calls[2]).toMatchObject({
+      method: "snapshot",
+      input: {},
+      options: { server: "local", directory: "/two", timeout: 60 },
+    });
+    h.dispose();
+  });
+
+  it("reconnects when the local Home folder changes on the same server", async () => {
+    const h = host(null, "local", "/one");
+    expect(h.calls[0]).toMatchObject({
+      method: "snapshot",
+      options: { server: "local", directory: "/one", timeout: 60 },
+    });
+    h.select("local", "/two");
+    expect(h.calls[1]).toMatchObject({
+      method: "snapshot",
+      options: { server: "local", directory: "/two", timeout: 60 },
+    });
+    h.dispose();
   });
 
   it("uses native compact mode and invalidates the panel memo on each toggle", async () => {
@@ -1074,12 +1110,17 @@ describe("shipped Rune window in a restricted VM", () => {
     h.dispose();
   });
 
-  it("keeps queued reset notices and visible toasts across routes without showing stale turns", async () => {
+  it("disposes queued and visible toasts when the route changes", async () => {
     const h = host();
     const values = { "toast.resetNotice": "all", "toast.afterReply": "always" };
     h.calls[0].finish(answer("First", 1, values));
     await settle();
     const eventLocation = { directory: "/one" };
+    h.emit("session.execution.succeeded", { sessionID: "a", eventLocation });
+    h.calls[1].finish(answer("Visible first", 2, values));
+    await settle();
+    expect(h.show).toHaveBeenCalledTimes(1);
+    const oldToast = h.show.mock.results[0].value;
     h.emit("session.execution.succeeded", { sessionID: "a", eventLocation });
     const snapshot = answer("First", 2, values);
     snapshot.resetNotices.push({
@@ -1092,30 +1133,18 @@ describe("shipped Rune window in a restricted VM", () => {
       percentRemaining: 100,
     });
     h.emit(changed, { snapshot, eventLocation });
-    expect(h.show).not.toHaveBeenCalled();
+    expect(h.show).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(100);
     h.route({ ...first, id: "b", directory: "/two" });
-    h.calls[2].finish(answer("Second", 1, { ...values, "toast.resetNotice": "off" }));
+    expect(oldToast.Dismiss).toHaveBeenCalledTimes(1);
+    h.calls[3].finish(answer("Second", 1, { ...values, "toast.resetNotice": "off" }));
     await settle();
     expect(h.show).toHaveBeenCalledTimes(1);
-    h.calls[1].finish(snapshot);
+    h.calls[2].finish(snapshot);
     await settle();
     expect(h.show).toHaveBeenCalledTimes(1);
-    expect(h.show).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: "Quota available",
-        description: expect.stringContaining("First"),
-      }),
-    );
-    const dismiss = h.show.mock.results[0].value.Dismiss;
-    h.route(first);
-    h.calls[3].finish(snapshot);
-    await settle();
-    expect(h.show).toHaveBeenCalledTimes(1);
-    expect(dismiss).not.toHaveBeenCalled();
     expect(h.listeners()).toBe(12);
     h.dispose();
-    expect(dismiss).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
   });
 

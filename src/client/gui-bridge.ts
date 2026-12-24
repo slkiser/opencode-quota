@@ -6,9 +6,8 @@
  * it comes over the quota RPC (`../rpc.ts`) from the server part in the app's own server; the
  * window only lays it out.
  *
- * A call names the folder of the session on screen when that session runs on the app's own
- * server; otherwise (Home, a session on another server) it names none, and the server uses its
- * own folder.
+ * A call names the folder of the session on screen or the selected Home folder; when no folder is
+ * selected, it names none and the server uses its own folder.
  *
  * Each folder has its own quota client, so one folder's snapshots and events never show in
  * another. A folder's client runs (polls, listens to events) only while something watches that

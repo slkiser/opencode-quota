@@ -37,15 +37,12 @@ export default plugin.defineWindow((ctx) => {
   const dialog = ctx.GetService("Dialog");
   const listen = localEvents(server);
   let windowState: WindowState = { state: "offline" };
-  let localDirectory: string | undefined;
   function routeKey(session: RuneSession | null) {
     if (session)
       return JSON.stringify([targetServer(session.serverId), session.directory, session.id]);
     const server = targetServer(servers.Current());
     const composerDirectory = ctx.GetService("Composer")?.Directory() || undefined;
-    const directory =
-      server === "local" ? (localDirectory ?? composerDirectory) : composerDirectory;
-    return JSON.stringify(["home", server, directory ?? null]);
+    return JSON.stringify(["home", server, composerDirectory ?? null]);
   }
   let version = 0;
   const contributions: RuneContribution[] = [];
@@ -81,20 +78,20 @@ export default plugin.defineWindow((ctx) => {
         ? windowState.read()
         : undefined;
     const previousTab = previous && dialog.IsOpen("quota") ? previous.dialog.tab() : "limits";
-    const toasts = windowState.state === "watching" ? windowState.toasts : createWindowToasts(ctx);
-    if (windowState.state === "watching") windowState.stop();
+    const toasts = createWindowToasts(ctx);
+    if (windowState.state === "watching") {
+      windowState.stop();
+      windowState.toasts.dispose();
+    }
     // Every route talks to its own server: the routed session's server, or the
     // selected server (and composer folder) on Home. Settings follows the same route.
     const serverKey = targetServer(session ? session.serverId : servers.Current());
     let scope: Scope = { server: serverKey };
     if (session && session.directory) {
-      if (serverKey === "local") localDirectory = session.directory;
       scope = { server: serverKey, directory: session.directory, sessionID: session.id };
     } else if (!session) {
       const composerDirectory = ctx.GetService("Composer")?.Directory() || undefined;
-      if (serverKey === "local") localDirectory ??= composerDirectory;
-      const directory = serverKey === "local" ? localDirectory : composerDirectory;
-      if (directory) scope = { server: serverKey, directory };
+      if (composerDirectory) scope = { server: serverKey, directory: composerDirectory };
     }
     const { directory, sessionID } = scope;
     const initial =
