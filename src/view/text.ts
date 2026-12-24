@@ -693,6 +693,7 @@ export function bigStatusLine(input: StatusInput, width?: number): Line | undefi
 
 /** The name column of plain lines: the provider and the row's label. */
 const PLAIN_NAME_WIDTH = 19;
+const PLAIN_NAME_MAX = 48;
 
 /**
  * §4.4: plain text: per provider, one line per visible row, then a line for its error or
@@ -710,8 +711,20 @@ export function plainLines(params: {
   const pace = params.runsOut ? "runsOut" : undefined;
   const place: Place = { words, nowMs, names: "label", percent: "words", pace };
   const lines = groupFacts(params.groups, place).flatMap(({ group, rows }) => {
+    // Leave room for the window after a plan or alias, even when the title needs clipping.
+    let title = group.title;
+    let width = PLAIN_NAME_WIDTH;
+    if (group.account) {
+      const labelWidth = Math.min(
+        PLAIN_NAME_WIDTH,
+        Math.max(0, ...rows.map((row) => columnsOf(row.name))),
+      );
+      const titleWidth = Math.min(columnsOf(title), PLAIN_NAME_MAX - 1 - labelWidth);
+      title = fit(title, titleWidth);
+      width = Math.max(width, titleWidth + 1 + labelWidth);
+    }
     const texts = rows.map((row) => {
-      const name = fit(`${group.title} ${row.name}`, PLAIN_NAME_WIDTH);
+      const name = fit(`${title} ${row.name}`, width);
       if (row.percent === undefined) return `${name} ${row.value}`.trimEnd();
       const percent = joinsPercent(row.reset)
         ? `${row.value}${row.reset}`
@@ -720,7 +733,7 @@ export function plainLines(params: {
       return row.pace ? `${line}  ${row.pace.words}` : line;
     });
     const state = groupState(group, nowMs);
-    return state ? [...texts, `${fit(group.title, PLAIN_NAME_WIDTH)} ${state.text}`] : texts;
+    return state ? [...texts, `${fit(group.title, width)} ${state.text}`] : texts;
   });
   return params.sessionTokens
     ? [...lines, `Session  ${sessionTokensText(params.sessionTokens)}`]

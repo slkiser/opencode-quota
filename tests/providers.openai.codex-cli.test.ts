@@ -233,14 +233,18 @@ describe("OpenAI quota from the Codex CLI sign-in", () => {
     expect(new Set(fetched.rows.map((row) => row.account))).toEqual(new Set(["Codex CLI"]));
   });
 
-  it("keeps a user's alias next to the Codex CLI source", async () => {
+  it.each([
+    ["plus", "Plus"],
+    ["edu_pro", "Edu Pro"],
+    ["promax", "Pro (Max)"],
+  ])("keeps a user's alias next to the Codex CLI source for %s", async (plan, label) => {
     codexHome({ access_token: "cli-token", account_id: "acct-cli" });
-    fakeHttp(() => usageReply());
+    fakeHttp(() => ({ ...usageReply(), plan_type: plan }));
 
     const fetched = await fetchRows([{ ...sharingRow(accountToken("acct-cli")), label: "Work" }]);
 
     expect(new Set(fetched.rows.map((row) => row.account))).toEqual(
-      new Set(["Work (Codex CLI, Plus)"]),
+      new Set([`Work (Codex CLI, ${label})`]),
     );
   });
 

@@ -26,7 +26,7 @@ import {
 import type { QuotaError } from "./types.js";
 
 interface OpenAIUsageResponse {
-  plan_type: string;
+  plan_type?: unknown;
   rate_limit: { primary_window?: unknown; secondary_window?: unknown } | null;
   code_review_rate_limit?: { primary_window?: unknown } | null;
   spend_control?: { individual_limit?: unknown } | null;
@@ -146,13 +146,24 @@ function parseRateLimitWindow(
   return { kind, value };
 }
 
-function derivePlanLabel(planType: string | undefined): string {
-  const normalized = (planType ?? "").trim().toLowerCase();
-  if (normalized === "team" || normalized === "business") return "OpenAI (Business)";
-  if (normalized.includes("pro")) return "OpenAI (Pro)";
-  if (normalized.includes("plus")) return "OpenAI (Plus)";
-  if (planType) return `OpenAI (${planType})`;
-  return "OpenAI";
+// Match whole Codex plan ids: workspace plans can also contain "pro" or "plus".
+const PLAN_LABELS = new Map([
+  ["team", "Business"],
+  ["business", "Business"],
+  ["plus", "Plus"],
+  ["pro", "Pro"],
+  ["prolite", "Pro"],
+  ["promax", "Pro (Max)"],
+  ["edu_pro", "Edu Pro"],
+  ["edu_plus", "Edu Plus"],
+  ["sci_plus", "Academic Researchers Plus"],
+  ["self_serve_business_prolite", "Self Serve Business ProLite"],
+]);
+
+function derivePlanLabel(planType: unknown): string {
+  const plan = typeof planType === "string" ? planType.trim() : "";
+  if (!plan) return "OpenAI";
+  return `OpenAI (${PLAN_LABELS.get(plan.toLowerCase()) ?? plan})`;
 }
 
 const OPENAI_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";

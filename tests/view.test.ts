@@ -1319,6 +1319,19 @@ describe("view text", () => {
     });
   });
 
+  it.each([
+    ["Academic Researchers Plus", "OpenAI (Academic Researchers Plus)"],
+    ["a".repeat(60), `OpenAI (${"a".repeat(32)}…`],
+  ])("keeps the 5h and weekly labels distinct after %s in plain text", (account, title) => {
+    const openai = provider("openai", "OpenAI", [
+      row("openai.five_hour", { account, label: "5h", window: "five_hour", percentRemaining: 67 }),
+      row("openai.weekly", { account, label: "Weekly", window: "week", percentRemaining: 85 }),
+    ]);
+    expect(
+      plainLines({ groups: groups("toast", [openai]), words: DEFAULT_WORDS, nowMs: NOW }),
+    ).toEqual([`${title} 5h     67% left`, `${title} Weekly 85% left`]);
+  });
+
   it("writes plain lines for the Web and terminal /quota text, errors and session tokens last", () => {
     expect(
       plainLines({
