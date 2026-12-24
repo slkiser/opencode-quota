@@ -25,6 +25,7 @@ Most providers work automatically. `Automatic` means OpenCode Quota reuses the l
 | GitHub Copilot     | Automatic                              | Remote API         | Budget and usage   |
 | Google AGY         | [Needs setup](#google-agy-quick-setup) | Remote API         | Quota              |
 | Google AGY (ACP)   | [Needs setup](#google-agy-acp)         | Local CLI          | Quota              |
+| Google AI Plan     | Automatic                              | Remote API         | Quota              |
 | Ollama Cloud       | Automatic                              | Remote API         | Quota and balance  |
 | OpenAI             | Automatic                              | Remote API         | Quota and credits  |
 | OpenCode Go        | Automatic                              | Remote API         | Quota              |

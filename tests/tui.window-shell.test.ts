@@ -48,10 +48,6 @@ import { localDate, writeUsageHistory } from "./helpers/usage-history.js";
 const RANGE_AFTER_DEFAULT =
   USAGE_RANGES[USAGE_RANGES.findIndex((item) => item.range === DEFAULT_USAGE_RANGE) + 1]?.label;
 
-/** The terminal's size, as the Usage tab's popup reads it. */
-const terminal = vi.hoisted(() => ({ size: { width: 120, height: 40 } }));
-vi.mock("@opentui/solid", () => ({ useTerminalDimensions: () => () => terminal.size }));
-
 /** Clicks the innermost clickable part that shows `text`. */
 function click(tree: unknown, text: string): void {
   const target = findAll(
@@ -247,6 +243,59 @@ describe("quota window shell", () => {
       { patch: { system: { telemetry: true } } },
       { patch: { system: { oldCommands: false } } },
     ]);
+  });
+
+  it("saves Settings menu immediately in both directions and keeps other edits pending", async () => {
+    const host = fakeHost();
+    stubJsx({ renderables: host });
+    host.quotaWindow.open("system");
+    await flush();
+    host.display.server.set("layout.indent", 3);
+    const tree = () => host.quotaWindow.Slot({ sessionID: "ses_1" });
+    const line = () => words(settingLine(tree(), "system.settingsMenu"));
+    expect(line().slice(0, 4)).toEqual(["Settings menu", "‹", "New", "›"]);
+    clickLine(tree(), "Settings menu");
+    await flush();
+    expect(line().slice(0, 4)).toEqual(["Settings menu", "‹", "Classic", "›"]);
+    expect(words(tree())).toContain("Layout");
+    expect(words(tree())).not.toContain("Customize");
+    host.press("window", "up");
+    host.press("window", "up");
+    host.press("window", "up");
+    host.press("window", "return");
+    await flush();
+    expect(line()).toContain("New");
+    expect(host.saveCalls).toEqual([
+      { patch: { system: { settingsMenu: "classic" } } },
+      { patch: { system: { settingsMenu: "new" } } },
+    ]);
+    expect(host.display.shown().layout.indent).toBe(3);
+    expect(host.display.server.dirty()).toBe(true);
+  });
+
+  it.each([
+    { menu: "new", tabs: ["Usage", "Limits", "Plugin", "Customize", "Providers"] },
+    { menu: "classic", tabs: ["Usage", "Limits", "Plugin", "Layout", "Colors", "Providers"] },
+  ])("shows and cycles only the $menu tabs in both directions", async ({ menu, tabs }) => {
+    const host = fakeHost();
+    stubJsx({ renderables: host });
+    host.server.values["system.settingsMenu"] = menu;
+    await host.settings.loadSaved();
+    host.quotaWindow.open("usage");
+    for (const bind of ["tab", "shift+tab"]) {
+      for (const title of bind === "tab" ? tabs : [tabs[0], ...tabs.slice(1).reverse()]) {
+        const view = draw(host.quotaWindow);
+        const labels = words(view.tree);
+        expect(labels.slice(1, labels.indexOf("esc"))).toEqual([
+          ...tabs.slice(0, 3),
+          "Settings",
+          ...tabs.slice(3),
+        ]);
+        expect(activeLabels(view.tree)).toContain(title);
+        host.press("window", bind);
+        view.dispose();
+      }
+    }
   });
 
   it("shows and copies the newest status report after closing and opening again", async () => {
@@ -601,10 +650,53 @@ describe("the OpenCode sidebar while Customize is open", () => {
   function start() {
     const host = fakeHost();
     stubJsx({ renderables: host });
+    host.display.server.receive({ values: {}, fromFile: [], providers: [], custom: [] });
     return host;
   }
 
-  it("hides once across tab changes and redraws, then restores once on Esc", async () => {
+  it.each(["classic", "new"])(
+    "waits for the first %s menu before showing settings",
+    async (menu) => {
+      const host = fakeHost();
+      stubJsx({ renderables: host });
+      host.server.values["system.settingsMenu"] = menu;
+      const load = vi.spyOn(host.display.server, "load");
+      host.settings.sidebarShown();
+      host.quotaWindow.open("settings");
+      expect(host.dispatch).not.toHaveBeenCalled();
+      expect(host.settings.studioSurface()).toBeUndefined();
+      expect(host.quotaWindow.isOpen()).toBe(false);
+
+      await flush();
+      expect(load).toHaveBeenCalledTimes(1);
+      const view = draw(host.quotaWindow);
+      const labels = activeLabels(view.tree);
+      if (menu === "classic") {
+        expect(labels).toEqual(expect.arrayContaining(["Layout", "All places"]));
+        expect(words(view.tree)).not.toContain("Customize");
+        expect(host.dispatch).not.toHaveBeenCalled();
+      } else {
+        expect(labels).toContain("Customize");
+        expect(host.dispatch).toHaveBeenCalledExactlyOnceWith(toggle);
+      }
+      view.dispose();
+    },
+  );
+
+  it("does not open a late settings response over a newer command", async () => {
+    const host = fakeHost();
+    stubJsx({ renderables: host });
+    host.settings.sidebarShown();
+    host.quotaWindow.open("settings");
+    host.quotaWindow.open("limits");
+    await flush();
+    const view = draw(host.quotaWindow);
+    expect(activeLabels(view.tree)).toContain("Limits");
+    expect(host.dispatch).not.toHaveBeenCalled();
+    view.dispose();
+  });
+
+  it("restores on leaving Customize, hides again on return and restores on Esc", async () => {
     const host = start();
     const hide = host.settings.sidebarShown();
     host.quotaWindow.open("settings");
@@ -612,16 +704,19 @@ describe("the OpenCode sidebar while Customize is open", () => {
     hide();
     const first = draw(host.quotaWindow);
     host.quotaWindow.open("providers");
+    expect(host.dispatch.mock.calls).toEqual([[toggle], [toggle]]);
+    const hideAgain = host.settings.sidebarShown();
     first.dispose();
     const second = draw(host.quotaWindow);
     await flush();
     expect(words(second.tree)).not.toContain("Sidebar hidden.");
     host.quotaWindow.open("settings");
-    expect(host.dispatch).toHaveBeenCalledTimes(1);
+    expect(host.dispatch).toHaveBeenCalledTimes(3);
+    hideAgain();
     host.press("window", "escape");
     second.dispose();
     await flush();
-    expect(host.dispatch.mock.calls).toEqual([[toggle], [toggle]]);
+    expect(host.dispatch.mock.calls).toEqual([[toggle], [toggle], [toggle], [toggle]]);
   });
 
   it("leaves an already hidden sidebar alone and keeps the manual Show sidebar action", () => {
@@ -719,6 +814,8 @@ describe("quota window: the Settings tabs on the keyboard", () => {
   async function openSettings(tab: string, page?: string) {
     const tui = fakeHost();
     stubJsx({ renderables: tui });
+    tui.server.values["system.settingsMenu"] = "classic";
+    await tui.settings.loadSaved();
     tui.quotaWindow.open("settings");
     const windowTree = () => tui.quotaWindow.Slot({ sessionID: "ses_1" });
     // The tab bar shows the tabs around the current one; tab steps on to the others.
@@ -730,6 +827,35 @@ describe("quota window: the Settings tabs on the keyboard", () => {
     await vi.waitFor(() => expect(words(windowTree())).not.toContain("Loading settings…"));
     return { tui, windowTree };
   }
+
+  it.each(["new", "classic"])(
+    "routes search by the %s menu even from shared tabs",
+    async (menu) => {
+      const tui = fakeHost();
+      stubJsx({ renderables: tui });
+      tui.server.values["system.settingsMenu"] = menu;
+      await tui.settings.loadSaved();
+      tui.quotaWindow.open("providers");
+      const tree = () => tui.quotaWindow.Slot({ sessionID: "ses_1" });
+      function jump(query: string, tab: string) {
+        tree();
+        tui.press("window", "/");
+        findAll(tree(), (node) => node.type === "input")[0].props.onInput(query);
+        tree();
+        tui.press("typing", "return");
+        expect(activeLabels(tree())).toContain(tab);
+      }
+      jump("settings menu", "Plugin");
+      expect(litSettingLines(tree())).toEqual(["system.settingsMenu"]);
+      jump("colors.good", menu === "classic" ? "Colors" : "Customize");
+      jump("providers.checking.minIntervalMs", "Providers");
+      jump("sidebar.runsOut", menu === "classic" ? "Layout" : "Customize");
+      if (menu === "classic") expect(activeLabels(tree())).toContain("Sidebar");
+      jump("classic", "Plugin");
+      expect(litSettingLines(tree())).toEqual(["system.settingsMenu"]);
+      expect(tui.saveCalls).toEqual([]);
+    },
+  );
 
   it("filters across pages, moves among hits and jumps to the selected line without editing", async () => {
     const { tui, windowTree } = await openSettings("Colors");
@@ -1011,7 +1137,10 @@ describe("quota window: the Settings tabs on the keyboard", () => {
   });
 
   it("takes the keyboard back after Light or dark gives it to the message box", async () => {
+    vi.useFakeTimers();
     const { tui, windowTree } = await openSettings("Colors");
+    // Let the command's own delayed focus settle before switching the theme.
+    await vi.advanceTimersByTimeAsync(50);
     const windowBox = { type: "box", props: { focusable: true } };
     const messageBox = tui.box();
     await vi.waitFor(() => expect(tui.keyboard.current).toMatchObject(windowBox));
@@ -1019,9 +1148,11 @@ describe("quota window: the Settings tabs on the keyboard", () => {
     tui.dispatch.mockImplementationOnce(() => setTimeout(messageBox.focus, 1));
     clickable(settingLine(windowTree(), "themeMode"), "›").props.onMouseUp();
     expect(tui.dispatch).toHaveBeenCalledWith("theme.switch_mode");
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await vi.advanceTimersByTimeAsync(10);
     expect(tui.keyboard.current).toBe(messageBox);
-    await vi.waitFor(() => expect(tui.keyboard.current).toMatchObject(windowBox));
+    await vi.advanceTimersByTimeAsync(40);
+    expect(tui.keyboard.current).toMatchObject(windowBox);
+    vi.useRealTimers();
   });
 });
 
@@ -1084,7 +1215,6 @@ describe("quota window: the Usage tab", () => {
     vi.stubEnv("XDG_STATE_HOME", join(root, "state"));
     vi.stubEnv("OPENCODE_CONFIG_DIR", join(root, "config"));
     vi.stubEnv("OPENCODE_DB", "");
-    terminal.size = { width: 120, height: 40 };
     writeUsageHistory(databasePath());
   });
 
@@ -1347,10 +1477,11 @@ describe("quota window: the Usage tab", () => {
   });
 
   it("keeps the model popup's esc whole on a 32 × 16 terminal", async () => {
-    terminal.size = { width: 32, height: 16 };
     await rm(databasePath());
     writeUsageHistory(databasePath(), "claude-sonnet-4-5-with-a-very-long-model-name");
     const { tui, usageTab } = usageHost();
+    tui.context.renderer.width = 32;
+    tui.context.renderer.height = 16;
     tui.quotaWindow.open("usage");
     await vi.waitFor(() => expect(words(usageTab())).toContain("Breakdown"));
 
@@ -1608,6 +1739,17 @@ describe("Customize in the mounted Settings window", () => {
     host.press("confirmClose", "d");
     expect(host.display.shown().statusLine.position).toBe("below");
     expect(host.saveCalls).toEqual([]);
+  });
+  it("keeps reset credit formats independently adjustable in Customize", async () => {
+    const { host, tree, use } = await openStudio();
+    expect(words(settingLine(tree(), "sidebar.resetCredits")).join(" ")).toContain("3 · 01-15");
+    use("sidebar.resetCredits");
+    expect(host.display.shown().sidebar.resetCredits).toBe("expiry");
+    use("tab:statusLine");
+    expect(words(settingLine(tree(), "statusLine.resetCredits")).join(" ")).toContain("off");
+    use("statusLine.resetCredits");
+    expect(host.display.shown().statusLine.resetCredits).toBe("count");
+    expect(host.display.shown().sidebar.resetCredits).toBe("expiry");
   });
   it("allows a status mock wider than 60 cells up to the measured line and frame width", async () => {
     const { host, tree, use } = await openStudio();

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 
 const EXPECTED_TYPESCRIPT_VERSION = "7.1.2";
-const EXPECTED_PLUGIN_VERSION = "2.6.4";
+const EXPECTED_PLUGIN_VERSION = "2.6.5";
 const PLUGIN_PACKAGE = "@opencode/plugin";
 const EXPECTED_OPENTUI_SPECIFIER = "^0.9.19";
 const EXPECTED_OPENTUI_VERSION = "0.9.19";

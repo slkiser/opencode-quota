@@ -101,6 +101,8 @@ Voir [les différences entre les commandes du terminal](../troubleshooting.md#te
 
 Ouvrez `/quota_settings` dans la TUI ou **Settings → Quota** (**Quota Settings**) dans Rune Desktop pour personnaliser la barre latérale dépliée ou repliée, la ligne d’état et les notifications dans un aperçu à taille réelle. Faites glisser les fournisseurs, les lignes et les séparateurs de la barre latérale, testez les couleurs en direct et simulez des avertissements, un quota faible ou des erreurs.
 
+Dans la TUI, choisissez **Classic** sous **Plugin → Settings menu** pour retrouver les onglets **Layout** et **Colors**.
+
 Quota enregistre les paramètres dans `opencode-quota/settings.jsonc` du dossier de configuration d’OpenCode et conserve vos commentaires. Modifiez directement le fichier pour définir les fournisseurs personnalisés, le chemin de Claude CLI ou le chemin d’export.
 
 Ajoutez `"---"` à `sidebar.providerOrder` pour insérer un séparateur. Pour arrondir les extrémités des barres, passez de `blocks` (bouts carrés par défaut) à `rounded-blocks` ou `rounded-shades` dans `layout.bar`. Dans le terminal, utilisez une Nerd Font ou une police adaptée à Powerline avec des glyphes arrondis. [Paramètres, valeurs par défaut et emplacement dans la TUI et Desktop](../configuration.md)
@@ -110,7 +112,7 @@ Ajoutez `"---"` à `sidebar.providerOrder` pour insérer un séparateur. Pour ar
 Connectez-vous avec `/connect` et le fournisseur apparaît. Activez ou désactivez les fournisseurs dans `/quota_settings` → **Providers**.
 
 <details>
-<summary>24 fournisseurs pris en charge, offres et instructions de configuration</summary>
+<summary>25 fournisseurs pris en charge, offres et instructions de configuration</summary>
 
 <table>
 <tr>
@@ -126,6 +128,7 @@ Connectez-vous avec `/connect` et le fournisseur apparaît. Activez ou désactiv
 | GitHub Copilot | Particulier · [Entreprise](../providers.md#github-copilot)\* |
 | [Google AGY](../providers.md#google-agy-quick-setup)\* | Particulier · Entreprise |
 | [Google AGY (ACP)](../providers.md#google-agy-acp)\* | Particulier · Entreprise |
+| Google AI Plan | Particulier |
 | Ollama Cloud | Particulier |
 | OpenAI | Particulier · Entreprise |
 | OpenCode Go | Particulier |
@@ -156,7 +159,7 @@ Connectez-vous avec `/connect` et le fournisseur apparaît. Activez ou désactiv
 \* Pour les fournisseurs ou offres marqués d’un astérisque, suivez les instructions du lien. Pour les autres, il suffit de vous connecter.
 
 - **ChatGPT** — Connectez-vous avec Codex dans OpenCode. Si vous utilisez **Sign in with ChatGPT**, [activez le quota de Codex CLI](../providers.md#openai-and-xai).
-- **Gemini** — Gemini CLI fonctionne uniquement avec les comptes d’organisation Gemini Code Assist Standard ou Enterprise. Pour un compte Google personnel, utilisez Google AGY.
+- **Gemini** — Gemini CLI fonctionne uniquement avec les comptes d’organisation Gemini Code Assist Standard ou Enterprise. Pour un compte Google personnel, utilisez Google AGY ou Google AI Plan.
 - **Offres Entreprise des fournisseurs chinois** — Seule la consommation de votre propre clé d’API apparaît. Alibaba Token Plan affiche une ligne Credits par siège.
 - **Clés d’API** — Quota utilise les clés d’OpenCode ou d’une [variable d’environnement](../providers.md#api-keys).
 

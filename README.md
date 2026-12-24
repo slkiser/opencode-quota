@@ -101,6 +101,8 @@ See [how terminal commands differ](docs/readme/troubleshooting.md#terminal-comma
 
 Open `/quota_settings` in the TUI or **Settings → Quota** (**Quota Settings**) in Rune Desktop to customize Sidebar, Collapsed, Status line and Toast in a 1:1 preview. Drag sidebar providers, rows and dividers, change colors live and simulate warnings, low quota or errors.
 
+In the TUI, choose **Classic** under **Plugin → Settings menu** to bring back the **Layout** and **Colors** tabs.
+
 Quota saves to `opencode-quota/settings.jsonc` in OpenCode's config folder and preserves your comments. Edit the file directly for custom providers, the Claude CLI path or the export path.
 
 Add `"---"` to `sidebar.providerOrder` for a divider. For rounded ends, change `layout.bar` from square `blocks` (default) to `rounded-blocks` or `rounded-shades`. Terminals need a Nerd Font or Powerline-patched font with rounded glyphs. [Settings, defaults and where they appear in TUI and Desktop](docs/readme/configuration.md)
@@ -110,7 +112,7 @@ Add `"---"` to `sidebar.providerOrder` for a divider. For rounded ends, change `
 Sign in with `/connect` to see your provider. Turn individual providers on or off in `/quota_settings` → **Providers**.
 
 <details>
-<summary>24 supported providers, plans and setup notes</summary>
+<summary>25 supported providers, plans and setup notes</summary>
 
 <table>
 <tr>
@@ -126,6 +128,7 @@ Sign in with `/connect` to see your provider. Turn individual providers on or of
 | GitHub Copilot | Personal · [Business](docs/readme/providers.md#github-copilot)\* |
 | [Google AGY](docs/readme/providers.md#google-agy-quick-setup)\* | Personal · Business |
 | [Google AGY (ACP)](docs/readme/providers.md#google-agy-acp)\* | Personal · Business |
+| Google AI Plan | Personal |
 | Ollama Cloud | Personal |
 | OpenAI | Personal · Business |
 | OpenCode Go | Personal |
@@ -156,7 +159,7 @@ Sign in with `/connect` to see your provider. Turn individual providers on or of
 \* Follow the linked setup instructions for these providers or plans. The rest work once you sign in.
 
 - **ChatGPT** — Sign in with Codex in OpenCode. If you use **Sign in with ChatGPT**, [enable Codex CLI quota](docs/readme/providers.md#openai-and-xai).
-- **Gemini** — Gemini CLI works only with Gemini Code Assist Standard or Enterprise (organization) accounts. For personal Google accounts, use Google AGY.
+- **Gemini** — Gemini CLI works only with Gemini Code Assist Standard or Enterprise (organization) accounts. For personal Google accounts, use Google AGY or Google AI Plan.
 - **Chinese business plans** — You see only your own API key's usage. Alibaba Token Plan shows one Credits row per seat.
 - **API keys** — Quota uses keys from OpenCode or an [environment variable](docs/readme/providers.md#api-keys).
 

@@ -2,10 +2,10 @@
 /**
  * The quota window. `/quota`, `/quota_usage`, `/quota_status` and `/quota_settings` open it
  * above the message box of a session, where it covers the chat
- * with the same size on every tab. Customize and Providers edit the settings. The optional
- * keyboard lists expose all fields, including ones hidden by the current layout. The tab bar is
+ * with the same size on every tab. Settings shows Customize or the classic Layout and Colors
+ * tabs, followed by Providers in both menus. The tab bar is
  * one line: the window's title and the plugin's version, the tabs, and "esc" at its right end to
- * close the window. When its tabs don't fit, it drops the "Settings" label, then shows the tabs
+ * close the window. When space runs short it narrows the gaps, drops "Settings", then shows the tabs
  * around the current one between ‹ and ›. Usage keeps its range list and Layout its page list
  * left of the scrolling tab body (`rail.tsx`); a Settings tab's switch and warning sit above
  * that body. The bottom line lists the tab's keys (Usage's as key and label pairs); the Settings
@@ -19,7 +19,7 @@
 import type { Plugin } from "@opencode/plugin/tui";
 import type { BoxRenderable, Renderable, RGBA, ScrollBoxRenderable } from "@opentui/core";
 import type { JSX } from "@opentui/solid";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import { DEFAULT_USAGE_RANGE } from "../../core/usage-ranges.js";
 import { quotaLimitsText } from "../../lib/quota-report-message.js";
 import { getPackageVersion } from "../../lib/version.js";
@@ -66,18 +66,17 @@ const TABS: ReadonlyArray<BarTab> = [
 ];
 /** Every tab in the order the tab bar shows them and tab and shift+tab go through them. */
 const BAR_TABS: ReadonlyArray<BarTab> = [...TABS, ...SETTINGS_GROUPS];
-const PRIMARY_TABS = BAR_TABS.filter(
-  (item) =>
-    item.pages.includes("studio") || item.pages.includes("providers") || TABS.includes(item),
-);
+const MENU_TABS = {
+  new: BAR_TABS.filter(
+    (item) =>
+      TABS.includes(item) || item.pages.includes("studio") || item.pages.includes("providers"),
+  ),
+  classic: BAR_TABS.filter((item) => !item.pages.includes("studio")),
+};
 
 const WINDOW_TITLE = "OpenCode Quota";
 const SETTINGS_LABEL = "Settings";
 const TAB_GAP = 2;
-/** "‹" or "›" and its gap. */
-const ARROW_WIDTH = 1 + TAB_GAP;
-/** The "esc" that closes the window, at the right end of the tab bar, and the gap before it. */
-const CLOSE_WIDTH = "esc".length + TAB_GAP;
 
 const HINT_SEPARATOR = " · ";
 
@@ -142,23 +141,24 @@ export function tabStrip(
   settingsFrom: number,
   active: number,
   room: number,
+  gap = TAB_GAP,
 ): TabStrip {
   const runWidth = (first: number, last: number, label: boolean) => {
     let width = 0;
     for (let index = first; index <= last; index += 1) {
-      width += titles[index].length + (index > first ? TAB_GAP : 0);
+      width += titles[index].length + (index > first ? gap : 0);
     }
     if (first < settingsFrom && last >= settingsFrom) {
-      width += (label ? SETTINGS_LABEL.length : 1) + TAB_GAP;
+      width += (label ? SETTINGS_LABEL.length : 1) + gap;
     }
     return width;
   };
   const end = titles.length - 1;
   if (runWidth(0, end, true) <= room) return { first: 0, last: end, settingsLabel: true };
   if (runWidth(0, end, false) <= room) return { first: 0, last: end, settingsLabel: false };
+  const arrow = 1 + gap;
   const fits = (first: number, last: number) =>
-    runWidth(first, last, false) + (first > 0 ? ARROW_WIDTH : 0) + (last < end ? ARROW_WIDTH : 0) <=
-    room;
+    runWidth(first, last, false) + (first > 0 ? arrow : 0) + (last < end ? arrow : 0) <= room;
   let first = active;
   let last = active;
   for (let grew = true; grew;) {
@@ -223,6 +223,8 @@ export function createQuotaWindow(
   settings: SettingsEditor,
 ): QuotaWindow {
   const [tab, setTab] = createSignal<WindowTab>();
+  // A delayed first settings read must not replace a newer tab or reopen a closed window.
+  let navigation = 0;
   /** The page each tab of the tab bar showed last, by its title: Layout goes back to it. */
   const lastPages = new Map<string, WindowTab>();
   let windowBox: BoxRenderable | undefined;
@@ -235,7 +237,7 @@ export function createQuotaWindow(
    * window again (a new box); the window then takes the keyboard back.
    */
   let keyboardWanted = false;
-  /** The terminal was resized in this turn of the event loop. */
+  /** The terminal or sidebar changed size in this turn of the event loop. */
   let resizedThisTurn = false;
   const [terminalWidth, setTerminalWidth] = createSignal(api.renderer.width);
   const onResize = () => {
@@ -266,10 +268,15 @@ export function createQuotaWindow(
    * Each tab asks the server again when it shows: Limits a refresh, the others their data. Usage
    * shows `choice`: the default range, unless a command named one.
    */
-  function showTab(next: WindowTab, choice: UsageChoice = { range: DEFAULT_USAGE_RANGE }): void {
+  function showTab(
+    next: WindowTab,
+    choice: UsageChoice = { range: DEFAULT_USAGE_RANGE },
+    refreshSettings = true,
+  ): void {
+    navigation++;
     const item = barTabOf(next);
     if (item) lastPages.set(item.title, next);
-    settings.setTab(next);
+    settings.setTab(next, refreshSettings);
     setTab(next);
     // A Settings line may have had the keyboard; it is gone with its tab.
     windowBox?.focus();
@@ -312,8 +319,9 @@ export function createQuotaWindow(
   }
 
   /** Opens the window on `next`; on Usage, on `choice` (else the default range). */
-  function open(next: WindowTab | "settings", choice?: UsageChoice): void {
-    if (!routeSessionID(api)) {
+  async function open(next: WindowTab | "settings", choice?: UsageChoice): Promise<void> {
+    const sessionID = routeSessionID(api);
+    if (!sessionID) {
       api.ui.toast.show({
         variant: "info",
         title: "OpenCode Quota",
@@ -321,8 +329,14 @@ export function createQuotaWindow(
       });
       return;
     }
+    // Choosing Customize hides the live sidebar. Wait for the saved menu before doing either.
+    const initial = next === "settings" ? settings.initialMenuLoad() : undefined;
+    if (initial) {
+      const request = ++navigation;
+      if (!(await initial) || request !== navigation || sessionID !== routeSessionID(api)) return;
+    }
     if (tab() === undefined) focusBefore = api.renderer.currentFocusedRenderable;
-    showTab(next === "settings" ? pageOf(BAR_TABS[TABS.length]) : next, choice);
+    showTab(next === "settings" ? firstSettingsPage() : next, choice, !initial);
     // The command leaves the message box focused; take the keyboard once it has settled.
     setTimeout(() => windowBox?.focus(), 50);
   }
@@ -338,6 +352,7 @@ export function createQuotaWindow(
       if (tab() === "studio") scroll?.scrollTo(0);
       return;
     }
+    navigation++;
     settings.setTab(undefined);
     setTab(undefined);
     keyboardWanted = false;
@@ -345,16 +360,11 @@ export function createQuotaWindow(
     focusBefore = null;
   }
 
-  // Keep direct access to the optional keyboard lists from the report tabs.
-  function visibleTabs() {
-    const current = barTabOf(tab());
-    return current?.pages.includes("studio") || current?.pages.includes("providers")
-      ? PRIMARY_TABS
-      : BAR_TABS;
-  }
+  const visibleTabs = () => MENU_TABS[settings.settingsMenu()];
+  const firstSettingsPage = () => visibleTabs()[TABS.length].pages[0];
+
   function switchTab(delta: number): void {
-    const current = barTabOf(tab());
-    const tabs = current && PRIMARY_TABS.includes(current) ? PRIMARY_TABS : BAR_TABS;
+    const tabs = visibleTabs();
     const index = Math.max(0, tabs.indexOf(barTabOf(tab()) ?? BAR_TABS[0]));
     showTab(pageOf(tabs[(index + delta + tabs.length) % tabs.length]));
   }
@@ -371,6 +381,14 @@ export function createQuotaWindow(
   }
 
   function Window(props: { sessionID: string }): JSX.Element {
+    // A live settings update can replace the editor while the window has an unsaved draft.
+    createEffect(
+      on(settings.settingsMenu, () => {
+        const current = barTabOf(tab());
+        // Reuse the command's delayed focus after OpenCode redraws the sidebar.
+        if (current && !visibleTabs().includes(current)) void open("settings");
+      }),
+    );
     const theme = () => api.theme;
     const [hasKeyboard, setHasKeyboard] = createSignal(false);
     const [width, setWidth] = createSignal(DEFAULT_WIDTH);
@@ -412,6 +430,8 @@ export function createQuotaWindow(
       api.renderer.root.on("layout-changed", measureRoom);
       onCleanup(() => api.renderer.root.off("layout-changed", measureRoom));
     });
+    // Toggling the sidebar can resize the composer and refocus the prompt in a later turn.
+    createEffect(on(settings.sidebarOnScreen, onResize, { defer: true }));
     api.renderer.on("resize", onResize);
     onCleanup(() => api.renderer.off("resize", onResize));
     // This window's own boxes: when OpenCode draws the window again, the new one may already
@@ -519,13 +539,19 @@ export function createQuotaWindow(
     const titleText = () => (version() ? `${WINDOW_TITLE} ${version()}` : WINDOW_TITLE);
     /** The drawn tab bodies' width: the scrollbar's column and a gap before it stay free. */
     const bodyWidth = () => width() - 2;
-    const strip = () =>
-      tabStrip(
-        visibleTabs().map((item) => item.title),
-        TABS.length,
-        Math.max(0, visibleTabs().indexOf(barTabOf(tab()) ?? BAR_TABS[0])),
-        width() - columnsOf(titleText()) - TAB_GAP - CLOSE_WIDTH,
-      );
+    const strip = createMemo(() => {
+      const tabs = visibleTabs();
+      const titles = tabs.map((item) => item.title);
+      const active = Math.max(0, tabs.indexOf(barTabOf(tab()) ?? BAR_TABS[0]));
+      const room = width() - columnsOf(titleText()) - "esc".length;
+      // Keep every tab beside the live sidebar when one space between labels is enough.
+      const fit = (gap: number) => ({
+        ...tabStrip(titles, TABS.length, active, room - 2 * gap, gap),
+        gap,
+      });
+      const wide = fit(TAB_GAP);
+      return wide.settingsLabel ? wide : fit(1);
+    });
     const label = (text: string) => (
       <text fg={theme().text.base} wrapMode="none" selectable={false}>
         <b>{text}</b>
@@ -621,7 +647,7 @@ export function createQuotaWindow(
         }}
       >
         <box flexDirection="row" flexShrink={0}>
-          <box flexDirection="row" columnGap={TAB_GAP} flexGrow={1}>
+          <box flexDirection="row" columnGap={strip().gap} flexGrow={1}>
             <text fg={theme().text.base} wrapMode="none" selectable={false}>
               <b>{WINDOW_TITLE}</b>
               <span style={{ fg: theme().text.muted }}>{version() ? ` ${version()}` : ""}</span>

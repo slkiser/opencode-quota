@@ -25,6 +25,12 @@ const SYSTEM_SWITCHES: ReadonlyArray<SystemSwitch> = [
     note: "4.x/5.x /tokens_* commands; / list updates after restart",
   },
   {
+    key: "system.settingsMenu",
+    group: "Commands",
+    title: "Settings menu",
+    note: "TUI only; Classic uses the old Layout and Colors tabs",
+  },
+  {
     key: "system.exportFile",
     group: "For other tools",
     title: "Quota file (JSON)",
@@ -79,11 +85,11 @@ export function createPluginTab(api: WindowHost, settings: SettingsEditor, copy:
     }
   }
 
-  async function flipSwitch(key: string, on: boolean): Promise<void> {
+  async function flipSwitch(key: string): Promise<void> {
     if (savingSwitches.has(key)) return;
     savingSwitches.add(key);
     try {
-      await settings.saveSwitch(key, on);
+      await settings.saveSwitch(key);
     } catch (error) {
       api.ui.toast.show(errorToast(error));
     } finally {
@@ -114,15 +120,15 @@ export function createPluginTab(api: WindowHost, settings: SettingsEditor, copy:
       note: () => "for GitHub issues",
     };
     const switches = SYSTEM_SWITCHES.flatMap(({ key, group, title, note }, index): OptionLine[] => {
-      const on = settings.savedSwitch(key);
-      if (on === undefined) return [];
+      const value = settings.savedSwitch(key);
+      if (value === undefined) return [];
       return [
         {
           id: key,
           ...(group !== SYSTEM_SWITCHES[index - 1]?.group ? { group } : {}),
           title,
-          value: () => (on ? "on" : "off"),
-          cycle: () => void flipSwitch(key, !on),
+          value: () => value,
+          cycle: () => void flipSwitch(key),
           ...(note ? { note: () => note } : {}),
         },
       ];
@@ -178,7 +184,7 @@ export function createPluginTab(api: WindowHost, settings: SettingsEditor, copy:
               click={settings.click}
               press={() => setSelected(line.id)}
               use={() => activateLine(line)}
-              valueWidth={line.cycle ? 3 : 9}
+              valueWidth={line.cycle ? Math.max(3, line.value().length) : 9}
               width={props.width}
             />
           ))}

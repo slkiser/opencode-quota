@@ -16,6 +16,7 @@ const EXPECTED_PROVIDER_ORDER = [
   "google-gemini-cli",
   "google-agy",
   "google-agy-acp",
+  "google-ai-plan",
   "zai",
   "zhipu",
   "minimax-coding-plan",

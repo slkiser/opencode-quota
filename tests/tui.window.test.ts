@@ -356,6 +356,12 @@ describe("quota window: tab bar", () => {
     });
   });
 
+  it("fits the Classic tabs beside the live sidebar at 128 columns with single spaces", () => {
+    const room = 78 - "OpenCode Quota v6.5.0 ".length - " esc".length;
+    const tabs = ["Usage", "Limits", "Plugin", "Layout", "Colors", "Providers"];
+    expect(tabStrip(tabs, 3, 2, room, 1)).toEqual({ first: 0, last: 5, settingsLabel: true });
+  });
+
   it("drops the Settings label (a │ stays) before it hides a tab", () => {
     expect(tabStrip(TITLES, SETTINGS_FROM, 0, FULL - 1)).toEqual({
       first: 0,

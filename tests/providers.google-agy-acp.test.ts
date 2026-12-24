@@ -214,11 +214,22 @@ echo '${usage}'`);
     ]);
   });
 
-  it("stops an unresponsive process group on timeout", async () => {
+  it("stops an unresponsive process group on timeout when requestTimeoutMs is configured", async () => {
     shim("trap '' TERM; sleep 20 & wait");
     const start = Date.now();
-    const result = await fetchRows(provider, { requestTimeoutMs: 150 });
+    const result = await fetchRows(provider, {
+      requestTimeoutMs: 150,
+      requestTimeoutMsConfigured: true,
+    });
     expect(result.error?.code).toBe("timeout");
     expect(Date.now() - start).toBeLessThan(5000);
+  });
+
+  it("uses the 15 s default timeout when requestTimeoutMs is not configured", async () => {
+    shim(`sleep 0.25
+echo '${usage}'`);
+    const result = await fetchRows(provider, { requestTimeoutMs: 100 });
+    expect(result.error).toBeUndefined();
+    expect(result.rows).toHaveLength(4);
   });
 });

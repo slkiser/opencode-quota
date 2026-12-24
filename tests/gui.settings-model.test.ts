@@ -62,6 +62,7 @@ describe("the Settings page's sections", () => {
       "statusLine.position",
       "sidebar.resetCredits",
       "statusLine.resetCredits",
+      "system.settingsMenu",
     ];
     const editable = Object.entries(SETTINGS_SCHEMA)
       .filter(([key, rule]) => key !== "version" && !("fileOnly" in rule && rule.fileOnly))
@@ -628,6 +629,11 @@ describe("Desktop Settings search", () => {
     (key) => en[key as keyof typeof en] ?? key,
   );
   const search = (query: string) => desktopMatches(index, query);
+
+  it("omits the terminal settings menu from Desktop controls and search", () => {
+    expect(SECTIONS.flatMap((group) => group.keys)).not.toContain("system.settingsMenu");
+    expect(index.map((item) => item.key)).not.toContain("system.settingsMenu");
+  });
 
   it("keeps a nested provider hit with its switch and omits unrelated siblings", () => {
     const codex = search("providers.openai.codexCliSource");

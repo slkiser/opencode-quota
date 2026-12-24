@@ -101,6 +101,8 @@ npx @slkiser/opencode-quota@latest status
 
 TUI では `/quota_settings`、Rune Desktop では **Settings → Quota**（**Quota Settings**）を開くと、実際の表示と同じプレビューで、サイドバーの展開・折りたたみ表示、ステータス行、通知をカスタマイズできます。サイドバーのプロバイダー、行、区切り線をドラッグして並べ替え、色の変更をその場で確認したり、警告、クォータ残量低下、エラーを再現したりできます。
 
+TUI で **Plugin → Settings menu** から **Classic** を選ぶと、従来の **Layout** タブと **Colors** タブに戻せます。
+
 Quota はコメントを残したまま、OpenCode の設定フォルダー内の `opencode-quota/settings.jsonc` に設定を保存します。カスタムプロバイダー、Claude CLI のパス、エクスポート先はファイルを直接編集して設定します。
 
 `sidebar.providerOrder` に `"---"` を加えると区切り線が入ります。バーの両端を丸くするには、`layout.bar` を既定の `blocks`（角形）から `rounded-blocks` または `rounded-shades` に変更します。端末では丸みのあるグリフを含む Nerd Font または Powerline 対応のパッチを適用したフォントが必要です。 [設定、既定値、TUI と Desktop での表示場所](../configuration.md)
@@ -110,7 +112,7 @@ Quota はコメントを残したまま、OpenCode の設定フォルダー内�
 `/connect` でログインすると、そのプロバイダーが表示されます。プロバイダーのオン／オフは `/quota_settings` → **Providers** で切り替えます。
 
 <details>
-<summary>対応する 24 のプロバイダー、プラン、設定方法</summary>
+<summary>対応する 25 のプロバイダー、プラン、設定方法</summary>
 
 <table>
 <tr>
@@ -126,6 +128,7 @@ Quota はコメントを残したまま、OpenCode の設定フォルダー内�
 | GitHub Copilot | 個人 · [ビジネス](../providers.md#github-copilot)\* |
 | [Google AGY](../providers.md#google-agy-quick-setup)\* | 個人 · ビジネス |
 | [Google AGY (ACP)](../providers.md#google-agy-acp)\* | 個人 · ビジネス |
+| Google AI Plan | 個人 |
 | Ollama Cloud | 個人 |
 | OpenAI | 個人 · ビジネス |
 | OpenCode Go | 個人 |
@@ -156,7 +159,7 @@ Quota はコメントを残したまま、OpenCode の設定フォルダー内�
 \* 星印のあるプロバイダーやプランはリンク先の手順に従って設定してください。ほかはログインするだけで使えます。
 
 - **ChatGPT** — OpenCode で Codex にログインします。**Sign in with ChatGPT** を使う場合は、[Codex CLI のクォータを有効にしてください](../providers.md#openai-and-xai)。
-- **Gemini** — Gemini CLI は Gemini Code Assist Standard または Enterprise の組織アカウント専用です。個人の Google アカウントでは Google AGY を使ってください。
+- **Gemini** — Gemini CLI は Gemini Code Assist Standard または Enterprise の組織アカウント専用です。個人の Google アカウントでは Google AGY または Google AI Plan を使ってください。
 - **中国のプロバイダーのビジネスプラン** — 自分の API キーの使用量だけが表示されます。Alibaba Token Plan ではシートごとに Credits が 1 行表示されます。
 - **API キー** — Quota は OpenCode または[環境変数](../providers.md#api-keys)からキーを取得します。
 

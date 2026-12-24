@@ -101,6 +101,8 @@ npx @slkiser/opencode-quota@latest status
 
 在 TUI 中輸入 `/quota_settings`，或在 Rune Desktop 中選取 **Settings → Quota**（**Quota Settings**），即可在 1:1 預覽中自訂側邊欄展開和收合時的外觀、狀態列與通知。拖曳側邊欄中的供應商、資料列和分隔線，即時預覽配色，還能模擬警告、配額不足和錯誤。
 
+在 TUI 中，前往 **Plugin → Settings menu** 並選取 **Classic**，即可恢復原本的 **Layout** 和 **Colors** 分頁。
+
 Quota 會將設定儲存到 OpenCode 設定資料夾中的 `opencode-quota/settings.jsonc`，並保留註解。若要設定自訂供應商、Claude CLI 路徑或匯出路徑，請直接編輯該檔案。
 
 在 `sidebar.providerOrder` 中加入 `"---"` 即可插入分隔線。進度條預設為方頭（`blocks`），將 `layout.bar` 改為 `rounded-blocks` 或 `rounded-shades` 即可切換為圓頭。終端機需使用含圓頭字形的 Nerd Font 或套用 Powerline 修補程式的字型。 [設定、預設值及其在 TUI 和 Desktop 中的位置](../configuration.md)
@@ -110,7 +112,7 @@ Quota 會將設定儲存到 OpenCode 設定資料夾中的 `opencode-quota/setti
 用 `/connect` 登入後，供應商就會出現。在 `/quota_settings` → **Providers** 中開啟或關閉各個供應商。
 
 <details>
-<summary>支援的 24 家供應商、方案和設定說明</summary>
+<summary>支援的 25 家供應商、方案和設定說明</summary>
 
 <table>
 <tr>
@@ -126,6 +128,7 @@ Quota 會將設定儲存到 OpenCode 設定資料夾中的 `opencode-quota/setti
 | GitHub Copilot | 個人 · [企業](../providers.md#github-copilot)\* |
 | [Google AGY](../providers.md#google-agy-quick-setup)\* | 個人 · 企業 |
 | [Google AGY (ACP)](../providers.md#google-agy-acp)\* | 個人 · 企業 |
+| Google AI Plan | 個人 |
 | Ollama Cloud | 個人 |
 | OpenAI | 個人 · 企業 |
 | OpenCode Go | 個人 |
@@ -156,7 +159,7 @@ Quota 會將設定儲存到 OpenCode 設定資料夾中的 `opencode-quota/setti
 \* 標有星號的供應商或方案請依連結中的說明設定。其餘的登入後即可使用。
 
 - **ChatGPT** — 在 OpenCode 中使用 Codex 登入。若使用 **Sign in with ChatGPT**，請[啟用 Codex CLI 配額](../providers.md#openai-and-xai)。
-- **Gemini** — Gemini CLI 僅支援 Gemini Code Assist Standard 或 Enterprise 組織帳號。個人 Google 帳號請使用 Google AGY。
+- **Gemini** — Gemini CLI 僅支援 Gemini Code Assist Standard 或 Enterprise 組織帳號。個人 Google 帳號請使用 Google AGY 或 Google AI Plan。
 - **中國供應商的企業方案** — 只顯示你自己 API 金鑰的用量。Alibaba Token Plan 會為每個席位顯示一列 Credits。
 - **API 金鑰** — Quota 從 OpenCode 或[環境變數](../providers.md#api-keys)讀取金鑰。
 
