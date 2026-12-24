@@ -122,6 +122,35 @@ describe("GUI limits display settings", () => {
 });
 
 describe("GUI limit cards", () => {
+  it("expands every manual-credit expiry into its own row", () => {
+    const reset = row("openai.reset_credits", {
+      label: "Credits",
+      amount: { decimal: "3", unit: { kind: "count", unit: "credit" } },
+      resetCreditExpiries: ["2026-10-28T01:00:00.000Z", "2026-10-29T01:00:00.000Z"],
+    });
+    const snapshot: QuotaSnapshot = {
+      ...SNAPSHOT,
+      providers: [
+        ...SNAPSHOT.providers,
+        {
+          providerId: "openai",
+          label: "OpenAI",
+          refreshing: false,
+          checkedAtMs: NOW,
+          rows: [reset],
+        },
+      ],
+    };
+    const rows = limitCards(snapshot, displayOf(snapshot), NOW).find(
+      (card) => card.providerId === "openai",
+    )?.rows;
+    expect(rows?.map(({ name, value }) => [name, value])).toEqual([
+      ["Credits", "3 credits"],
+      ["Expires", "2026-10-28 01:00"],
+      ["Expires", "2026-10-29 01:00"],
+    ]);
+  });
+
   it("shows each row's percent, reset, pace, even-use mark and level by share left", () => {
     const [anthropic] = limitCards(SNAPSHOT, displayOf(SNAPSHOT), NOW);
     expect(anthropic).toMatchObject({ name: "Anthropic", current: true });

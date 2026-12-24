@@ -149,7 +149,11 @@ export function panelView(
     "number",
     settings.sidebar.runsOut ? "runsOut" : undefined,
   );
-  const shown = visibleGroups(snapshot, settings, "sidebar", settings.words);
+  const shown = visibleGroups(snapshot, settings, "sidebar", settings.words, {
+    format: settings.sidebar.resetCredits,
+    separator: settings.layout.separator,
+    nowMs,
+  });
   const groups = shown.map((group) => ({
     ...surfaceGroup(shown, group, nowMs),
     rows: group.rows.map((item) => surfaceRow(settings, rowFacts(item, group, place))),
@@ -195,7 +199,11 @@ export function pickedGroups(
 ): PickedGroup[] {
   const pace = "pace" in place ? place.pace : settings[surface].runsOut ? "runsOut" : undefined;
   const rowPlace = alwaysOnPlace(settings, nowMs, place.percent ?? "usedWord", pace);
-  const shown = visibleGroups(snapshot, settings, surface, settings.words);
+  const shown = visibleGroups(snapshot, settings, surface, settings.words, {
+    format: settings[surface === "collapsed" ? "sidebar" : surface].resetCredits,
+    separator: settings.layout.separator,
+    nowMs,
+  });
   const groups = surface === "statusLine" ? statusGroups(shown, settings.statusLine.window) : shown;
   return groups.map((group) => {
     const picked = pickRow(group, windowFor(settings[surface].window, group));

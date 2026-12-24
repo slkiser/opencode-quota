@@ -168,6 +168,43 @@ describe("GUI surface settings", () => {
 });
 
 describe("GUI Quota panel", () => {
+  it("applies reset-credit formatting to panel and one-row surfaces", () => {
+    const reset = row("openai.reset_credits", {
+      label: "Credits",
+      prominence: "primary",
+      amount: { decimal: "3", unit: { kind: "count", unit: "credit" } },
+      resetCreditExpiries: ["2026-10-28T01:00:00.000Z", "2026-10-29T01:00:00.000Z"],
+    });
+    const snapshot = {
+      ...SNAPSHOT,
+      providers: SNAPSHOT.providers.map((provider) =>
+        provider.providerId === "openai"
+          ? { ...provider, rows: [...provider.rows, reset] }
+          : provider,
+      ),
+    };
+    const settings = surfaceSettings(snapshot);
+    const values = (format: "off" | "count" | "compact" | "detailed" | "expiry" | "countdown") =>
+      panelView(
+        snapshot,
+        { ...settings, sidebar: { ...settings.sidebar, resetCredits: format } },
+        NOW,
+      )
+        .groups.find((group) => group.providerId === "openai")
+        ?.rows.map((item) => item.value);
+    expect(values("off")).toEqual(["80%"]);
+    expect(values("count")).toEqual(["80%", "3 credits"]);
+    expect(values("expiry")).toEqual(["80%", "3 credits · 2026-10-28"]);
+    expect(
+      pickedGroups(
+        snapshot,
+        { ...settings, sidebar: { ...settings.sidebar, resetCredits: "count" } },
+        "collapsed",
+        NOW,
+      ).find((group) => group.providerId === "openai")?.row?.value,
+    ).toBe("80%");
+  });
+
   it("shows the sidebar's providers in its order, with your names, runs-out and the session", () => {
     const { snapshot, settings } = settingsWith({
       "sidebar.providerOrder": ["openai"],
