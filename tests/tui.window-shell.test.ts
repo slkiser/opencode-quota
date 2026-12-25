@@ -1066,6 +1066,7 @@ describe("quota window: the Settings tabs on the keyboard", () => {
       "words.rowNames",
       "words.detail",
       "words.onlyCurrentModel",
+      "words.customProviderPrefix",
       "words.sessionTokens",
     ]);
     expect(words(windowTree())).toEqual(expect.arrayContaining(["Words", "What shows"]));

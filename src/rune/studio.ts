@@ -170,9 +170,15 @@ export function customize(
     rows.push(...windowControl(s), ...overview(s));
     fields(section.keys);
     if (surface === "sidebar") {
-      fields(["layout.providerGap", "words.detail", "words.onlyCurrentModel"]);
+      fields([
+        "layout.providerGap",
+        "words.detail",
+        "words.onlyCurrentModel",
+        "words.customProviderPrefix",
+      ]);
       rows.push(preset(s, "layout", rules), preset(s, "words", rules));
-    } else if (surface === "statusLine") fields(["layout.separator", "words.onlyCurrentModel"]);
+    } else if (surface === "statusLine")
+      fields(["layout.separator", "words.onlyCurrentModel", "words.customProviderPrefix"]);
   } else {
     title =
       selection.state === "colors"

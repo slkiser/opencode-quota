@@ -148,6 +148,8 @@ export const SETTINGS_SCHEMA = {
   "words.detail": choice(["summary", "detailed"], "summary"),
   /** Show only the providers serving the session's current model. */
   "words.onlyCurrentModel": bool(false),
+  /** Prefix multiple custom providers with "Custom providers (...)". Off keeps it on clashes or partial errors. */
+  "words.customProviderPrefix": bool(true),
   /** Session tokens of this session, or with its subagents. */
   "words.sessionTokens": choice(["current", "tree"], "current"),
   "providers.off": { kind: "providers", default: [] },

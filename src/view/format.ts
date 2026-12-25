@@ -81,6 +81,7 @@ export const DEFAULT_WORDS: Words = {
   rowNames: "short",
   detail: "summary",
   onlyCurrentModel: false,
+  customProviderPrefix: true,
   sessionTokens: "current",
 };
 

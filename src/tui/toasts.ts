@@ -38,7 +38,7 @@ import { WINDOWS } from "../core/windows.js";
 import type { SurfaceSettings } from "../settings/display.js";
 import { levelOf } from "../view/format.js";
 import { rowFacts } from "../view/row-facts.js";
-import { visibleRow } from "../view/select.js";
+import { visibleGroups, visibleRow } from "../view/select.js";
 import { type Line, lineText, type ToastInput, toastInput, toastLines } from "../view/text.js";
 import type { QuotaClient } from "./client.js";
 import type { DrawnToast } from "./toast-colors.js";
@@ -170,7 +170,17 @@ export function resetMessage(
   );
   const place = { words: display.words, nowMs, names: "label", percent: "words" } as const;
   const facts = rowFacts(item, { rows: [item] }, place);
-  const title = notice.account ? `${provider.label} (${notice.account})` : provider.label;
+  let title = notice.account ? `${provider.label} (${notice.account})` : provider.label;
+  if (provider.providerId === "quota-providers" && display.words.customProviderPrefix === false) {
+    // Reset notices include rows hidden from ordinary toasts. Check names across all accounts.
+    const groups = visibleGroups(
+      snapshot,
+      { ...display, toast: { ...display.toast, hidden: [] } },
+      "toast",
+      { ...display.words, onlyCurrentModel: false, detail: "detailed" },
+    );
+    title = groups.find((group) => group.rows.some((item) => item.row === row))?.title ?? title;
+  }
   return `${WINDOWS[notice.window].label} quota reset: ${title} ${facts.name} is available again (${facts.value}).`;
 }
 

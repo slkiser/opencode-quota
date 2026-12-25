@@ -318,6 +318,44 @@ describe("quota toasts", () => {
   );
 
   it.each([
+    { prefix: true, account: "Team", expected: "Custom providers (Team)" },
+    { prefix: false, account: "Team", expected: "Team" },
+    { prefix: false, account: "cLaUdE", expected: "Custom providers (cLaUdE)" },
+    { prefix: false, account: "work", expected: "Custom providers (work)" },
+    { prefix: false, account: "Team", partial: true, expected: "Custom providers (Team)" },
+  ])(
+    "names a custom reset $expected (prefix $prefix, partial $partial)",
+    ({ prefix, account, partial, expected }) => {
+      const custom = provider("quota-providers", 100);
+      custom.label = "Custom providers";
+      const weekly = custom.rows[0]!;
+      custom.rows = [
+        { ...weekly, account },
+        { ...weekly, id: "quota-providers.work.weekly", account: "Work" },
+      ];
+      if (partial) custom.error = { code: "timeout" };
+      const notice: ResetNotice = {
+        id: "weekly",
+        rowId: weekly.id,
+        providerId: custom.providerId,
+        account,
+        label: "Weekly",
+        window: "week",
+        percentRemaining: 100,
+        atMs: NOW,
+      };
+      const { toasts, show } = startToasts(undefined, (display) => {
+        display.toast.resetNotice = "all";
+        display.words.customProviderPrefix = prefix;
+      });
+      toasts.showResetNotices(snapshot([provider("Claude", 80), custom], [notice]));
+      expect(show.mock.calls[0]?.[0].message).toBe(
+        `Weekly quota reset: ${expected} Weekly is available again (100% left).`,
+      );
+    },
+  );
+
+  it.each([
     { percent: "used", words: "(3% used)" },
     { percent: "remaining", words: "(97% remaining)" },
     { percent: "bare", words: "(97%)" },
