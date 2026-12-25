@@ -74,7 +74,7 @@ type Call = {
   options: unknown;
   reply(output: unknown): void;
   finish(snapshot: QuotaSnapshot): void;
-  fail(message: string): void;
+  fail(reason: unknown): void;
 };
 export type Tree = RuneBox & {
   kind?: string;
@@ -154,15 +154,22 @@ export function keyed(tree: Tree, key: string) {
 }
 export function host(
   initial: RuneSession | null = first,
-  selectedServer: string | null = null,
-  composerDirectory = "",
+  initialSelectedServer: string | null = null,
+  initialComposerDirectory = "",
 ) {
   let session = initial;
+  let selectedServer = initialSelectedServer;
+  let composerDirectory = initialComposerDirectory;
   const routed = signal<RuneSession | undefined>();
   const updated = signal<RuneSession>();
+  const serversChanged = signal<[]>();
   const connected = signal<boolean>();
   const disposing = signal();
-  const events = new Map<string, ReturnType<typeof signal<RuneEvent>>>();
+  const events: {
+    server: string;
+    type: string;
+    channel: ReturnType<typeof signal<RuneEvent>>;
+  }[] = [];
   const calls: Call[] = [];
   const compact = vi.fn();
   const side = {
@@ -193,16 +200,16 @@ export function host(
   const services: RuneServices = {
     Composer: { Directory: () => composerDirectory },
     App: { VisibilityChanged: visibility },
-    Servers: { Current: () => session?.serverId ?? selectedServer },
+    Servers: { Current: () => session?.serverId ?? selectedServer, Changed: serversChanged },
     Sessions: { Routed: () => session, RoutedChanged: routed, Changed: updated },
     Server: {
       Connected: connected,
       OnEvent(type, options) {
-        expect(options).toEqual({ server: "local" });
-        const next = signal<RuneEvent>();
-        expect(events.has(type)).toBe(false);
-        events.set(type, next);
-        return next;
+        const server = options.server ?? "local";
+        expect(events.some((entry) => entry.server === server && entry.type === type)).toBe(false);
+        const channel = signal<RuneEvent>();
+        events.push({ server, type, channel });
+        return channel;
       },
       RpcAsync(id, method, input, options) {
         return new Promise((resolve, reject) =>
@@ -214,7 +221,7 @@ export function host(
             reply: (output) => resolve({ ok: true, status: 200, json: { output } }),
             finish: (snapshot) =>
               resolve({ ok: true, status: 200, json: { output: { snapshot } } }),
-            fail: (message) => reject(new Error(message)),
+            fail: (reason) => reject(typeof reason === "string" ? new Error(reason) : reason),
           }),
         );
       },
@@ -361,7 +368,7 @@ export function host(
   );
   module.exports.setup(ctx);
   function emit(type: string, data: Record<string, unknown>, overrides: Partial<RuneEvent> = {}) {
-    for (const [prefix, channel] of events) {
+    for (const { type: prefix, channel } of events) {
       if (type.startsWith(prefix)) channel.emit({ type, data, serverId: "local", ...overrides });
     }
   }
@@ -413,11 +420,20 @@ export function host(
       session = next;
       routed.emit(next ?? undefined);
     },
+    select(server: string | null, directory = composerDirectory) {
+      selectedServer = server;
+      composerDirectory = directory;
+      serversChanged.emit([]);
+    },
     listeners: () =>
-      [routed, updated, connected, disposing, ...events.values()].reduce(
-        (n, item) => n + item.size(),
-        0,
-      ),
+      [
+        routed,
+        updated,
+        serversChanged,
+        connected,
+        disposing,
+        ...events.map((entry) => entry.channel),
+      ].reduce((n, item) => n + item.size(), 0),
     dispose: () => disposing.emit(),
   };
 }

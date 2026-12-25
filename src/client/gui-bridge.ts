@@ -2,13 +2,11 @@
  * The GUI window's quota data: the quota snapshot through the shared quota client
  * (`quota-client.ts`: newest snapshot wins, `changed` events, a poll every minute), a manual
  * check of the providers, and the usage report, settings, setup check and notices the TUI's quota
- * window reads, and its settings saves. All of
- * it comes over the quota RPC (`../rpc.ts`) from the server part in the app's own server; the
- * window only lays it out.
+ * window reads, and its settings saves. The window gets this data over the quota RPC
+ * (`../rpc.ts`) from the active server.
  *
- * A call names the folder of the session on screen when that session runs on the app's own
- * server; otherwise (Home, a session on another server) it names none, and the server uses its
- * own folder.
+ * A call names the folder of the session on screen or the selected Home folder; when no folder is
+ * selected, it names none and the server uses its own folder.
  *
  * Each folder has its own quota client, so one folder's snapshots and events never show in
  * another. A folder's client runs (polls, listens to events) only while something watches that
@@ -50,9 +48,9 @@ const CLIENT_CHECK_MS = 5_000;
 type ServerClient = { rpc: (definition: typeof QuotaRpc) => QuotaRpcClient };
 
 export type GuiQuotaHost = {
-  /** The client of the app's own server; read at every call, as it changes when that server restarts. */
+  /** Read the active server's client on every call in case the server restarted. */
   client(): ServerClient;
-  /** The folder of the session on screen, when it runs on the app's own server. */
+  /** The active session or Home folder, if selected. Settings can retain the local session folder. */
   directory(): string | undefined;
   /**
    * Called with every snapshot any folder's client takes, and its folder (none: the server's

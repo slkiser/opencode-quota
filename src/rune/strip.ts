@@ -56,7 +56,22 @@ type StripEditing = {
 
 export function strip(screen: Screen, view: RuneView, width: number, edit?: StripEditing) {
   const { snapshot, settings } = screen;
-  if (!snapshot) return null;
+  if (!snapshot) {
+    if (screen.state !== "error") return null;
+    return ui.row(
+      { w: "full", h: 26, px: 12, gap: GAP, justify: "end", align: "center", clip: true },
+      [
+        ui.text(screen.message, {
+          ...body,
+          noWrap: true,
+          minW: 0,
+          shrink: true,
+          truncate: true,
+          color: ink(settings, "error"),
+        }),
+      ],
+    );
+  }
   const { detail, width: limit } = settings.statusLine;
   const one = detail === "one";
   const all = pickedGroups(
