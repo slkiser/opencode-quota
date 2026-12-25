@@ -1,7 +1,6 @@
 /**
- * Kimi Code quota (global and China endpoints): the weekly usage and each named limit. Each key
- * stored in OpenCode is queried as its own account; without stored keys, the key the resolver
- * finds is.
+ * Kimi Code quota (global and China endpoints): each named limit. Each key stored in OpenCode is
+ * queried as its own account; without stored keys, the key the resolver finds is.
  */
 
 import { classifyWindow } from "../core/windows.js";
@@ -33,7 +32,7 @@ type KimiSpec = {
   auth: ApiKeyLoginSpec;
 };
 
-/** One window of the reply: the weekly usage, one of the limits or one of the usage ratios. */
+/** One named limit or usage ratio from the reply. */
 type KimiWindow = {
   label: string;
   used?: number;
@@ -200,19 +199,18 @@ function limitUsageKey(
 }
 
 /**
- * The weekly `usage` row, one row per `limits` item, then the `usages` ratios the limits do not
- * already report (each may sit under `data`). `used_ratio` is a fraction, so 0.15 means 15% used.
+ * One row per named `limits` item, then the `usages` ratios those limits do not already report
+ * (each may sit under `data`). `used_ratio` is a fraction, so 0.15 means 15% used.
  */
 function parseKimiWindows(payload: Record<string, unknown>): KimiWindow[] {
   const data = asObject(payload.data);
-  const usage = asObject(data?.usage ?? payload.usage);
   const limits = data?.limits ?? payload.limits;
   const usages = asObject(data?.usages ?? payload.usages);
   const windows: KimiWindow[] = [];
   const reportedKeys = new Set<string>();
 
-  const usageWindow = usage ? toUsageWindow(usage, "Weekly limit") : null;
-  if (usageWindow) windows.push(usageWindow);
+  // Kimi removed weekly quotas, but the API still returns the legacy `usage` block. Ignore it so
+  // its reset countdown does not appear as a weekly row in either regional provider.
 
   if (Array.isArray(limits)) {
     for (const [index, item] of limits.entries()) {
@@ -286,7 +284,7 @@ async function queryKimiWindows(
   }
 }
 
-/** The weekly window keeps the key `weekly`; every other limit is `limit.<its name>`. */
+/** A named weekly limit keeps key `weekly`; every other named limit uses `limit.<its name>`. */
 function kimiRows(windows: readonly KimiWindow[]): ProviderRow[] {
   return windows.flatMap((window) => {
     const name = window.label.replace(/:+$/u, "").trim();
