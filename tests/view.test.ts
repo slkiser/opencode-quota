@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { rowsFromProviderResult } from "../src/core/rows.js";
 import type {
   ProviderSnapshot,
   QuotaRow,
@@ -52,7 +53,7 @@ import {
   type ToastLayout,
   toastLines,
 } from "../src/view/text.js";
-import { providerSnapshot, quotaRow as row } from "./helpers/fake-answers.js";
+import { answer, percentRow, providerSnapshot, quotaRow as row } from "./helpers/fake-answers.js";
 
 const NOW = Date.parse("2026-10-10T12:00:00.000Z");
 const MINUTE = 60_000;
@@ -1470,18 +1471,21 @@ describe("subscription plan labels", () => {
   const PLANS = provider("openai", "OpenAI", [
     row("openai.personal", {
       account: "Personal (Plus)",
+      accountWithoutPlan: "Personal",
       label: "5h",
       window: "five_hour",
       percentRemaining: 40,
     }),
     row("openai.work", {
       account: "Work (Plus)",
+      accountWithoutPlan: "Work",
       label: "5h",
       window: "five_hour",
       percentRemaining: 82,
     }),
     row("openai.backup", {
       account: "Backup (Plus)",
+      accountWithoutPlan: "Backup",
       label: "5h",
       window: "five_hour",
       percentRemaining: 96,
@@ -1526,6 +1530,69 @@ describe("subscription plan labels", () => {
     expect(
       sidebarPanel(data, display, { nowMs: NOW, width: 40, open: true }).lines.map(lineText),
     ).toContain("OpenAI (Personal (Plus))");
+  });
+
+  it("keeps parenthesized aliases and the Codex CLI source when hiding plans", () => {
+    const names = [
+      "[OpenAI Work (EU)]",
+      "[OpenAI Personal (Team)] (Plus)",
+      "[OpenAI Office] (Codex CLI, Plus)",
+      "[OpenAI] (Codex CLI, Pro)",
+    ];
+    const { rows } = rowsFromProviderResult(
+      "openai",
+      answer(...names.map((name) => ({ name, rows: [percentRow("five_hour", "5h", 50)] }))),
+    );
+    const data = snapshot([provider("openai", "OpenAI", rows)]);
+    const display = defaultSettings();
+    display.sidebar.showPlan = false;
+    const lines = sidebarPanel(data, display, { nowMs: NOW, width: 48, open: true }).lines.map(
+      lineText,
+    );
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        "OpenAI (Work (EU))",
+        "OpenAI (Personal (Team))",
+        "OpenAI (Office (Codex CLI))",
+        "OpenAI (Codex CLI)",
+      ]),
+    );
+  });
+
+  it("keeps both account titles when hiding their plans would make them identical", () => {
+    const data = snapshot([
+      provider("openai", "OpenAI", [
+        row("openai.five_hour", {
+          account: "Work (Plus)",
+          accountWithoutPlan: "Work",
+          percentRemaining: 25,
+        }),
+        row("openai.five_hour", {
+          account: "Work (Pro)",
+          accountWithoutPlan: "Work",
+          percentRemaining: 70,
+        }),
+      ]),
+    ]);
+    const display = defaultSettings();
+    display.sidebar.showPlan = false;
+    display.statusLine.showPlan = false;
+    const sidebar = sidebarPanel(data, display, { nowMs: NOW, width: 40, open: true });
+    const status = statusLayout(statusLineInput(data, display, NOW), 200, 0, "full");
+    for (const title of ["OpenAI (Work (Plus))", "OpenAI (Work (Pro))"]) {
+      expect(sidebar.lines.map(lineText)).toContain(title);
+      expect(status.shown.map(lineText).join(" ")).toContain(title);
+    }
+  });
+
+  it("hides the plan on an error heading even when all its rows are hidden", () => {
+    const data = snapshot([{ ...PLANS, rows: PLANS.rows.slice(0, 1), error: { code: "timeout" } }]);
+    const display = defaultSettings();
+    display.sidebar.showPlan = false;
+    display.sidebar.hidden = ["openai.personal"];
+    expect(visibleGroups(data, display, "sidebar", display.words)[0]?.title).toBe(
+      "OpenAI (Personal)",
+    );
   });
 
   it("keeps custom provider account labels untouched", () => {

@@ -118,6 +118,8 @@ function checkRow(providerId: string, value: unknown): QuotaRow | string {
     const account = cleanText(value.account, LABEL_MAX_CODE_POINTS);
     if (!account) return "invalid account";
     row.account = account;
+    const withoutPlan = cleanText(value.accountWithoutPlan, LABEL_MAX_CODE_POINTS);
+    if (withoutPlan) row.accountWithoutPlan = withoutPlan;
   }
   if (value.window !== undefined) {
     if (!isQuotaWindow(value.window)) return "invalid window";

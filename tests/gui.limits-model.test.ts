@@ -193,12 +193,14 @@ describe("GUI limit cards", () => {
       rows: [
         row("openai.personal", {
           account: "Personal (Plus)",
+          accountWithoutPlan: "Personal",
           label: "5h",
           window: "five_hour",
           percentRemaining: 40,
         }),
         row("openai.work", {
           account: "Work (Plus)",
+          accountWithoutPlan: "Work",
           label: "5h",
           window: "five_hour",
           percentRemaining: 82,

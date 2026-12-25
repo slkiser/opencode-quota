@@ -115,22 +115,22 @@ export function compactName(group: Group): string {
   return group.name;
 }
 
-/** "Personal (Plus)" → "Personal": a subscription plan is the trailing category after an alias. */
-export function accountWithoutPlan(account: string): string {
-  return account.replace(/\s+\([^()]+\)$/u, "").trim() || account;
-}
-
-/** A built-in provider group with its plan category left out ("Copilot (Work)" from "Work (Plus)"). */
-function withoutPlan(group: Group): Group {
-  if (
-    group.account === undefined ||
-    group.providerId === "quota-providers" ||
-    group.providerId.startsWith("ext-")
-  )
-    return group;
-  const account = accountWithoutPlan(group.account);
-  if (account === group.account) return group;
-  return { ...group, account, title: `${group.name} (${account})` };
+/** Keep distinguishing plans when two accounts would otherwise share a title.
+ * Reserve original labels too, since a collision can put either one back. */
+function withoutPlans(provider: ProviderSnapshot, groups: Group[]): Group[] {
+  if (provider.providerId === "quota-providers" || provider.providerId.startsWith("ext-"))
+    return groups;
+  // An error heading can remain even when all of its rows are hidden.
+  const aliases = new Map(provider.rows.map((row) => [row.account, row.accountWithoutPlan]));
+  return groups.map((group) => {
+    const account = aliases.get(group.account);
+    if (!account) return group;
+    const collision = groups.some(
+      (other) =>
+        other !== group && (other.account === account || aliases.get(other.account) === account),
+    );
+    return collision ? group : { ...group, account, title: `${group.name} (${account})` };
+  });
 }
 
 /** `ids` first in the given order, then the rest in their own order. */
@@ -245,7 +245,8 @@ export function visibleGroups(
       )
       .filter((row) => words.detail === "detailed" || row.prominence === "primary")
       .map((row) => visibleRow(row, names));
-    return groupsOf(provider, rows);
+    const accounts = groupsOf(provider, rows);
+    return shown.showPlan === false ? withoutPlans(provider, accounts) : accounts;
   });
 
   // Only a single account has the bare provider id. A partial failure may belong to
@@ -264,7 +265,7 @@ export function visibleGroups(
       delete custom.account;
     }
   }
-  return settings[surface].showPlan === false ? groups.map(withoutPlan) : groups;
+  return groups;
 }
 
 /**

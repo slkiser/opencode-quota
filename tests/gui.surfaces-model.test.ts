@@ -205,18 +205,21 @@ describe("GUI subscription plan labels", () => {
     [
       row("openai.personal", {
         account: "Personal (Plus)",
+        accountWithoutPlan: "Personal",
         label: "5h",
         window: "five_hour",
         percentRemaining: 40,
       }),
       row("openai.work", {
         account: "Work (Plus)",
+        accountWithoutPlan: "Work",
         label: "5h",
         window: "five_hour",
         percentRemaining: 82,
       }),
       row("openai.backup", {
         account: "Backup (Plus)",
+        accountWithoutPlan: "Backup",
         label: "5h",
         window: "five_hour",
         percentRemaining: 96,
@@ -256,6 +259,26 @@ describe("GUI subscription plan labels", () => {
     expect(
       panelView(statusOff.snapshot, statusOff.settings, NOW).groups.map((g) => g.title),
     ).toEqual(["OpenAI (Personal (Plus))", "OpenAI (Work (Plus))", "OpenAI (Backup (Plus))"]);
+  });
+
+  it("retains distinct panel and status titles when plans distinguish two accounts", () => {
+    const { snapshot, settings } = planSettings({
+      "sidebar.showPlan": false,
+      "statusLine.showPlan": false,
+    });
+    const rows = ["Plus", "Pro"].map((plan) =>
+      row("openai.five_hour", {
+        account: `Work (${plan})`,
+        accountWithoutPlan: "Work",
+        percentRemaining: 50,
+      }),
+    );
+    const data = { ...snapshot, providers: [{ ...planProvider, rows }] };
+    const titles = ["OpenAI (Work (Plus))", "OpenAI (Work (Pro))"];
+    expect(panelView(data, settings, NOW).groups.map((group) => group.title)).toEqual(titles);
+    expect(pickedGroups(data, settings, "statusLine", NOW).map((group) => group.title)).toEqual(
+      titles,
+    );
   });
 
   it("shows the plan by default, and the Limits view keeps it when hidden", () => {

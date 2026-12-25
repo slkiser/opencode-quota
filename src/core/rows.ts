@@ -41,14 +41,32 @@ export function accountFromGroup(
   providerId: string,
   group: string | undefined,
 ): string | undefined {
-  if (!group) return undefined;
+  return group ? accountLabels(providerId, group).account : undefined;
+}
+
+function accountLabels(
+  providerId: string,
+  group: string,
+): Pick<QuotaRow, "account" | "accountWithoutPlan"> {
   const text = group.replace(/\s*\(active\)/gu, "").trim();
-  if (providerId === QUOTA_PROVIDERS_AGGREGATE_ID) return text || undefined;
+  if (providerId === QUOTA_PROVIDERS_AGGREGATE_ID) return { account: text || undefined };
   const bracket = /^\[([^\]]*)\]\s*(.*)$/u.exec(text);
   const alias = unwrap(stripBrand(providerId, bracket ? (bracket[1] ?? "") : text));
   const category = bracket ? (bracket[2] ?? "").trim() : "";
   const account = alias && category ? `${alias} ${category}` : alias || unwrap(category);
-  return account || undefined;
+  if (!account) return {};
+  // Only the category outside the login brackets is provider-supplied. Parentheses
+  // inside the alias are literal, and Codex CLI names the source even without a plan.
+  if (!category.startsWith("(") || !category.endsWith(")") || category.includes("]")) {
+    return { account };
+  }
+  if (providerId === "openai") {
+    if (category === "(Codex CLI)") return { account };
+    if (category.startsWith("(Codex CLI, ")) {
+      return { account, accountWithoutPlan: alias ? `${alias} (Codex CLI)` : "Codex CLI" };
+    }
+  }
+  return alias ? { account, accountWithoutPlan: alias } : { account };
 }
 
 /** A candidate row and the login it came from ("" when the provider has one login). */
@@ -95,13 +113,16 @@ export function rowsFromProviderResult(
 ): ProviderFetch {
   const debug = result.debug.map((item) => detail(item.key, item.value));
   const candidates: Candidate[] = result.accounts.flatMap((account) => {
-    const accountText = account.accountLabel ?? accountFromGroup(providerId, account.name);
+    const labels =
+      account.accountLabel === undefined
+        ? accountLabels(providerId, account.name)
+        : { account: account.accountLabel || undefined };
     return account.rows.map(({ key, ...fields }) => ({
       row: {
         ...fields,
         id: `${providerId}.${key}`,
         providerId,
-        ...(accountText ? { account: accountText } : {}),
+        ...labels,
       },
       login: account.login ?? "",
     }));
