@@ -279,6 +279,7 @@ describe("OpenAI quota from the Codex CLI sign-in", () => {
     expect(fetched.rows).toHaveLength(2);
     const account = fetched.rows[0]?.account ?? "";
     expect(account).toBe(`${alias.slice(0, 41)} (Codex CLI, Academic Researchers Plus)`);
+    expect(fetched.rows[0]?.accountWithoutPlan).toBe(`${alias.slice(0, 68)} (Codex CLI)`);
     expect([...account].length).toBe(80);
   });
 

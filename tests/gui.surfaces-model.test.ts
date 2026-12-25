@@ -23,6 +23,7 @@ import { defaultSettings } from "../src/settings/schema.js";
 import { wantsResetNotice } from "../src/tui/toasts.js";
 import { listenForTurns, type SessionEvent } from "../src/tui/turn-events.js";
 import { localExpiry } from "../src/view/format.js";
+import { visibleGroups } from "../src/view/select.js";
 import { toastInput } from "../src/view/text.js";
 import { providerSnapshot, quotaRow as row } from "./helpers/fake-answers.js";
 
@@ -267,6 +268,115 @@ describe("GUI Quota panel", () => {
     expect(view.groups.map((group) => group.providerId)).toEqual(["anthropic", "openai"]);
     expect(view.groups[0]?.rows.every((item) => item.pace === undefined)).toBe(true);
     expect(view.session).toBeUndefined();
+  });
+});
+
+describe("GUI subscription plan labels", () => {
+  const planProvider = providerSnapshot(
+    "openai",
+    "OpenAI",
+    [
+      row("openai.personal", {
+        account: "Personal (Plus)",
+        accountWithoutPlan: "Personal",
+        label: "5h",
+        window: "five_hour",
+        percentRemaining: 40,
+      }),
+      row("openai.work", {
+        account: "Work (Plus)",
+        accountWithoutPlan: "Work",
+        label: "5h",
+        window: "five_hour",
+        percentRemaining: 82,
+      }),
+      row("openai.backup", {
+        account: "Backup (Plus)",
+        accountWithoutPlan: "Backup",
+        label: "5h",
+        window: "five_hour",
+        percentRemaining: 96,
+      }),
+    ],
+    { checkedAtMs: NOW },
+  );
+  function planSettings(values: Record<string, unknown>) {
+    const snapshot: QuotaSnapshot = {
+      ...SNAPSHOT,
+      providers: [planProvider],
+      settings: { values, fromFile: [], providers: [], custom: [] },
+    };
+    return { snapshot, settings: surfaceSettings(snapshot) };
+  }
+
+  it("hides the plan in the Quota panel and status line independently, keeping aliases", () => {
+    const sidebarOff = planSettings({ "sidebar.showPlan": false });
+    const panel = panelView(sidebarOff.snapshot, sidebarOff.settings, NOW);
+    expect(panel.groups.map((group) => group.title)).toEqual([
+      "OpenAI (Personal)",
+      "OpenAI (Work)",
+      "OpenAI (Backup)",
+    ]);
+    expect(
+      pickedGroups(sidebarOff.snapshot, sidebarOff.settings, "statusLine", NOW).map(
+        (group) => group.title,
+      ),
+    ).toEqual(["OpenAI (Personal (Plus))", "OpenAI (Work (Plus))", "OpenAI (Backup (Plus))"]);
+
+    const statusOff = planSettings({ "statusLine.showPlan": false });
+    expect(
+      pickedGroups(statusOff.snapshot, statusOff.settings, "statusLine", NOW).map(
+        (group) => group.title,
+      ),
+    ).toEqual(["OpenAI (Personal)", "OpenAI (Work)", "OpenAI (Backup)"]);
+    expect(
+      panelView(statusOff.snapshot, statusOff.settings, NOW).groups.map((g) => g.title),
+    ).toEqual(["OpenAI (Personal (Plus))", "OpenAI (Work (Plus))", "OpenAI (Backup (Plus))"]);
+  });
+
+  it("retains distinct panel and status titles when plans distinguish two accounts", () => {
+    const { snapshot, settings } = planSettings({
+      "sidebar.showPlan": false,
+      "statusLine.showPlan": false,
+    });
+    const rows = ["Plus", "Pro"].map((plan) =>
+      row("openai.five_hour", {
+        account: `Work (${plan})`,
+        accountWithoutPlan: "Work",
+        percentRemaining: 50,
+      }),
+    );
+    const data = { ...snapshot, providers: [{ ...planProvider, rows }] };
+    const titles = ["OpenAI (Work (Plus))", "OpenAI (Work (Pro))"];
+    expect(panelView(data, settings, NOW).groups.map((group) => group.title)).toEqual(titles);
+    expect(pickedGroups(data, settings, "statusLine", NOW).map((group) => group.title)).toEqual(
+      titles,
+    );
+  });
+
+  it("shows the plan by default, and the Limits view keeps it when hidden", () => {
+    const defaults = planSettings({});
+    expect(panelView(defaults.snapshot, defaults.settings, NOW).groups[0]?.title).toBe(
+      "OpenAI (Personal (Plus))",
+    );
+    const hidden = planSettings({
+      "sidebar.showPlan": false,
+      "statusLine.showPlan": false,
+    });
+    // limitCards lives in limits-model; inspect the same raw groups it reads (showPlan kept).
+    expect(
+      visibleGroups(hidden.snapshot, hidden.settings, "sidebar", hidden.settings.words).map(
+        (group) => group.account,
+      ),
+    ).toEqual(["Personal", "Work", "Backup"]);
+    expect(
+      visibleGroups(
+        hidden.snapshot,
+        { ...hidden.settings, sidebar: { ...hidden.settings.sidebar, showPlan: true } },
+        "sidebar",
+        hidden.settings.words,
+      ).map((group) => group.account),
+    ).toEqual(["Personal (Plus)", "Work (Plus)", "Backup (Plus)"]);
   });
 });
 

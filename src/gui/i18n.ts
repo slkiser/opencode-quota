@@ -198,6 +198,9 @@ export const en = {
   "setting.toast.show.description": "After replies, compaction or failures.",
   "setting.sidebar.sessionTokens": "Session tokens line",
   "setting.sidebar.sessionTokens.description": "Shown below providers.",
+  "setting.sidebar.showPlan": "Show subscription plan",
+  "setting.sidebar.showPlan.description":
+    "After an account alias, such as Work (Plus). The Limits tab keeps it.",
   "setting.sidebar.runsOut": "Runs out in …",
   "setting.sidebar.runsOut.description": "Below a row if your pace runs out before reset.",
   "setting.collapsed.runsOut": "Runs out in …",
@@ -212,6 +215,9 @@ export const en = {
   "setting.statusLine.home.description": "Before opening a session.",
   "setting.statusLine.detail": "Show",
   "setting.statusLine.detail.description": "Details per provider.",
+  "setting.statusLine.showPlan": "Show subscription plan",
+  "setting.statusLine.showPlan.description":
+    "After an account alias, such as Work (Plus). The Limits tab keeps it.",
   "setting.statusLine.runsOut": "Runs out in …",
   "setting.statusLine.runsOut.description": "After a provider if your pace runs out before reset.",
   "setting.statusLine.width": "Width",

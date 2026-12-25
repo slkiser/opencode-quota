@@ -61,6 +61,7 @@ In `sidebar.providerOrder`, add `"---"` wherever you want a divider in the expan
 | Setting | Default | Values |
 | --- | --- | --- |
 | `sidebar.sessionTokens`, `toast.sessionTokens` | `true` | Show the session tokens line. |
+| `sidebar.showPlan`, `statusLine.showPlan` | `true` | Show a subscription plan after an account alias, such as `Work (Plus)`. Off keeps the alias; the Limits tab still shows the plan. |
 | `sidebar.resetCredits`, `statusLine.resetCredits` | `"compact"`, `"off"` | TUI: choose `"off"`, `"count"`, `"compact"` (3 · 01-15), `"expiry"` (3 · 2027-01-15), `"countdown"` (3 · 25d), or `"detailed"` (3 · 01-15 08:00) independently. Requires `providers.openai.resetCredits`. Dates use local time. The separator and countdown follow `layout.separator`, `words.reset` and `words.resetDecimals`. |
 | `sidebar.names`, `toast.names` | `{}` | Row ids mapped to names. The collapsed sidebar, status line and Limits tab use the sidebar's. |
 | `collapsed.window`, `statusLine.window` | `{}` | Provider ids, and `"*"` for all providers, mapped to `lowest`, `rpm`, `hour`, `five_hour`, `session`, `day`, `week`, `month`, `year`, `mcp`, or `code_review`. A provider's own entry wins over `"*"`. Missing means lowest left. |

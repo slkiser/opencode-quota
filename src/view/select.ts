@@ -32,6 +32,8 @@ export type SurfaceRows = {
    * line share, and on the toast.
    */
   names?: Record<string, string>;
+  /** Show a subscription plan after an account alias, such as "Work (Plus)". */
+  showPlan?: boolean;
 };
 
 /** The window a provider shows in the collapsed sidebar and the status line. */
@@ -112,6 +114,24 @@ export function compactName(group: Group): string {
     return group.id.endsWith(".codex_credits") ? `${group.name} (Codex CLI)` : "Codex CLI";
   }
   return group.name;
+}
+
+/** Keep distinguishing plans when two accounts would otherwise share a title.
+ * Reserve original labels too, since a collision can put either one back. */
+function withoutPlans(provider: ProviderSnapshot, groups: Group[]): Group[] {
+  if (provider.providerId === "quota-providers" || provider.providerId.startsWith("ext-"))
+    return groups;
+  // An error heading can remain even when all of its rows are hidden.
+  const aliases = new Map(provider.rows.map((row) => [row.account, row.accountWithoutPlan]));
+  return groups.map((group) => {
+    const account = aliases.get(group.account);
+    if (!account) return group;
+    const collision = groups.some(
+      (other) =>
+        other !== group && (other.account === account || aliases.get(other.account) === account),
+    );
+    return collision ? group : { ...group, account, title: `${group.name} (${account})` };
+  });
 }
 
 /** `ids` first in the given order, then the rest in their own order. */
@@ -238,7 +258,8 @@ export function visibleGroups(
           names,
         ),
       );
-    return groupsOf(provider, rows);
+    const accounts = groupsOf(provider, rows);
+    return shown.showPlan === false ? withoutPlans(provider, accounts) : accounts;
   });
 
   // Only a single account has the bare provider id, unless the collective prefix is turned off.

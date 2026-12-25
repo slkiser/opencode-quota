@@ -12,7 +12,7 @@ import { errorKind, providerError } from "./errors.js";
 import { publicDebugValue } from "./redact.js";
 import type { ProviderFetch } from "./store.js";
 import type { DebugDetail, QuotaRow } from "./types.js";
-import { validateRows } from "./validate.js";
+import { LABEL_MAX_CODE_POINTS, validateRows } from "./validate.js";
 
 const DEBUG_VALUE_MAX_LENGTH = 300;
 
@@ -41,14 +41,44 @@ export function accountFromGroup(
   providerId: string,
   group: string | undefined,
 ): string | undefined {
-  if (!group) return undefined;
+  return group ? accountLabels(providerId, group).account : undefined;
+}
+
+function accountLabels(
+  providerId: string,
+  group: string,
+  literal?: string,
+): Pick<QuotaRow, "account" | "accountWithoutPlan"> {
+  // OpenAI can supply a bounded label while the original group still identifies the plan.
+  if (literal !== undefined && (!literal || providerId !== "openai")) {
+    return { account: literal || undefined };
+  }
   const text = group.replace(/\s*\(active\)/gu, "").trim();
-  if (providerId === QUOTA_PROVIDERS_AGGREGATE_ID) return text || undefined;
+  if (providerId === QUOTA_PROVIDERS_AGGREGATE_ID) return { account: text || undefined };
   const bracket = /^\[([^\]]*)\]\s*(.*)$/u.exec(text);
   const alias = unwrap(stripBrand(providerId, bracket ? (bracket[1] ?? "") : text));
   const category = bracket ? (bracket[2] ?? "").trim() : "";
-  const account = alias && category ? `${alias} ${category}` : alias || unwrap(category);
-  return account || undefined;
+  const account =
+    literal ?? (alias && category ? `${alias} ${category}` : alias || unwrap(category));
+  if (!account) return {};
+  // Only the category outside the login brackets is provider-supplied. Parentheses
+  // inside the alias are literal, and Codex CLI names the source even without a plan.
+  if (!category.startsWith("(") || !category.endsWith(")") || category.includes("]")) {
+    return { account };
+  }
+  if (providerId === "openai") {
+    if (category === "(Codex CLI)") return { account };
+    if (category.startsWith("(Codex CLI, ")) {
+      const suffix = " (Codex CLI)";
+      const name = [...alias]
+        .slice(0, LABEL_MAX_CODE_POINTS - suffix.length)
+        .join("")
+        .trim();
+      return { account, accountWithoutPlan: name ? name + suffix : "Codex CLI" };
+    }
+  }
+  const accountWithoutPlan = [...alias].slice(0, LABEL_MAX_CODE_POINTS).join("").trim();
+  return accountWithoutPlan ? { account, accountWithoutPlan } : { account };
 }
 
 /** A candidate row and the login it came from ("" when the provider has one login). */
@@ -95,13 +125,13 @@ export function rowsFromProviderResult(
 ): ProviderFetch {
   const debug = result.debug.map((item) => detail(item.key, item.value));
   const candidates: Candidate[] = result.accounts.flatMap((account) => {
-    const accountText = account.accountLabel ?? accountFromGroup(providerId, account.name);
+    const labels = accountLabels(providerId, account.name, account.accountLabel);
     return account.rows.map(({ key, ...fields }) => ({
       row: {
         ...fields,
         id: `${providerId}.${key}`,
         providerId,
-        ...(accountText ? { account: accountText } : {}),
+        ...labels,
       },
       login: account.login ?? "",
     }));

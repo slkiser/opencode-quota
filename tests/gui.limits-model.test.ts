@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { QuotaRow, QuotaSnapshot } from "../src/core/types.js";
+import type { ProviderSnapshot, QuotaRow, QuotaSnapshot } from "../src/core/types.js";
 import {
   displayOf,
   limitCards,
@@ -221,6 +221,37 @@ describe("GUI limit cards", () => {
     expect(limitProviders(SNAPSHOT)).toEqual([
       ["anthropic", "Anthropic"],
       ["openrouter", "OpenRouter"],
+    ]);
+  });
+
+  it("keeps subscription plans in Limits when the sidebar hides them", () => {
+    const plans: ProviderSnapshot = {
+      providerId: "openai",
+      label: "OpenAI",
+      refreshing: false,
+      checkedAtMs: NOW,
+      rows: [
+        row("openai.personal", {
+          account: "Personal (Plus)",
+          accountWithoutPlan: "Personal",
+          label: "5h",
+          window: "five_hour",
+          percentRemaining: 40,
+        }),
+        row("openai.work", {
+          account: "Work (Plus)",
+          accountWithoutPlan: "Work",
+          label: "5h",
+          window: "five_hour",
+          percentRemaining: 82,
+        }),
+      ],
+    };
+    const snapshot = withValues({ "sidebar.showPlan": false, "statusLine.showPlan": false });
+    const shown = { ...snapshot, providers: [plans] };
+    expect(limitCards(shown, displayOf(shown), NOW).map((card) => card.account)).toEqual([
+      "Personal (Plus)",
+      "Work (Plus)",
     ]);
   });
 });

@@ -127,6 +127,18 @@ describe("rowsFromProviderResult on the row contract", () => {
     ]);
   });
 
+  it.each([{ name: "[OpenAI] ()" }, { name: "OpenAI", accountLabel: "" }])(
+    "keeps rows for an empty account label in $name",
+    (account) => {
+      const result = rowsFromProviderResult("openai", {
+        attempted: true,
+        accounts: [{ ...account, rows: [FIVE_HOUR_ROW], errors: [] }],
+        debug: [],
+      });
+      expect(result.rows.map((row) => row.account)).toEqual([undefined]);
+    },
+  );
+
   it("reports a provider that had nothing to query as not set up", () => {
     expect(
       rowsFromProviderResult("anthropic", { attempted: false, accounts: [], debug: [] }, NOW_MS),
@@ -199,7 +211,15 @@ describe("each row kind as a v6 row", () => {
     const { key, ...fields } = row;
 
     expect(rowsFromProviderResult("copilot", result, NOW_MS)).toEqual({
-      rows: [{ ...fields, id: `copilot.${key}`, providerId: "copilot", account: "alice (pro)" }],
+      rows: [
+        {
+          ...fields,
+          id: `copilot.${key}`,
+          providerId: "copilot",
+          account: "alice (pro)",
+          accountWithoutPlan: "alice",
+        },
+      ],
       rowLogins: ["alice-id"],
       debug: [{ key: "billing_scope", value: "user" }],
     });
