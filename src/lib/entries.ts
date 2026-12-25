@@ -41,6 +41,7 @@ export interface QuotaProviderContext {
     opencodeMonthlyLimit?: number;
     /** A Sign in with ChatGPT login may use the Codex CLI sign-in's ChatGPT quota. */
     openaiCodexCliSource?: boolean;
+    openaiResetCredits?: boolean;
     requestTimeoutMs?: number;
     /** True when the settings file sets providers.checking.requestTimeoutMs (not its default). */
     requestTimeoutMsConfigured?: boolean;

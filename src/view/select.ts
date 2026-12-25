@@ -12,7 +12,8 @@ import type {
   Words,
 } from "../core/types.js";
 import { ALL_PROVIDERS } from "../core/windows.js";
-import { SIDEBAR_DIVIDER_ID } from "../settings/display.js";
+import { SIDEBAR_DIVIDER_ID, type SurfaceSettings } from "../settings/display.js";
+import { resetCreditText } from "./format.js";
 
 export type Surface = "sidebar" | "collapsed" | "statusLine" | "toast";
 
@@ -200,10 +201,12 @@ export function visibleGroups(
   settings: RowSettings,
   surface: Surface,
   words: Words,
+  resets?: { format: SurfaceSettings["sidebar"]["resetCredits"]; separator: string; nowMs: number },
 ): Group[] {
   const shown = settings[surface];
   const names = settings[surface === "toast" ? "toast" : "sidebar"].names ?? {};
   const hidden = new Set(shown.hidden);
+  if (resets?.format === "off") hidden.add("openai.reset_credits");
   const currentModel = words.onlyCurrentModel ? snapshot.currentModelProviderIds : undefined;
   const rowPrefixes = words.onlyCurrentModel ? snapshot.currentModelRowPrefixes : undefined;
   const providers = ordered(
@@ -224,7 +227,17 @@ export function visibleGroups(
         (row) => prefixes === undefined || prefixes.some((prefix) => row.id.startsWith(prefix)),
       )
       .filter((row) => words.detail === "detailed" || row.prominence === "primary")
-      .map((row) => visibleRow(row, names));
+      .map((row) =>
+        visibleRow(
+          resets && row.id === "openai.reset_credits"
+            ? {
+                ...row,
+                text: resetCreditText(row, resets.format, resets.separator, words, resets.nowMs),
+              }
+            : row,
+          names,
+        ),
+      );
     return groupsOf(provider, rows);
   });
 

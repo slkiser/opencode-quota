@@ -22,6 +22,7 @@ import type { ClientSettings } from "../src/settings/index.js";
 import { defaultSettings } from "../src/settings/schema.js";
 import { wantsResetNotice } from "../src/tui/toasts.js";
 import { listenForTurns, type SessionEvent } from "../src/tui/turn-events.js";
+import { localExpiry } from "../src/view/format.js";
 import { toastInput } from "../src/view/text.js";
 import { providerSnapshot, quotaRow as row } from "./helpers/fake-answers.js";
 
@@ -168,6 +169,78 @@ describe("GUI surface settings", () => {
 });
 
 describe("GUI Quota panel", () => {
+  describe("reset credits", () => {
+    const expiry = "2026-10-28T01:00:00.000Z";
+    const date = localExpiry(expiry).slice(0, 10);
+    const reset = row("openai.reset_credits", {
+      label: "Credits",
+      prominence: "primary",
+      amount: { decimal: "3", unit: { kind: "count", unit: "credit" } },
+      resetCreditExpiries: [expiry, "2026-10-29T01:00:00.000Z"],
+    });
+    const snapshot = {
+      ...SNAPSHOT,
+      providers: SNAPSHOT.providers.map((provider) =>
+        provider.providerId === "openai"
+          ? { ...provider, rows: [...provider.rows, reset] }
+          : provider,
+      ),
+    };
+    const settings = surfaceSettings(snapshot);
+    it("keeps the selected window alongside the status line's credit format", () => {
+      for (const [format, suffix] of [
+        ["off", ""],
+        ["count", " · Credits 3 credits"],
+        ["expiry", ` · Credits 3 credits · ${date}`],
+      ] as const) {
+        const config = settingsFromValues({ "statusLine.resetCredits": format });
+        const group = pickedGroups(snapshot, config, "statusLine", NOW).find(
+          (item) => item.providerId === "openai",
+        )!;
+        expect(group.row).toMatchObject({ id: "openai.week", percent: 80, value: `80%${suffix}` });
+        expect(pickedText(group, "")).toBe(`OpenAI 80%${suffix}`);
+        expect(currentModelPick(snapshot, config, NOW)?.row?.value).toBe(`80% left${suffix}`);
+      }
+    });
+
+    it("uses the sidebar format when folded and labels a credit-only status", () => {
+      const only = { ...snapshot, providers: [providerSnapshot("openai", "OpenAI", [reset])] };
+      const config = settingsFromValues({
+        "sidebar.resetCredits": "expiry",
+        "statusLine.resetCredits": "count",
+      });
+      expect(pickedGroups(only, config, "collapsed", NOW)[0]?.row?.value).toBe(
+        `3 credits · ${date}`,
+      );
+      expect(pickedText(pickedGroups(only, config, "statusLine", NOW)[0]!, "")).toBe(
+        "OpenAI · Credits 3 credits",
+      );
+    });
+
+    it("applies reset-credit formatting to panel and one-row surfaces", () => {
+      const values = (format: "off" | "count" | "compact" | "detailed" | "expiry" | "countdown") =>
+        panelView(
+          snapshot,
+          { ...settings, sidebar: { ...settings.sidebar, resetCredits: format } },
+          NOW,
+        )
+          .groups.find((group) => group.providerId === "openai")
+          ?.rows.map((item) => item.value);
+      expect(values("off")).toEqual(["80%"]);
+      expect(values("count")).toEqual(["80%", "3 credits"]);
+      expect(values("expiry")).toEqual(["80%", `3 credits · ${date}`]);
+      expect(values("countdown")).toEqual(["80%", "3 credits · 13h"]);
+      expect(
+        pickedGroups(
+          snapshot,
+          { ...settings, sidebar: { ...settings.sidebar, resetCredits: "count" } },
+          "collapsed",
+          NOW,
+        ).find((group) => group.providerId === "openai")?.row?.value,
+      ).toBe("80%");
+    });
+  });
+
   it("shows the sidebar's providers in its order, with your names, runs-out and the session", () => {
     const { snapshot, settings } = settingsWith({
       "sidebar.providerOrder": ["openai"],

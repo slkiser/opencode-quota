@@ -61,6 +61,7 @@ In `sidebar.providerOrder`, add `"---"` wherever you want a divider in the expan
 | Setting | Default | Values |
 | --- | --- | --- |
 | `sidebar.sessionTokens`, `toast.sessionTokens` | `true` | Show the session tokens line. |
+| `sidebar.resetCredits`, `statusLine.resetCredits` | `"compact"`, `"off"` | TUI: choose `"off"`, `"count"`, `"compact"` (3 · 01-15), `"expiry"` (3 · 2027-01-15), `"countdown"` (3 · 25d), or `"detailed"` (3 · 01-15 08:00) independently. Requires `providers.openai.resetCredits`. Dates use local time. The separator and countdown follow `layout.separator`, `words.reset` and `words.resetDecimals`. |
 | `sidebar.names`, `toast.names` | `{}` | Row ids mapped to names. The collapsed sidebar, status line and Limits tab use the sidebar's. |
 | `collapsed.window`, `statusLine.window` | `{}` | Provider ids, and `"*"` for all providers, mapped to `lowest`, `rpm`, `hour`, `five_hour`, `session`, `day`, `week`, `month`, `year`, `mcp`, or `code_review`. A provider's own entry wins over `"*"`. Missing means lowest left. |
 | `statusLine.position` | `"below"` | TUI sessions only. `"below"` shares the footer with the folder name. `"above"` uses a separate row above the input. Home and Desktop keep their own layouts. |
@@ -127,6 +128,7 @@ These settings apply across surfaces. JSON output never changes with them.
 | `providers.cursor.billingCycleStartDay` | `null` | The day of the month your Cursor bill renews, 1–28. Unset uses the calendar month. |
 | `providers.opencode.monthlyLimitUsd` | `null` | Positive monthly USD amount, used instead of the Console's budget or credit limit. |
 | `providers.openai.codexCliSource` | `false` | For **Sign in with ChatGPT**, read [Codex CLI quota](providers.md#openai-and-xai) from the CLI sign-in. With multiple OpenAI logins the account IDs must match. Off never reads the CLI file. |
+| `providers.openai.resetCredits` | `false` | Show manual rate limit resets per login. A positive count triggers one read-only request for expiration dates. |
 | `providers.checking.minIntervalMs` | `300000` | Positive milliseconds between polls. A model turn can trigger a check after 30 seconds. [Anthropic](providers.md#anthropic-claude) waits at least 5 minutes or the configured interval, whichever is longer. OpenCode processes sharing a snapshot count from the last check of the same saved login. |
 | `providers.checking.requestTimeoutMs` | unset | Positive milliseconds, for every provider. Unset, each uses its own: `5000`, except OpenCode Zen and Xiaomi MiMo `10000`, the Alibaba Coding Plan and Token Plan `10000` for the local CLI they run, and Google AGY and Gemini CLI `8000` to sign in and `6000` for the quota. xAI's plan-label lookup waits at most `2000`. |
 | `providers.checking.waitForQuotaReset` | `true` | On a model limit error, wait until 1 minute after the earliest used-up window resets, at most 5 hours. `false` keeps normal retry timing. |

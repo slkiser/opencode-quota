@@ -287,10 +287,40 @@ export function amountText(amount: Amount): string {
   return `${number} ${integer === "1" && !fraction ? unit.unit : `${unit.unit}s`}`;
 }
 
+export function localExpiry(iso: string): string {
+  const date = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function resetCreditText(
+  row: QuotaRow,
+  format: Settings["sidebar"]["resetCredits"],
+  separator: string,
+  words: Words,
+  nowMs: number,
+): string {
+  const count = row.amount ? amountText(row.amount) : "";
+  if (format === "count" || format === "off") return count;
+  const next = row.resetCreditExpiries?.find((iso) => Date.parse(iso) > nowMs);
+  if (!next) return count;
+  if (format === "countdown") {
+    const style = words.reset === "percent" ? "short" : words.reset;
+    return count + separator + formatDuration(Date.parse(next) - nowMs, style, words.resetDecimals);
+  }
+  const date = localExpiry(next);
+  if (format === "expiry") return count + separator + date.slice(0, 10);
+  return count + separator + date.slice(5, format === "compact" ? 10 : undefined);
+}
+
 /** The value of a row without a percent: its text, amount, used/limit, or yes/no. */
 export function rowValueText(row: QuotaRow, codexCredits?: "compact"): string {
   if (row.text !== undefined) return row.text;
   if (row.amount) {
+    if (row.id === "openai.reset_credits") {
+      const next = row.resetCreditExpiries?.[0];
+      return amountText(row.amount) + (next ? ` · exp ${localExpiry(next).slice(0, 10)}` : "");
+    }
     if (
       row.id === "openai.codex_credits" &&
       row.type === "balance" &&

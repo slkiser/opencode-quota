@@ -15,6 +15,8 @@ import {
   checkedAgoText,
   DEFAULT_WORDS,
   formatTokens,
+  amountText,
+  localExpiry,
   type Level,
 } from "../view/format.js";
 import { errorWords, type Place, type RowFacts, rowFacts } from "../view/row-facts.js";
@@ -129,8 +131,24 @@ export function limitCards(
         ...(error === undefined ? {} : { error }),
         ...(checked === undefined ? {} : { checked }),
         current: isCurrentGroup(snapshot, group),
-        rows: group.rows.map((item) => {
+        rows: group.rows.flatMap((item) => {
           const facts = rowFacts(item, group, place);
+          if (
+            facts.percent === undefined &&
+            item.row.resetCreditExpiries?.length &&
+            item.row.amount
+          ) {
+            return [
+              { ...facts, value: amountText(item.row.amount) },
+              ...item.row.resetCreditExpiries.map((iso, index) => ({
+                id: `${item.row.id}.expiry.${index}`,
+                name: "Expires",
+                value: localExpiry(iso),
+                reset: "",
+                shortReset: "",
+              })),
+            ];
+          }
           if (facts.percent === undefined) return facts;
           const resetsAtMs = Date.parse(item.row.resetsAt ?? "");
           return {

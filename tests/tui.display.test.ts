@@ -183,6 +183,7 @@ describe("the Settings tabs' field table", () => {
     expect(resetKeys("sidebar")).toEqual([
       "sidebar.show",
       "sidebar.sessionTokens",
+      "sidebar.resetCredits",
       "sidebar.runsOut",
       "sidebar.hidden",
       "sidebar.providerOrder",

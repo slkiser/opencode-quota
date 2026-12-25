@@ -27,6 +27,7 @@ const EXPECTED = {
   version: 6,
   sidebar: {
     show: true,
+    resetCredits: "compact",
     sessionTokens: true,
     runsOut: true,
     hidden: [],
@@ -45,6 +46,7 @@ const EXPECTED = {
   statusLine: {
     show: true,
     position: "below",
+    resetCredits: "off",
     withSidebar: false,
     withSidePanel: true,
     composerPill: true,
@@ -118,7 +120,7 @@ const EXPECTED = {
     anthropic: { binaryPath: "claude" },
     cursor: { plan: "none", includedApiUsd: null, billingCycleStartDay: null },
     opencode: { monthlyLimitUsd: null },
-    openai: { codexCliSource: false },
+    openai: { codexCliSource: false, resetCredits: false },
     checking: { minIntervalMs: 300000, requestTimeoutMs: 5000, waitForQuotaReset: true },
     pricing: { source: "auto", autoRefreshDays: 7, refreshConnectedProviders: false },
   },

@@ -288,6 +288,9 @@ export const en = {
   "setting.providers.opencode.monthlyLimitUsd.description":
     "Monthly USD. Blank uses Console budget.",
   "setting.providers.openai.codexCliSource": "OpenAI Codex CLI quota",
+  "setting.providers.openai.resetCredits": "OpenAI rate limit resets",
+  "setting.providers.openai.resetCredits.description":
+    "Show available manual resets. Checks expiration dates when resets remain.",
   "setting.providers.openai.codexCliSource.description":
     "Reads Codex CLI login for ChatGPT. Multiple OpenAI logins require an account match.",
   "setting.providers.checking.minIntervalMs": "Check for new numbers",

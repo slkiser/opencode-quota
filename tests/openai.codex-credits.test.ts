@@ -5,6 +5,7 @@ import { panelView, pickedGroups } from "../src/gui/surfaces-model.js";
 import { readCredentialRows } from "../src/lib/opencode-auth.js";
 import { openaiProvider } from "../src/providers/openai.js";
 import { defaultSettings } from "../src/settings/schema.js";
+import { limitsLines } from "../src/tui/window/limits.js";
 import { visibleGroups } from "../src/view/select.js";
 import {
   lineText,
@@ -22,6 +23,96 @@ vi.mock("../src/lib/opencode-auth.js", async (original) => ({
   readCredentialRows: vi.fn(),
 }));
 afterEach(() => vi.unstubAllGlobals());
+
+it("keeps manual resets per login and only checks expirations when enabled and positive", async () => {
+  const expiry = new Date(2099, 4, 1, 0, 5);
+  const now = expiry.getTime() - 90 * 60_000;
+  vi.mocked(readCredentialRows).mockResolvedValue(
+    ["A", "B", "C"].map((label) => ({
+      id: label,
+      integrationId: "openai",
+      label,
+      active: label === "A",
+      value: { type: "oauth", access: label },
+    })),
+  );
+  const http = fakeHttp((url, init) => {
+    const token = requestHeader(init, "Authorization");
+    if (url.endsWith("/rate-limit-reset-credits")) {
+      if (token !== "Bearer A") return new Response("", { status: 503 });
+      return {
+        credits: [
+          { status: "available", expires_at: "2099-06-19T12:00:00Z" },
+          { status: "used", expires_at: "2099-03-01T12:00:00Z" },
+          { status: "available", expires_at: "invalid" },
+          { status: "available", expires_at: expiry.toISOString() },
+        ],
+      };
+    }
+    return {
+      rate_limit: { primary_window: { limit_window_seconds: 18000, used_percent: 28 } },
+      rate_limit_reset_credits: {
+        available_count: token === "Bearer A" ? 2 : token === "Bearer B" ? 0 : 1,
+      },
+    };
+  });
+  const load = async (openaiResetCredits: boolean) =>
+    rowsFromProviderResult(
+      "openai",
+      await openaiProvider.fetch({ config: { openaiResetCredits } } as never),
+    ).rows;
+  expect(await load(false)).toHaveLength(3);
+  expect(http).toHaveBeenCalledTimes(3);
+  const rows = await load(true);
+  expect(http).toHaveBeenCalledTimes(8);
+  expect(
+    rows.filter((r) => r.id === "openai.reset_credits").map((r) => [r.account, r.amount?.decimal]),
+  ).toEqual([
+    ["A", "2"],
+    ["B", "0"],
+    ["C", "1"],
+  ]);
+  const result = { providers: [{ providerId: "openai", label: "OpenAI", rows }] } as QuotaSnapshot;
+  const display = defaultSettings();
+  const panel = sidebarPanel(result, display, { width: 32, open: true, nowMs: 0 });
+  expect(panel.lines.map(lineText).join("\n")).toMatch(/Resets\s+2 · 05-01/u);
+  const status = () =>
+    statusLayout(statusLineInput(result, display, now), 300, 0, "reset")
+      .shown.map(lineText)
+      .join(" ");
+  expect(status()).not.toContain("Resets");
+  display.statusLine.resetCredits = "count";
+  display.sidebar.resetCredits = "off";
+  expect(status()).toMatch(/Resets 2.*Resets 0.*Resets 1/u);
+  expect(status()).not.toContain("2099");
+  expect(
+    sidebarPanel(result, display, { width: 32, open: true, nowMs: 0 })
+      .lines.map(lineText)
+      .join(" "),
+  ).not.toContain("Resets");
+  display.sidebar.resetCredits = "count";
+  display.statusLine.resetCredits = "expiry";
+  expect(status()).toContain("Resets 2 · 2099-05-01");
+  display.layout.separator = " | ";
+  display.statusLine.resetCredits = "detailed";
+  expect(status()).toContain(" | Resets 2 | 05-01 00:05");
+  display.statusLine.resetCredits = "countdown";
+  display.words.reset = "decimal";
+  display.words.resetDecimals = 2;
+  expect(status()).toContain("Resets 2 | 1.50h");
+  const compact = sidebarPanel(result, display, { width: 32, open: true, nowMs: 0 })
+    .lines.map(lineText)
+    .join(" ");
+  expect(compact).toMatch(/Resets\s+2/u);
+  expect(compact).not.toContain("2099");
+  display.statusLine.resetCredits = "off";
+  expect(status()).not.toContain("Resets");
+  const details = limitsLines({ snapshot: result, display, width: 60, nowMs: 0 })
+    .map(lineText)
+    .join("\n");
+  expect(details).toMatch(/2099-05-01 00:05.*\n.*2099-06-/u);
+  expect(details).not.toContain("2099-03-01");
+});
 
 async function snapshot(credits: unknown, several = false): Promise<QuotaSnapshot> {
   vi.mocked(readCredentialRows).mockResolvedValue(
