@@ -600,10 +600,25 @@ describe("queryOpenAIQuota", () => {
     ["team_workspace", "OpenAI (team_workspace)"],
     ["plus", "OpenAI (Plus)"],
     ["pro", "OpenAI (Pro)"],
+    ["prolite", "OpenAI (Pro)"],
+    ["promax", "OpenAI (Pro (Max))"],
+    ["edu_pro", "OpenAI (Edu Pro)"],
+    [" EDU_PLUS ", "OpenAI (Edu Plus)"],
+    ["sci_plus", "OpenAI (Academic Researchers Plus)"],
+    ["self_serve_business_prolite", "OpenAI (Self Serve Business ProLite)"],
+    ["pro_trial", "OpenAI (pro_trial)"],
+    ["plus_trial", "OpenAI (plus_trial)"],
+    ["   ", "OpenAI"],
+    [null, "OpenAI"],
+    [42, "OpenAI"],
   ])("derives the plan label for %j", async (planType, expectedLabel) => {
     await expect(
       queryUsage({ plan_type: planType, rate_limit: { primary_window: HOURLY_20_USED } }),
-    ).resolves.toMatchObject({ success: true, label: expectedLabel });
+    ).resolves.toMatchObject({
+      success: true,
+      label: expectedLabel,
+      windows: { hourly: HOURLY_80 },
+    });
   });
 
   it("reports a reply without any quota window", async () => {
