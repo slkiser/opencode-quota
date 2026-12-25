@@ -112,7 +112,7 @@ Mit `"---"` in `sidebar.providerOrder` fügst du eine Trennlinie ein. Für runde
 Melde dich mit `/connect` an, und der Anbieter erscheint. Schalte Anbieter in `/quota_settings` → **Providers** ein oder aus.
 
 <details>
-<summary>24 unterstützte Anbieter, Tarife und Einrichtungshinweise</summary>
+<summary>25 unterstützte Anbieter, Tarife und Einrichtungshinweise</summary>
 
 <table>
 <tr>
@@ -128,6 +128,7 @@ Melde dich mit `/connect` an, und der Anbieter erscheint. Schalte Anbieter in `/
 | GitHub Copilot | Privat · [Business](../providers.md#github-copilot)\* |
 | [Google AGY](../providers.md#google-agy-quick-setup)\* | Privat · Business |
 | [Google AGY (ACP)](../providers.md#google-agy-acp)\* | Privat · Business |
+| Google AI Plan | Privat |
 | Ollama Cloud | Privat |
 | OpenAI | Privat · Business |
 | OpenCode Go | Privat |
@@ -158,7 +159,7 @@ Melde dich mit `/connect` an, und der Anbieter erscheint. Schalte Anbieter in `/
 \* Folge bei markierten Anbietern oder Tarifen der verlinkten Anleitung. Bei den übrigen genügt die Anmeldung.
 
 - **ChatGPT** — Melde dich in OpenCode mit Codex an. Wenn du **Sign in with ChatGPT** verwendest, [aktiviere das Kontingent der Codex CLI](../providers.md#openai-and-xai).
-- **Gemini** — Gemini CLI funktioniert nur mit Organisationskonten für Gemini Code Assist Standard oder Enterprise. Nutze für private Google-Konten Google AGY.
+- **Gemini** — Gemini CLI funktioniert nur mit Organisationskonten für Gemini Code Assist Standard oder Enterprise. Nutze für private Google-Konten Google AGY oder Google AI Plan.
 - **Business-Tarife chinesischer Anbieter** — Du siehst nur die Nutzung deines eigenen API-Schlüssels. Alibaba Token Plan zeigt pro Platz eine Credits-Zeile.
 - **API-Schlüssel** — Quota verwendet Schlüssel aus OpenCode oder einer [Umgebungsvariable](../providers.md#api-keys).
 

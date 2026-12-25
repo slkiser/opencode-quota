@@ -1,4 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
+import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -32,6 +33,20 @@ describe("tui dist packaging", () => {
     expect(local.default).toBe(source.default);
     expect(local.default).toMatchObject({ id: "slkiser.opencode-quota" });
     expect(typeof local.default.setup).toBe("function");
+  });
+
+  it("imports no terminal hook that OpenCode's plugin runtime withholds", async () => {
+    const distDir = fileURLToPath(new URL("../dist/", import.meta.url));
+    const files = (await readdir(distDir, { recursive: true, encoding: "utf8" })).filter(
+      (file) => file.endsWith(".js") && (file === "tui.js" || file.startsWith(`tui${sep}`)),
+    );
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const source = await readFile(join(distDir, file), "utf8");
+      expect(source).not.toMatch(
+        /\b(?:useTerminalDimensions|onResize)\b[^;]*?\bfrom\s*["']@opentui\/solid["']/u,
+      );
+    }
   });
 
   it("ships the precompiled TUI entry without jsx artifacts", async () => {

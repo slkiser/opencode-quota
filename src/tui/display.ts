@@ -203,6 +203,14 @@ const SHOW = {
   onOff: onOff("off", "on"),
   tokensLine: onOff("hidden", "shown"),
   detail: (value) => STATUS_DETAILS[value as StatusDetail],
+  resetCredits: named({
+    off: "off",
+    count: "3",
+    compact: "3 · 01-15",
+    expiry: "3 · 2027-01-15",
+    countdown: "3 · 25d",
+    detailed: "3 · 01-15 08:00",
+  }),
   width: (value) => (value ? `up to ${value} columns` : "all the free space"),
   scroll: (value) => (value ? `every ${value} s` : "off"),
   afterReply: (value) => (value === "low" ? "only when getting low" : String(value)),
@@ -246,6 +254,9 @@ export const FIELDS: readonly Field[] = [
   field("sidebar.showPlan", "Show subscription plan", SHOW.onOff, {
     group: "What it shows",
   }),
+  field("sidebar.resetCredits", "OpenAI resets", SHOW.resetCredits, {
+    note: "requires Providers → OpenAI → Rate limit resets",
+  }),
   runsOutField("sidebar", "under the row"),
   runsOutField("collapsed", "under the provider", { group: "What it shows" }),
   field("statusLine.withSidebar", "Next to the sidebar", onOff("hide the line", "show it too"), {
@@ -260,6 +271,9 @@ export const FIELDS: readonly Field[] = [
   field("statusLine.detail", "Show", SHOW.detail, { group: "What it shows" }),
   field("statusLine.showPlan", "Show subscription plan", SHOW.onOff, {
     group: "What it shows",
+  }),
+  field("statusLine.resetCredits", "OpenAI resets", SHOW.resetCredits, {
+    note: "requires Providers → OpenAI → Rate limit resets",
   }),
   runsOutField("statusLine", "after the provider"),
   field("statusLine.width", "Width", SHOW.width, {
@@ -341,6 +355,10 @@ export const FIELDS: readonly Field[] = [
   }),
   field("words.detail", "Extra rows", SHOW.rows, { ...ALL_PLACES, group: "What shows" }),
   field("words.onlyCurrentModel", "Providers shown", SHOW.models, ALL_PLACES),
+  field("words.customProviderPrefix", "Custom providers prefix", SHOW.onOff, {
+    ...ALL_PLACES,
+    note: "kept on name clashes or partial errors",
+  }),
   field("words.sessionTokens", "Session tokens count", SHOW.tokens, ALL_PLACES),
   field("providers.cursor.plan", "Plan", cursorPlan, {
     ...CURSOR,
@@ -364,6 +382,10 @@ export const FIELDS: readonly Field[] = [
   field("providers.openai.codexCliSource", "Codex CLI quota", SHOW.onOff, {
     provider: "openai",
     note: "uses Codex CLI login for ChatGPT; multiple OpenAI logins require an account match",
+  }),
+  field("providers.openai.resetCredits", "Rate limit resets", SHOW.onOff, {
+    provider: "openai",
+    note: "shows manual resets and checks expiration dates when resets remain",
   }),
   field("providers.checking.minIntervalMs", "Check for new numbers", SHOW.minutes, {
     group: "Checking",

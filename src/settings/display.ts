@@ -25,6 +25,7 @@ export type SettingRule = (
 };
 
 const bool = (value: boolean) => ({ kind: "boolean", default: value }) as const;
+const resetFormats = ["off", "count", "compact", "expiry", "countdown", "detailed"] as const;
 const choice = <const V extends readonly string[]>(values: V, value: V[number]) =>
   ({ kind: "choice", values, default: value }) as const;
 const above0 = (value: number) =>
@@ -40,6 +41,7 @@ export const SETTINGS_SCHEMA = {
   "sidebar.show": bool(true),
   "sidebar.sessionTokens": bool(true),
   "sidebar.showPlan": bool(true),
+  "sidebar.resetCredits": choice(resetFormats, "compact"),
   "sidebar.runsOut": bool(true),
   "sidebar.hidden": { kind: "strings", default: [] },
   "sidebar.providerOrder": { kind: "strings", dividers: true, default: [] },
@@ -55,6 +57,7 @@ export const SETTINGS_SCHEMA = {
   "statusLine.show": bool(true),
   /** Terminal session prompt only. */
   "statusLine.position": choice(["below", "above"], "below"),
+  "statusLine.resetCredits": choice(resetFormats, "off"),
   /** The TUI's: also while a sidebar panel shows quota; else only when none is on screen. */
   "statusLine.withSidebar": bool(false),
   /** Desktop's: also while the Quota tab shows in the side panel; else only when it does not. */
@@ -147,6 +150,8 @@ export const SETTINGS_SCHEMA = {
   "words.detail": choice(["summary", "detailed"], "summary"),
   /** Show only the providers serving the session's current model. */
   "words.onlyCurrentModel": bool(false),
+  /** Prefix multiple custom providers with "Custom providers (...)". Off keeps it on clashes or partial errors. */
+  "words.customProviderPrefix": bool(true),
   /** Session tokens of this session, or with its subagents. */
   "words.sessionTokens": choice(["current", "tree"], "current"),
   "providers.off": { kind: "providers", default: [] },
@@ -163,6 +168,7 @@ export const SETTINGS_SCHEMA = {
   "providers.cursor.billingCycleStartDay": { ...whole(1, 28), nullable: true, default: null },
   "providers.opencode.monthlyLimitUsd": USD,
   "providers.openai.codexCliSource": bool(false),
+  "providers.openai.resetCredits": bool(false),
   "providers.checking.minIntervalMs": above0(300_000),
   "providers.checking.requestTimeoutMs": above0(5_000),
   "providers.checking.waitForQuotaReset": bool(true),

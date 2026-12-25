@@ -3,7 +3,9 @@
  */
 
 import type { DebugDetail } from "../core/types.js";
+import { codePointLength, LABEL_MAX_CODE_POINTS } from "../core/validate.js";
 import { type CodexCliAuth, readCodexCliAuth } from "../lib/codex-cli-auth.js";
+import { sanitizeSingleLineDisplayText } from "../lib/display-sanitize.js";
 import type { QuotaProvider, QuotaProviderContext } from "../lib/entries.js";
 import {
   type OpenAILogin,
@@ -56,6 +58,36 @@ function statusRow(text: string): ProviderRow {
 }
 
 const TOKEN_SHARING_STATUS = "ChatGPT quota unavailable for Sign in with ChatGPT";
+function truncateCodePoints(text: string, max: number): string {
+  return [...text].slice(0, max).join("");
+}
+
+/** Keep OpenAI's composed account text valid without splitting Unicode surrogate pairs. */
+function boundedOpenAIAccountLabel(
+  alias: string | undefined,
+  plan: string | undefined,
+  source?: "Codex CLI",
+): string | undefined {
+  const cleanAlias = alias ? sanitizeSingleLineDisplayText(alias) : undefined;
+  const cleanPlan = plan ? sanitizeSingleLineDisplayText(plan) : undefined;
+  if (!cleanPlan && !cleanAlias) return undefined;
+  const category = source ? `${source}${cleanPlan ? `, ${cleanPlan}` : ""}` : (cleanPlan ?? "");
+  const boundedCategory = truncateCodePoints(category, LABEL_MAX_CODE_POINTS);
+  if (!cleanAlias || cleanAlias === "OpenAI") {
+    return codePointLength(category) <= LABEL_MAX_CODE_POINTS
+      ? undefined
+      : boundedCategory || undefined;
+  }
+  const suffixLength = boundedCategory ? [...` (${boundedCategory})`].length : 0;
+  const aliasLimit = LABEL_MAX_CODE_POINTS - suffixLength;
+  const boundedAlias = truncateCodePoints(cleanAlias, Math.max(0, aliasLimit)).trim();
+  const bounded =
+    boundedCategory && aliasLimit > 0 && boundedAlias
+      ? `${boundedAlias} (${boundedCategory})`
+      : boundedCategory || boundedAlias;
+  const full = boundedCategory ? `${cleanAlias} (${category})` : cleanAlias;
+  return codePointLength(full) <= LABEL_MAX_CODE_POINTS ? undefined : bounded || undefined;
+}
 
 function accountMatch(login: OpenAILogin, cli: CodexCliAuth): "same" | "different" | "unknown" {
   const account = login.oauth?.state === "configured" ? login.oauth.accountId : undefined;
@@ -137,6 +169,18 @@ function quotaWindowRows(result: Extract<OpenAIResult, { success: true }>): Prov
     { slot: MONTHLY, value: result.windows.monthly },
     { slot: CODE_REVIEW, value: result.windows.codeReview },
   ]);
+  if (result.resets) {
+    rows.push({
+      key: "reset_credits",
+      label: "Resets",
+      type: "balance",
+      method: "remote_api",
+      authority: "provider_reported",
+      prominence: "primary",
+      amount: { decimal: String(result.resets.count), unit: { kind: "count", unit: "unit" } },
+      resetCreditExpiries: result.resets.expiries,
+    });
+  }
   const credits = result.credits;
   if (!credits) return rows;
   rows.push({
@@ -159,18 +203,28 @@ function quotaWindowRows(result: Extract<OpenAIResult, { success: true }>): Prov
  * Without any listed login, OpenCode can still report an active OpenAI
  * sign-in (one its connection list does not show), so query that one.
  */
-async function fetchActiveLoginQuota(
-  requestTimeoutMs: number | undefined,
-): Promise<{ attempted: boolean; accounts: AccountResult[] }> {
+async function fetchActiveLoginQuota(options: {
+  requestTimeoutMs?: number;
+  showResets?: boolean;
+}): Promise<{ attempted: boolean; accounts: AccountResult[] }> {
   const auth = await readOpenAIAuthCached();
   if (auth.state === "none") return { attempted: false, accounts: [] };
-  const result = await queryOpenAIQuota({ requestTimeoutMs, auth });
+  const result = await queryOpenAIQuota({ ...options, auth });
   if (!result.success) {
     return { attempted: true, accounts: [failedAccount("OpenAI", result.error, result.facts)] };
   }
+  const plan = result.label.match(/^OpenAI \((.*)\)$/u)?.[1];
+  const accountLabel = boundedOpenAIAccountLabel(undefined, plan);
   return {
     attempted: true,
-    accounts: [{ name: result.label, rows: quotaWindowRows(result), errors: [] }],
+    accounts: [
+      {
+        name: result.label,
+        ...(accountLabel ? { accountLabel } : {}),
+        rows: quotaWindowRows(result),
+        errors: [],
+      },
+    ],
   };
 }
 
@@ -236,7 +290,10 @@ export const openaiProvider: QuotaProvider = {
       resolveQuotaProviderSessionModelIdentity({ currentModel: ctx.config?.currentModel ?? "" })
         ?.providerId;
     const logins = sortActiveLoginsFirst(await readOpenAILogins(), currentIntegrationId);
-    const requestTimeoutMs = ctx.config?.requestTimeoutMs;
+    const options = {
+      requestTimeoutMs: ctx.config?.requestTimeoutMs,
+      showResets: ctx.config?.openaiResetCredits,
+    };
     const cli = await cliSource(ctx, logins);
     const expected = expectedIdentity.get(ctx);
     const identityChanged =
@@ -286,7 +343,7 @@ export const openaiProvider: QuotaProvider = {
               errors: [fetchError("Codex CLI: Token expired. Run `codex login` to renew it.")],
             };
           }
-          cliRequest ??= queryOpenAIQuota({ requestTimeoutMs, auth: cli });
+          cliRequest ??= queryOpenAIQuota({ ...options, auth: cli });
           const result = await cliRequest;
           if (!result.success) {
             const hint = isAuthFailure(result) ? ". Run `codex login` to renew it." : "";
@@ -299,6 +356,7 @@ export const openaiProvider: QuotaProvider = {
           return {
             rows: quotaWindowRows(result),
             errors: [],
+            accountLabel: boundedOpenAIAccountLabel(row.label, plan, "Codex CLI"),
             fallbackName: `OpenAI (Codex CLI${plan ? `, ${plan}` : ""})`,
           };
         }
@@ -311,16 +369,26 @@ export const openaiProvider: QuotaProvider = {
           }
           // ChatGPT's usage endpoint only accepts OAuth credentials, so an API-key
           // account reports its lack of ChatGPT quota instead of a quota number.
-          return { rows: [statusRow("ChatGPT quota unavailable for API key")], errors: [] };
+          return {
+            rows: [statusRow("ChatGPT quota unavailable for API key")],
+            errors: [],
+            accountLabel: boundedOpenAIAccountLabel(row.label, undefined),
+          };
         }
         if (!login) return null;
         const result = await queryOpenAIQuota({
-          requestTimeoutMs,
+          ...options,
           auth: login,
           loginLabel: row.label,
         });
         if (!result.success) return { rows: [], errors: [fetchError(result.error, result.facts)] };
-        return { rows: quotaWindowRows(result), errors: [], fallbackName: result.label };
+        const plan = result.label.match(/^OpenAI \((.*)\)$/u)?.[1];
+        return {
+          rows: quotaWindowRows(result),
+          errors: [],
+          accountLabel: boundedOpenAIAccountLabel(row.label, plan),
+          fallbackName: result.label,
+        };
       },
     });
 
@@ -338,6 +406,6 @@ export const openaiProvider: QuotaProvider = {
       }),
     ];
     if (accounts.length > 0) return { attempted: true, accounts, debug };
-    return { ...(await fetchActiveLoginQuota(requestTimeoutMs)), debug };
+    return { ...(await fetchActiveLoginQuota(options)), debug };
   },
 };

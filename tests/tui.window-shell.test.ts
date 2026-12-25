@@ -48,10 +48,6 @@ import { localDate, writeUsageHistory } from "./helpers/usage-history.js";
 const RANGE_AFTER_DEFAULT =
   USAGE_RANGES[USAGE_RANGES.findIndex((item) => item.range === DEFAULT_USAGE_RANGE) + 1]?.label;
 
-/** The terminal's size, as the Usage tab's popup reads it. */
-const terminal = vi.hoisted(() => ({ size: { width: 120, height: 40 } }));
-vi.mock("@opentui/solid", () => ({ useTerminalDimensions: () => () => terminal.size }));
-
 /** Clicks the innermost clickable part that shows `text`. */
 function click(tree: unknown, text: string): void {
   const target = findAll(
@@ -1070,6 +1066,7 @@ describe("quota window: the Settings tabs on the keyboard", () => {
       "words.rowNames",
       "words.detail",
       "words.onlyCurrentModel",
+      "words.customProviderPrefix",
       "words.sessionTokens",
     ]);
     expect(words(windowTree())).toEqual(expect.arrayContaining(["Words", "What shows"]));
@@ -1219,7 +1216,6 @@ describe("quota window: the Usage tab", () => {
     vi.stubEnv("XDG_STATE_HOME", join(root, "state"));
     vi.stubEnv("OPENCODE_CONFIG_DIR", join(root, "config"));
     vi.stubEnv("OPENCODE_DB", "");
-    terminal.size = { width: 120, height: 40 };
     writeUsageHistory(databasePath());
   });
 
@@ -1482,10 +1478,11 @@ describe("quota window: the Usage tab", () => {
   });
 
   it("keeps the model popup's esc whole on a 32 × 16 terminal", async () => {
-    terminal.size = { width: 32, height: 16 };
     await rm(databasePath());
     writeUsageHistory(databasePath(), "claude-sonnet-4-5-with-a-very-long-model-name");
     const { tui, usageTab } = usageHost();
+    tui.context.renderer.width = 32;
+    tui.context.renderer.height = 16;
     tui.quotaWindow.open("usage");
     await vi.waitFor(() => expect(words(usageTab())).toContain("Breakdown"));
 
@@ -1743,6 +1740,17 @@ describe("Customize in the mounted Settings window", () => {
     host.press("confirmClose", "d");
     expect(host.display.shown().statusLine.position).toBe("below");
     expect(host.saveCalls).toEqual([]);
+  });
+  it("keeps reset credit formats independently adjustable in Customize", async () => {
+    const { host, tree, use } = await openStudio();
+    expect(words(settingLine(tree(), "sidebar.resetCredits")).join(" ")).toContain("3 · 01-15");
+    use("sidebar.resetCredits");
+    expect(host.display.shown().sidebar.resetCredits).toBe("expiry");
+    use("tab:statusLine");
+    expect(words(settingLine(tree(), "statusLine.resetCredits")).join(" ")).toContain("off");
+    use("statusLine.resetCredits");
+    expect(host.display.shown().statusLine.resetCredits).toBe("count");
+    expect(host.display.shown().sidebar.resetCredits).toBe("expiry");
   });
   it("allows a status mock wider than 60 cells up to the measured line and frame width", async () => {
     const { host, tree, use } = await openStudio();

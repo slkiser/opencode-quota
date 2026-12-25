@@ -16,6 +16,7 @@ import { extractProviderIdsFromParsedConfig } from "../src/lib/config-file-utils
 import { planConfigDocumentEdit } from "../src/lib/opencode-config-editor.js";
 import {
   loadConfiguredProviderIds,
+  loadConfiguredProviderIdSources,
   reconcileDetectedProvidersInGlobalConfig,
 } from "../src/lib/opencode-config-providers.js";
 import { useOpencodeFolders } from "./helpers/opencode-folders.js";
@@ -100,6 +101,33 @@ describe("opencode config provider discovery", () => {
       "google-gemini-cli",
       "cursor",
     ]);
+  });
+
+  it("infers google-agy-acp from opencode-agy-auth plugin specs and separates declared vs inferred", async () => {
+    writeFileSync(
+      join(globalConfigDir, "opencode.jsonc"),
+      JSON.stringify({
+        plugins: ["@anthonyhaussman/opencode-agy-auth@latest"],
+        provider: { openai: {} },
+      }),
+      "utf8",
+    );
+
+    await expect(loadConfiguredProviderIdSources(workspaceDir)).resolves.toEqual({
+      declared: ["openai"],
+      inferred: ["google-agy-acp"],
+    });
+    await expect(loadConfiguredProviderIds(workspaceDir)).resolves.toEqual([
+      "openai",
+      "google-agy-acp",
+    ]);
+
+    writeFileSync(
+      join(globalConfigDir, "opencode.jsonc"),
+      JSON.stringify({ plugin: ["opencode-agy-auth"] }),
+      "utf8",
+    );
+    await expect(loadConfiguredProviderIds(workspaceDir)).resolves.toEqual(["google-agy-acp"]);
   });
 
   it("does not infer Cursor from OpenCode 1-only Cursor companion plugins", async () => {

@@ -20,7 +20,7 @@ import type { QuotaDialog } from "./dialog.js";
 import type { RuneProps, RuneServices, RuneContext } from "./host-types.js";
 import { addPanel } from "./panel.js";
 import { details } from "./rows.js";
-import type { Scope, localEvents } from "./rpc-transport.js";
+import { targetServer, type Scope, type localEvents } from "./rpc-transport.js";
 import type { SettingsState } from "./settings-state.js";
 import type { createSideWidth } from "./side-width.js";
 import { strip } from "./strip.js";
@@ -227,11 +227,11 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
   ];
 }
 
-/** Turn listeners follow the route. Visible toasts and reset history belong to the local connection. */
+/** Turn listeners and visible toasts follow the route. The window remembers past announcements. */
 export function createWindowToasts(ctx: RuneContext) {
   const toast = ctx.GetService("Toast");
   const sessions = ctx.GetService("Sessions");
-  type Folder = { directory?: string; latest?: QuotaSnapshot };
+  type Folder = { server?: string; directory?: string; latest?: QuotaSnapshot };
   type Route = {
     folder: Folder;
     scope: Scope;
@@ -250,7 +250,7 @@ export function createWindowToasts(ctx: RuneContext) {
         const started = route;
         if (!started || !started.active() || id !== started.scope.sessionID) return;
         const { scope, quota } = started;
-        // Release queued reset notices on navigation even if the old request is still pending.
+        // Let this turn finish on navigation even if its request is still pending.
         let release!: () => void;
         const detached = new Promise<void>((resolve) => {
           release = resolve;
@@ -269,12 +269,17 @@ export function createWindowToasts(ctx: RuneContext) {
       // A pending turn can outlive its route. Never apply another folder's settings.
       const folder = value?.noticeFolder;
       if (!folder) return surfaceSettings(value ?? snapshot(), route?.preview());
-      if (folder.directory !== route?.scope.directory) return surfaceSettings(folder.latest);
+      if (
+        targetServer(folder.server) !== targetServer(route?.scope.server) ||
+        folder.directory !== route?.scope.directory
+      )
+        return surfaceSettings(folder.latest);
       return surfaceSettings(snapshot() ?? folder.latest, route?.preview());
     },
     terminalWidth: () => 66,
     isChildSession: () => !!sessions.Routed()?.parentId,
-    allFailKey: () => route?.scope.directory ?? "",
+    allFailKey: () =>
+      route ? targetServer(route.scope.server) + ":" + (route.scope.directory ?? "") : "",
     show({ title, message, variant, duration }, _lines, input) {
       if (!route) return;
       show(
@@ -333,7 +338,13 @@ export function createWindowToasts(ctx: RuneContext) {
       active: () => boolean,
       preview: SettingsState["preview"],
     ) {
-      route = { folder: { directory: scope.directory }, scope, quota, active, preview };
+      route = {
+        folder: { server: targetServer(scope.server), directory: scope.directory },
+        scope,
+        quota,
+        active,
+        preview,
+      };
       const { directory } = scope;
       const stop = listenForTurns(
         (type, handler) =>
@@ -356,7 +367,7 @@ export function createWindowToasts(ctx: RuneContext) {
         waiting.clear();
       };
     },
-    dispose() {
+    clearActive() {
       toasts.cancel();
       for (const dismiss of pending) dismiss();
       pending.clear();

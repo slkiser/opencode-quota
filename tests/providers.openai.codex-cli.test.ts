@@ -233,15 +233,81 @@ describe("OpenAI quota from the Codex CLI sign-in", () => {
     expect(new Set(fetched.rows.map((row) => row.account))).toEqual(new Set(["Codex CLI"]));
   });
 
-  it("keeps a user's alias next to the Codex CLI source", async () => {
+  it.each([
+    ["plus", "Plus"],
+    ["edu_pro", "Edu Pro"],
+    ["promax", "Pro (Max)"],
+  ])("keeps a user's alias next to the Codex CLI source for %s", async (plan, label) => {
     codexHome({ access_token: "cli-token", account_id: "acct-cli" });
-    fakeHttp(() => usageReply());
+    fakeHttp(() => ({ ...usageReply(), plan_type: plan }));
 
     const fetched = await fetchRows([{ ...sharingRow(accountToken("acct-cli")), label: "Work" }]);
 
     expect(new Set(fetched.rows.map((row) => row.account))).toEqual(
-      new Set(["Work (Codex CLI, Plus)"]),
+      new Set([`Work (Codex CLI, ${label})`]),
     );
+  });
+
+  it.each([
+    { alias: "a".repeat(53), plan: "sci_plus", expected: "Academic Researchers Plus" },
+    { alias: "a".repeat(71), plan: "edu_pro", expected: "Edu Pro" },
+    { alias: "😀".repeat(80), plan: "plus", expected: "Plus" },
+    { alias: "😀".repeat(81), plan: "plus", expected: "Plus" },
+    { alias: "", plan: "x".repeat(120), expected: `Codex CLI, ${"x".repeat(68)}` },
+  ])("bounds composed OpenAI account names for $plan", async ({ alias, plan, expected }) => {
+    codexHome({ access_token: "cli-token", account_id: "acct-cli" });
+    fakeHttp(() => ({ ...usageReply(), plan_type: plan }));
+
+    const fetched = await fetchRows([
+      { ...sharingRow(accountToken("acct-cli")), label: alias ? alias : "OpenAI" },
+    ]);
+
+    expect(fetched.rows).toHaveLength(2);
+    const account = fetched.rows[0]?.account ?? "";
+    expect([...account].length).toBeLessThanOrEqual(80);
+    expect(account).toContain(expected);
+    expect(account).toContain("Codex CLI");
+  });
+
+  it("retains a long alias and source while truncating the alias first", async () => {
+    const alias = "Work".repeat(30);
+    codexHome({ access_token: "cli-token", account_id: "acct-cli" });
+    fakeHttp(() => ({ ...usageReply(), plan_type: "sci_plus" }));
+
+    const fetched = await fetchRows([{ ...sharingRow(accountToken("acct-cli")), label: alias }]);
+
+    expect(fetched.rows).toHaveLength(2);
+    const account = fetched.rows[0]?.account ?? "";
+    expect(account).toBe(`${alias.slice(0, 41)} (Codex CLI, Academic Researchers Plus)`);
+    expect(fetched.rows[0]?.accountWithoutPlan).toBe(`${alias.slice(0, 68)} (Codex CLI)`);
+    expect([...account].length).toBe(80);
+  });
+
+  it("drops an oversized alias cleanly when no plan is reported", async () => {
+    const alias = "Work".repeat(30);
+    codexHome({ access_token: "cli-token", account_id: "acct-cli" });
+    fakeHttp(() => ({ ...usageReply(), plan_type: undefined }));
+
+    const fetched = await fetchRows([{ ...sharingRow(accountToken("acct-cli")), label: alias }]);
+
+    const account = fetched.rows[0]?.account ?? "";
+    expect(account).toBe(`${alias.slice(0, 68)} (Codex CLI)`);
+    expect(account).not.toMatch(/^ \(/u);
+    expect(account).not.toContain("  ");
+    expect(Array.from(account)).toHaveLength(80);
+  });
+
+  it("drops the alias cleanly when a Codex CLI plan leaves no room", async () => {
+    codexHome({ access_token: "cli-token", account_id: "acct-cli" });
+    fakeHttp(() => ({ ...usageReply(), plan_type: "x".repeat(80) }));
+
+    const fetched = await fetchRows([{ ...sharingRow(accountToken("acct-cli")), label: "Work" }]);
+
+    const account = fetched.rows[0]?.account ?? "";
+    expect(account).toBe(`Codex CLI, ${"x".repeat(69)}`);
+    expect(account).not.toContain("(");
+    expect(account).not.toContain("  ");
+    expect(Array.from(account)).toHaveLength(80);
   });
 
   it("names the command that renews a rejected CLI sign-in", async () => {

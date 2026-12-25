@@ -18,6 +18,7 @@ import {
   LOW_CACHE_MARK,
   percentWord,
   roundedBar,
+  rowValueText,
   sessionTokensText,
   shownEvenLeft,
   shownPercent,
@@ -525,6 +526,13 @@ function statusName(input: StatusInput, group: Group): string {
   return accounts > 1 ? group.title : compactName(group);
 }
 
+function resetCount(group: Group, separator: string): Segment[] {
+  const resets = group.rows.find(({ row }) => row.id === "openai.reset_credits");
+  return resets?.row.amount
+    ? [{ text: `${separator}${resets.label} ${rowValueText(resets.row)}`, role: "value" }]
+    : [];
+}
+
 /**
  * One provider's status line segment at a level of detail (without the separator). When the
  * last check failed, the error's words take the place of the reset time next to the rows kept
@@ -537,6 +545,9 @@ function statusSegment(input: StatusInput, group: Group, level: StatusLevel): Li
   const name: Segment = { text: statusName(input, group), role: "statusName", percent };
   if (!picked || percent === undefined) {
     const error = errorWords(group, nowMs);
+    if (picked?.id === "openai.reset_credits" && !error) {
+      return { id: group.id, segments: [name, ...resetCount(group, layout.separator)] };
+    }
     if (retainedStatusBalance(picked, error))
       return {
         id: group.id,
@@ -571,6 +582,7 @@ function statusSegment(input: StatusInput, group: Group, level: StatusLevel): Li
           : []),
         { text: ` ${picked.value}`, role: "percent", percent },
         ...(after ? [after] : []),
+        ...resetCount(group, layout.separator),
         ...(picked.pace ? [{ text: ` (${picked.pace.words})`, role: "warning" as const }] : []),
       ],
       picked.paceLevel,
@@ -684,6 +696,7 @@ export function bigStatusLine(input: StatusInput, width?: number): Line | undefi
       ...barSegments(input.layout.bar, percent, 10, picked.evenLeft, input.words),
       { text: ` ${picked.value}`, role: "percent", percent },
       ...(after ? [after] : []),
+      ...resetCount(group, input.layout.separator),
       ...(picked.pace ? [{ text: ` · ${picked.pace.words}`, role: "warning" as const }] : []),
     ],
     picked.paceLevel,
@@ -693,6 +706,7 @@ export function bigStatusLine(input: StatusInput, width?: number): Line | undefi
 
 /** The name column of plain lines: the provider and the row's label. */
 const PLAIN_NAME_WIDTH = 19;
+const PLAIN_NAME_MAX = 48;
 
 /**
  * §4.4: plain text: per provider, one line per visible row, then a line for its error or
@@ -710,8 +724,20 @@ export function plainLines(params: {
   const pace = params.runsOut ? "runsOut" : undefined;
   const place: Place = { words, nowMs, names: "label", percent: "words", pace };
   const lines = groupFacts(params.groups, place).flatMap(({ group, rows }) => {
+    // Leave room for the window after a plan or alias, even when the title needs clipping.
+    let title = group.title;
+    let width = PLAIN_NAME_WIDTH;
+    if (group.account) {
+      const labelWidth = Math.min(
+        PLAIN_NAME_WIDTH,
+        Math.max(0, ...rows.map((row) => columnsOf(row.name))),
+      );
+      const titleWidth = Math.min(columnsOf(title), PLAIN_NAME_MAX - 1 - labelWidth);
+      title = fit(title, titleWidth);
+      width = Math.max(width, titleWidth + 1 + labelWidth);
+    }
     const texts = rows.map((row) => {
-      const name = fit(`${group.title} ${row.name}`, PLAIN_NAME_WIDTH);
+      const name = fit(`${title} ${row.name}`, width);
       if (row.percent === undefined) return `${name} ${row.value}`.trimEnd();
       const percent = joinsPercent(row.reset)
         ? `${row.value}${row.reset}`
@@ -720,7 +746,7 @@ export function plainLines(params: {
       return row.pace ? `${line}  ${row.pace.words}` : line;
     });
     const state = groupState(group, nowMs);
-    return state ? [...texts, `${fit(group.title, PLAIN_NAME_WIDTH)} ${state.text}`] : texts;
+    return state ? [...texts, `${fit(group.title, width)} ${state.text}`] : texts;
   });
   return params.sessionTokens
     ? [...lines, `Session  ${sessionTokensText(params.sessionTokens)}`]
@@ -961,8 +987,16 @@ function surfaceInput(
   settings: SurfaceSettings,
   nowMs: number,
 ) {
+  const resets =
+    surface === "toast"
+      ? undefined
+      : {
+          format: settings[surface === "collapsed" ? "sidebar" : surface].resetCredits,
+          separator: settings.layout.separator,
+          nowMs,
+        };
   return {
-    groups: visibleGroups(snapshot, settings, surface, settings.words),
+    groups: visibleGroups(snapshot, settings, surface, settings.words, resets),
     layout: settings.layout,
     words: settings.words,
     nowMs,

@@ -26,8 +26,8 @@ import {
   type ScrollBoxRenderable,
   TextAttributes,
 } from "@opentui/core";
-import { type JSX, useTerminalDimensions } from "@opentui/solid";
-import { createMemo, createSignal, Show } from "solid-js";
+import type { JSX } from "@opentui/solid";
+import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import {
   DEFAULT_USAGE_RANGE,
   USAGE_RANGES,
@@ -236,6 +236,18 @@ export function Option(props: {
   );
 }
 
+/**
+ * The renderer's size, updated on resize. OpenCode 2.6.7 no longer gives plugins
+ * `useTerminalDimensions` from `@opentui/solid`, so read the renderer handed to the plugin.
+ */
+function terminalDimensions(renderer: WindowHost["renderer"]) {
+  const [size, setSize] = createSignal({ width: renderer.width, height: renderer.height });
+  const onResize = () => setSize({ width: renderer.width, height: renderer.height });
+  renderer.on("resize", onResize);
+  onCleanup(() => renderer.off("resize", onResize));
+  return size;
+}
+
 /** The model detail popup, in OpenCode's dialog: scrolls with ↑↓, closes with esc. */
 function ModelDetail(props: {
   api: WindowHost;
@@ -244,7 +256,7 @@ function ModelDetail(props: {
   mode: UsageMode;
 }): JSX.Element {
   const theme = () => props.api.theme as UsageTheme;
-  const dimensions = useTerminalDimensions();
+  const dimensions = terminalDimensions(props.api.renderer);
   // The dialog is its size's width, at most the terminal's minus 2, inside this box's paddings
   // (2 + 2). The lines below the title leave a column for the scrollbar; the title leaves room
   // for " esc".

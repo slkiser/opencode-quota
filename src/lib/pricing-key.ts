@@ -19,7 +19,7 @@ import {
   listProvidersForModelId,
   lookupBaselineCost,
 } from "./modelsdev-pricing.js";
-import type { ConfiguredUsagePrices, ConfiguredUsageRate } from "./opencode-usage-pricing.js";
+import type { ConfiguredUsagePrices } from "./opencode-usage-pricing.js";
 import type { TokenBuckets } from "./token-buckets.js";
 
 type PricedKey = {
@@ -525,22 +525,23 @@ function pricedMessage(key: PricedKey, rates: CostBuckets, tokens: TokenBuckets)
 }
 
 /** Largest strictly exceeded context tier, or the first base rate; equal tiers keep order. */
-function configuredRate(
-  rates: readonly ConfiguredUsageRate[],
+function contextRate<T>(
+  rates: readonly T[],
   promptTokens: number,
-): ConfiguredUsageRate | undefined {
-  if (rates.length === 0) return undefined;
-  let rate = rates.find((candidate) => candidate.context === undefined);
-  for (const candidate of rates) {
-    if (
-      candidate.context !== undefined &&
-      promptTokens > candidate.context &&
-      (rate?.context === undefined || candidate.context > rate.context)
-    ) {
-      rate = candidate;
+  threshold: (rate: T) => number | undefined,
+): T | undefined {
+  let selected: T | undefined;
+  let largest: number | undefined;
+  for (const rate of rates) {
+    const size = threshold(rate);
+    if (size === undefined) {
+      selected ??= rate;
+    } else if (promptTokens > size && (largest === undefined || size > largest)) {
+      selected = rate;
+      largest = size;
     }
   }
-  return rate;
+  return selected;
 }
 
 /**
@@ -567,16 +568,19 @@ export function priceMessage(
     if (models && Object.hasOwn(models, source.modelID)) {
       const rates = models[source.modelID]!;
       const key = { provider: source.providerID, model: source.modelID };
-      const rate = configuredRate(rates, promptTokens);
+      const rate = contextRate(rates, promptTokens, (candidate) => candidate.context);
       return rate ? pricedMessage(key, rate, tokens) : { kind: "unpriced", key };
     }
     const connected = options.connectedPrices;
     if (connected && !isCursorSource(source) && Object.hasOwn(connected, source.providerID)) {
       const prices = connected[source.providerID]!;
       if (Object.hasOwn(prices, source.modelID)) {
+        const base = prices[source.modelID]!;
+        const tier =
+          base.tiers && contextRate(base.tiers, promptTokens, (candidate) => candidate.tier.size);
         return pricedMessage(
           { provider: source.providerID, model: source.modelID },
-          prices[source.modelID]!,
+          tier ?? base,
           tokens,
         );
       }

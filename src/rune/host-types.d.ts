@@ -2,19 +2,25 @@
 export type RuneConnection = { Disconnect(): void };
 export type RuneSignal<T = void> = { Connect(callback: (value: T) => void): RuneConnection };
 export type RuneSession = { id: string; directory: string; serverId: string; parentId?: string };
-export type RuneEvent = { type: string; serverId: string; directory?: string; data: unknown };
+export type RuneEvent = {
+  type: string;
+  serverId: string;
+  server?: string;
+  directory?: string;
+  data: unknown;
+};
 export type RuneServer = {
   RpcAsync(
     id: string,
     method: string,
     input: unknown,
     options: {
-      server: "local";
+      server?: string;
       directory?: string;
       timeout: number;
     },
   ): Promise<{ ok: boolean; status: number; json?: unknown; error?: string }>;
-  OnEvent(prefix: string, options: { server: "local" }): RuneSignal<RuneEvent>;
+  OnEvent(prefix: string, options: { server?: string }): RuneSignal<RuneEvent>;
   Connected: RuneSignal<boolean>;
 };
 export type RuneContribution = { Refresh(): void; Withdraw(): void };
@@ -172,7 +178,7 @@ export type RuneServices = {
   App: { VisibilityChanged?: RuneSignal<boolean> };
   Composer: { Directory(): string };
   Server: RuneServer;
-  Servers: { Current(): string | null };
+  Servers: { Current(): string | null; Changed?: RuneSignal<[]> };
   Sessions: {
     Routed(): RuneSession | null;
     RoutedChanged: RuneSignal<RuneSession | undefined>;

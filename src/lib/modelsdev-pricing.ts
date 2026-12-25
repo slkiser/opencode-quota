@@ -40,7 +40,10 @@ export type CostBuckets = {
   reasoning?: number;
 };
 
-export type ConnectedUsagePrices = Readonly<Record<string, Readonly<Record<string, CostBuckets>>>>;
+type ContextCost = CostBuckets & { tier: { type: "context"; size: number } };
+type ModelCost = CostBuckets & { tiers?: readonly ContextCost[] };
+
+export type ConnectedUsagePrices = Readonly<Record<string, Readonly<Record<string, ModelCost>>>>;
 
 type PricingSnapshot = {
   _meta: {
@@ -48,10 +51,12 @@ type PricingSnapshot = {
     generatedAt: number;
     /** The full catalog was checked, including providers without any prices. */
     checkedConnected?: boolean;
+    /** Connected prices were fetched with support for context tiers. */
+    connectedTiers?: boolean;
     providers: string[];
     units: string;
   };
-  providers: Record<string, Record<string, CostBuckets>>;
+  providers: Record<string, Record<string, ModelCost>>;
 };
 
 interface PricingRefreshStateV1 {
@@ -164,6 +169,31 @@ function pickCosts(raw: unknown, keys: readonly (keyof CostBuckets)[]): CostBuck
   return Object.keys(picked).length > 0 ? picked : null;
 }
 
+/** Keep the catalog's exact context thresholds for connected Usage, including on cache reload. */
+function withContextTiers(base: CostBuckets, raw: unknown): ModelCost {
+  const entries = asRecord(raw)?.tiers;
+  if (!Array.isArray(entries)) return base;
+
+  const tiers: ContextCost[] = [];
+  for (const entry of entries) {
+    const prices = asRecord(entry);
+    const tier = asRecord(prices?.tier);
+    const size = tier?.size;
+    if (!prices || tier?.type !== "context") continue;
+    if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 0) continue;
+
+    const rates = pickCosts(prices, API_COST_KEYS);
+    if (rates?.input === undefined || rates.output === undefined) continue;
+    // Missing cache prices inherit the base. A malformed price invalidates only this tier.
+    const invalid = API_COST_KEYS.some(
+      (key) => Object.hasOwn(prices, key) && (rates[key] === undefined || rates[key] < 0),
+    );
+    if (invalid) continue;
+    tiers.push({ ...base, ...rates, tier: { type: "context", size } });
+  }
+  return tiers.length ? { ...base, tiers } : base;
+}
+
 function withProviders(
   meta: Omit<PricingSnapshot["_meta"], "providers">,
   providers: PricingSnapshot["providers"],
@@ -176,14 +206,17 @@ function withProviders(
 function makeSnapshot(
   meta: Omit<PricingSnapshot["_meta"], "providers">,
   modelsByProvider: Array<[providerId: string, models: unknown]>,
-  costOf: (model: unknown) => CostBuckets | null,
+  costOf: (model: unknown) => unknown,
+  keys: readonly (keyof CostBuckets)[],
 ): PricingSnapshot {
   const providers: PricingSnapshot["providers"] = Object.create(null);
   for (const [providerId, modelsRaw] of modelsByProvider) {
-    const models: Record<string, CostBuckets> = Object.create(null);
+    const connected = !DEFAULT_MODELSDEV_PROVIDERS.includes(providerId);
+    const models: Record<string, ModelCost> = Object.create(null);
     for (const [modelId, model] of Object.entries(asRecord(modelsRaw) ?? {})) {
-      const cost = costOf(model);
-      if (cost) models[modelId] = cost;
+      const raw = costOf(model);
+      const base = pickCosts(raw, keys);
+      if (base) models[modelId] = connected ? withContextTiers(base, raw) : base;
     }
     if (Object.keys(models).length > 0) providers[providerId] = sortByKey(models);
   }
@@ -201,10 +234,12 @@ function normalizeSnapshot(raw: unknown): PricingSnapshot | null {
       source: typeof meta.source === "string" && meta.source ? meta.source : SOURCE_URL,
       generatedAt: Math.trunc(generatedAt),
       ...(meta.checkedConnected === true ? { checkedConnected: true } : {}),
+      ...(meta.connectedTiers === true ? { connectedTiers: true } : {}),
       units: typeof meta.units === "string" && meta.units ? meta.units : UNITS,
     },
     Object.entries(providers),
-    (model) => pickCosts(model, SNAPSHOT_COST_KEYS),
+    (model) => model,
+    SNAPSHOT_COST_KEYS,
   );
 }
 
@@ -217,7 +252,8 @@ function buildSnapshotFromApi(
   return makeSnapshot(
     { source: SOURCE_URL, generatedAt, units: UNITS },
     providerIds.map((providerID) => [providerID, asRecord(api[providerID])?.models]),
-    (model) => pickCosts(asRecord(model)?.cost, API_COST_KEYS),
+    (model) => asRecord(model)?.cost,
+    API_COST_KEYS,
   );
 }
 
@@ -240,7 +276,7 @@ function keepRetiredModels(
     ...DEFAULT_MODELSDEV_PROVIDERS,
     ...previous.flatMap((snapshot) => Object.keys(snapshot?.providers ?? {})),
   ])) {
-    const models: Record<string, CostBuckets> = Object.assign(
+    const models: Record<string, ModelCost> = Object.assign(
       Object.create(null),
       providers[providerID],
     );
@@ -410,10 +446,14 @@ async function refresh(force: boolean): Promise<RefreshResult> {
   // A successful connected-provider download also caches negative answers until the
   // list expires. A private model or provider may never appear in the public catalog.
   const stale = listHealth(list.snapshot._meta.generatedAt, nowMs).stale;
-  if (!force && !stale && list.snapshot._meta.checkedConnected) {
+  const refreshConnected = pricingSettings().refreshConnectedProviders;
+  // A 304 would keep a downloaded list from before context tiers were saved.
+  const needsTiers =
+    refreshConnected && list.source === "runtime" && !list.snapshot._meta.connectedTiers;
+  if (!force && !stale && !needsTiers && list.snapshot._meta.checkedConnected) {
     return { updated: false, reason: "fresh" };
   }
-  const connected = pricingSettings().refreshConnectedProviders
+  const connected = refreshConnected
     ? await PROVIDER_BINDINGS.at(-1)
         ?.current()
         .catch(() => undefined)
@@ -423,7 +463,8 @@ async function refresh(force: boolean): Promise<RefreshResult> {
   ];
   const missing =
     connected &&
-    (connected.missingModels ||
+    (needsTiers ||
+      connected.missingModels ||
       connected.providerIds.some((id) => !Object.hasOwn(list.snapshot.providers, id)));
   if (!force && PROCESS_REFRESH_CHECKED && !missing) {
     return { updated: false, reason: "already_checked_this_process" };
@@ -463,7 +504,10 @@ async function refresh(force: boolean): Promise<RefreshResult> {
       }
       snapshot = keepRetiredModels(fresh, [runtimeBefore, bundled]);
     }
-    if (connected && fetched.kind === "success") snapshot._meta.checkedConnected = true;
+    if (connected && fetched.kind === "success") {
+      snapshot._meta.checkedConnected = true;
+      snapshot._meta.connectedTiers = true;
+    }
     await writeJsonAtomic(paths.snapshot, snapshot, { trailingNewline: true });
     LOADED = chooseList(selection);
     next = {

@@ -147,6 +147,8 @@ export type LoginFetch = {
   empty?: true;
   rows: ProviderRow[];
   errors: FetchError[];
+  /** A literal account label when the provider must bound a composed name. */
+  accountLabel?: string;
   /** The name of a login without an alias of its own, for example "Copilot (pro)". */
   fallbackName?: string;
 } | null;
@@ -180,6 +182,7 @@ export async function fetchEachLogin<Login extends { row: CredentialRow }>(param
         name: names[index] ?? params.providerName,
         login: row.id,
         ...(result.empty ? { empty: result.empty } : {}),
+        ...(result.accountLabel ? { accountLabel: result.accountLabel } : {}),
         rows: result.rows,
         errors: result.errors,
       },

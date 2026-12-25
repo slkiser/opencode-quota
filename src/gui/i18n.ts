@@ -9,6 +9,7 @@ export const en = {
   "window.title": "OpenCode Quota",
   "window.loading": "Asking the server for quota…",
   "window.unavailable": "OpenCode Quota's server plugin is not loaded on this server.",
+  "window.offline": "This server is offline. Quota will return when it reconnects.",
   "window.error": "Could not load quota: {{message}}",
   "window.refresh": "Check providers now",
 
@@ -282,6 +283,9 @@ export const en = {
   "setting.words.detail": "Extra rows",
   "setting.words.detail.description": "Include code review and extra usage rows.",
   "setting.words.onlyCurrentModel": "Only the current model's providers",
+  "setting.words.customProviderPrefix": "Custom providers prefix",
+  "setting.words.customProviderPrefix.description":
+    "Show 'Custom providers (...)' when several custom sources appear. Off keeps it only for name clashes or partial errors.",
   "setting.words.sessionTokens": "Session tokens count",
   "setting.providers.cursor.plan": "Cursor plan",
   "setting.providers.cursor.plan.description": "Shows included API budget as %.",
@@ -294,6 +298,9 @@ export const en = {
   "setting.providers.opencode.monthlyLimitUsd.description":
     "Monthly USD. Blank uses Console budget.",
   "setting.providers.openai.codexCliSource": "OpenAI Codex CLI quota",
+  "setting.providers.openai.resetCredits": "OpenAI rate limit resets",
+  "setting.providers.openai.resetCredits.description":
+    "Show available manual resets. Checks expiration dates when resets remain.",
   "setting.providers.openai.codexCliSource.description":
     "Reads Codex CLI login for ChatGPT. Multiple OpenAI logins require an account match.",
   "setting.providers.checking.minIntervalMs": "Check for new numbers",

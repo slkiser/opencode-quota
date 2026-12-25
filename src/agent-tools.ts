@@ -10,7 +10,13 @@
  * on. Every answer is cleaned in one place: each key the plugin can read, and anything in a
  * known key format, is replaced before the agent sees it.
  */
-import { looksSecret, REDACTED, redactJson, secretValuesRedactor } from "./core/redact.js";
+import {
+  isLikelySecretVariable,
+  looksSecret,
+  REDACTED,
+  redactJson,
+  secretValuesRedactor,
+} from "./core/redact.js";
 import { rowsFromProviderResult } from "./core/rows.js";
 import { getProviderConfigSettings } from "./lib/api-key-resolver.js";
 import { resolveEnvTemplate } from "./lib/env-template.js";
@@ -101,9 +107,6 @@ const NAME_FIELDS: ReadonlySet<string> = new Set([
 /** The validator's rule for an environment variable name, the only thing apiKeyEnv holds. */
 const VARIABLE_NAME = /^[A-Z_][A-Z0-9_]*$/;
 
-/** Environment variables whose values the answers never show: the names keys go by. */
-const KEY_VARIABLE_NAME = /API_?KEY|TOKEN|SECRET|PASSW|COOKIE|CREDENTIAL/i;
-
 /**
  * True when a value holds a string, or a property name, that looks like a secret. Property names
  * are checked like ids (a pricingModelMap is keyed by model ids).
@@ -159,7 +162,7 @@ async function credentialValues(host: QuotaAgentToolsHost): Promise<string[]> {
       providerId: definition.providerId,
     }));
   const variables = new Set(
-    Object.keys(process.env).filter((name) => KEY_VARIABLE_NAME.test(name)),
+    Object.keys(process.env).filter((name) => isLikelySecretVariable(name, process.env[name])),
   );
   for (const { variable } of sources) {
     if (typeof variable === "string") variables.add(variable);

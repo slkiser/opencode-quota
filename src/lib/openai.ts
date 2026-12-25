@@ -5,11 +5,12 @@
  * https://chatgpt.com/backend-api/wham/usage
  */
 
+import { isIsoTime } from "../core/validate.js";
 import type { CodexCliAuth } from "./codex-cli-auth.js";
 import { sanitizeDisplayText } from "./display-sanitize.js";
 import type { FixedWindowProjectionEvidence } from "./entries.js";
 import { clampPercent } from "./format-utils.js";
-import { failureFacts, requestJson } from "./http.js";
+import { failureFacts, requestJson, REQUEST_TIMEOUT_MS } from "./http.js";
 import { finiteNumber, isRecord } from "./json-guards.js";
 import {
   activeCredentialRows,
@@ -26,11 +27,12 @@ import {
 import type { QuotaError } from "./types.js";
 
 interface OpenAIUsageResponse {
-  plan_type: string;
+  plan_type?: unknown;
   rate_limit: { primary_window?: unknown; secondary_window?: unknown } | null;
   code_review_rate_limit?: { primary_window?: unknown } | null;
   spend_control?: { individual_limit?: unknown } | null;
   credits?: unknown;
+  rate_limit_reset_credits?: { available_count?: unknown };
 }
 
 interface JwtPayload {
@@ -146,13 +148,24 @@ function parseRateLimitWindow(
   return { kind, value };
 }
 
-function derivePlanLabel(planType: string | undefined): string {
-  const normalized = (planType ?? "").trim().toLowerCase();
-  if (normalized === "team" || normalized === "business") return "OpenAI (Business)";
-  if (normalized.includes("pro")) return "OpenAI (Pro)";
-  if (normalized.includes("plus")) return "OpenAI (Plus)";
-  if (planType) return `OpenAI (${planType})`;
-  return "OpenAI";
+// Match whole Codex plan ids: workspace plans can also contain "pro" or "plus".
+const PLAN_LABELS = new Map([
+  ["team", "Business"],
+  ["business", "Business"],
+  ["plus", "Plus"],
+  ["pro", "Pro"],
+  ["prolite", "Pro"],
+  ["promax", "Pro (Max)"],
+  ["edu_pro", "Edu Pro"],
+  ["edu_plus", "Edu Plus"],
+  ["sci_plus", "Academic Researchers Plus"],
+  ["self_serve_business_prolite", "Self Serve Business ProLite"],
+]);
+
+function derivePlanLabel(planType: unknown): string {
+  const plan = typeof planType === "string" ? planType.trim() : "";
+  if (!plan) return "OpenAI";
+  return `OpenAI (${PLAN_LABELS.get(plan.toLowerCase()) ?? plan})`;
 }
 
 const OPENAI_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
@@ -179,7 +192,13 @@ function parseCredits(value: unknown): OpenAICredits | undefined {
 }
 
 export type OpenAIResult =
-  | { success: true; label: string; windows: OpenAIWindows; credits?: OpenAICredits }
+  | {
+      success: true;
+      label: string;
+      windows: OpenAIWindows;
+      credits?: OpenAICredits;
+      resets?: { count: number; expiries: string[] };
+    }
   | QuotaError;
 
 /** A stored OpenAI login: one OpenCode could not return, or one with an access token. */
@@ -318,7 +337,7 @@ function openAIErrorCode(body: string): string | undefined {
   }
 }
 
-function parseUsageResponse(data: OpenAIUsageResponse): OpenAIResult {
+function parseUsageResponse(data: OpenAIUsageResponse, showResets?: boolean): OpenAIResult {
   const observedAtMs = Date.now();
   const windows: OpenAIWindows = {};
   // Two windows of the same duration that disagree are both dropped instead of guessing.
@@ -349,7 +368,12 @@ function parseUsageResponse(data: OpenAIUsageResponse): OpenAIResult {
   if (codeReview) windows.codeReview = codeReview;
 
   const credits = parseCredits(data.credits);
-  if (Object.keys(windows).length === 0 && credits === undefined) {
+  const count = showResets ? data.rate_limit_reset_credits?.available_count : undefined;
+  const resets =
+    typeof count === "number" && Number.isSafeInteger(count) && count >= 0
+      ? { count, expiries: [] }
+      : undefined;
+  if (Object.keys(windows).length === 0 && credits === undefined && !resets) {
     return { success: false, error: "No quota data" };
   }
 
@@ -358,11 +382,34 @@ function parseUsageResponse(data: OpenAIUsageResponse): OpenAIResult {
     label: derivePlanLabel(data.plan_type),
     windows,
     ...(credits ? { credits } : {}),
+    ...(resets ? { resets } : {}),
   };
+}
+
+async function resetExpiries(
+  headers: Record<string, string>,
+  secrets: (string | undefined)[],
+  timeoutMs: number,
+) {
+  const reply = await requestJson("https://chatgpt.com/backend-api/wham/rate-limit-reset-credits", {
+    headers,
+    secrets,
+    timeoutMs,
+  });
+  if (!reply.ok || !isRecord(reply.json) || !Array.isArray(reply.json.credits)) return [];
+  const dates: string[] = [];
+  for (const credit of reply.json.credits) {
+    if (!isRecord(credit) || credit.status !== "available" || !isIsoTime(credit.expires_at))
+      continue;
+    const ms = Date.parse(credit.expires_at);
+    if (ms > Date.now()) dates.push(new Date(ms).toISOString());
+  }
+  return dates.sort();
 }
 
 export async function queryOpenAIQuota(options: {
   auth: OpenAIOAuthLogin;
+  showResets?: boolean;
   requestTimeoutMs?: number;
   loginLabel?: string;
 }): Promise<OpenAIResult> {
@@ -391,9 +438,11 @@ export async function queryOpenAIQuota(options: {
     "User-Agent": "OpenCode-Quota-Toast/1.0",
     ...(auth.accountId ? { "ChatGPT-Account-Id": auth.accountId } : {}),
   };
+  const deadline = Date.now() + (options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS);
+  const secrets = [auth.accessToken, auth.accountId];
   const reply = await requestJson(OPENAI_USAGE_URL, {
     headers,
-    secrets: [auth.accessToken, auth.accountId],
+    secrets,
     timeoutMs: options.requestTimeoutMs,
   });
   if (!reply.ok) {
@@ -408,7 +457,12 @@ export async function queryOpenAIQuota(options: {
     };
   }
   try {
-    return parseUsageResponse(reply.json as OpenAIUsageResponse);
+    const result = parseUsageResponse(reply.json as OpenAIUsageResponse, options.showResets);
+    const remaining = deadline - Date.now() - 100;
+    if (result.success && result.resets?.count && remaining > 0) {
+      result.resets.expiries = await resetExpiries(headers, secrets, remaining).catch(() => []);
+    }
+    return result;
   } catch (err) {
     return {
       success: false,

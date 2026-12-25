@@ -5,7 +5,7 @@ import { createHostSignalFactory } from "../lib/signal.js";
 import { createEditors } from "./controls.js";
 import { createDialog } from "./dialog.js";
 import type { RuneSession, RuneContribution, RuneProps, RuneContext } from "./host-types.js";
-import { localClient, localEvents, type Scope } from "./rpc-transport.js";
+import { localClient, localEvents, targetServer, type Scope } from "./rpc-transport.js";
 import { createSettingsPageState } from "./settings-state.js";
 import { registerSettings } from "./settings.js";
 import { createSideWidth } from "./side-width.js";
@@ -15,23 +15,15 @@ const plugin: {
   defineWindow(setup: (ctx: RuneContext) => void): object;
 } = require("@opencode/plugin");
 
-// Window slots expose the raw server key, while services normally call it "local".
-function isLocal(key: string | null | undefined) {
-  return key == null || key === "local" || key === "sidecar";
-}
-
-function routeKey(session: RuneSession | null) {
-  return session ? JSON.stringify([session.serverId, session.directory, session.id]) : "home";
-}
-
 type WindowState =
   | { state: "offline" | "disposed" }
   | {
-      state: "watching";
+      state: "watching" | "unavailable";
       key: string;
-      toasts: ReturnType<typeof createWindowToasts>;
+      server: string;
       read(): Screen;
       stop(): void;
+      offline(): void;
     };
 
 export default plugin.defineWindow((ctx) => {
@@ -43,8 +35,15 @@ export default plugin.defineWindow((ctx) => {
   const theme = ctx.GetService("Theme");
   const dialog = ctx.GetService("Dialog");
   const listen = localEvents(server);
+  const toasts = createWindowToasts(ctx);
   let windowState: WindowState = { state: "offline" };
-  let localDirectory: string | undefined;
+  function routeKey(session: RuneSession | null) {
+    if (session)
+      return JSON.stringify([targetServer(session.serverId), session.directory, session.id]);
+    const server = targetServer(servers.Current());
+    const composerDirectory = ctx.GetService("Composer")?.Directory() || undefined;
+    return JSON.stringify(["home", server, composerDirectory ?? null]);
+  }
   let version = 0;
   const contributions: RuneContribution[] = [];
   function invalidate() {
@@ -55,11 +54,12 @@ export default plugin.defineWindow((ctx) => {
   const dialogEditors = createEditors(ctx, invalidate);
   const settingsEditors = createEditors(ctx, invalidate);
   function current(props?: RuneProps) {
-    if (windowState.state !== "watching") return;
+    if (windowState.state !== "watching" && windowState.state !== "unavailable") return;
     const session = sessions.Routed();
     if (routeKey(session) !== windowState.key) return;
     if (props) {
-      if (!isLocal(props.server) || !isLocal(session?.serverId)) return;
+      // Local slots may still call the window's own server "sidecar".
+      if (props.server !== undefined && targetServer(props.server) !== windowState.server) return;
       if ((props.sessionId || undefined) !== session?.id) return;
       // Home and draft slots can name a selected project without a routed session.
       if (session && props.directory && props.directory !== session.directory) return;
@@ -73,23 +73,34 @@ export default plugin.defineWindow((ctx) => {
     if (windowState.state === "disposed") return;
     const session = sessions.Routed();
     const key = routeKey(session);
-    const previous = windowState.state === "watching" ? windowState.read() : undefined;
+    const previous =
+      windowState.state === "watching" || windowState.state === "unavailable"
+        ? windowState.read()
+        : undefined;
     const previousTab = previous && dialog.IsOpen("quota") ? previous.dialog.tab() : "limits";
-    const toasts = windowState.state === "watching" ? windowState.toasts : createWindowToasts(ctx);
     if (windowState.state === "watching") windowState.stop();
-    // Settings has no routed session. Keep the local workspace for every RPC, but
-    // stop listening for turns and never attach another session's tokens or model.
-    let scope: Scope = {};
-    if (session && isLocal(session.serverId) && session.directory) {
-      localDirectory = session.directory;
-      scope = { directory: localDirectory, sessionID: session.id };
-    } else if (!session && isLocal(servers.Current())) {
-      localDirectory ??= ctx.GetService("Composer")?.Directory() || undefined;
-      if (localDirectory) scope = { directory: localDirectory };
+    const serverKey = targetServer(session ? session.serverId : servers.Current());
+    let scope: Scope = { server: serverKey };
+    if (session && session.directory) {
+      scope = { server: serverKey, directory: session.directory, sessionID: session.id };
+    } else if (!session) {
+      // Settings drops the routed session but can leave an unrelated draft in Composer.
+      // Keep the local session folder until the selected server or Home draft changes.
+      const keepLocal =
+        serverKey === "local" &&
+        previous?.server === "local" &&
+        (previous.sessionID !== undefined || previous.key === key);
+      const directory = keepLocal ? previous.directory : ctx.GetService("Composer")?.Directory();
+      if (directory) scope = { server: serverKey, directory };
     }
     const { directory, sessionID } = scope;
     const initial =
-      !session && directory && previous?.directory === directory ? previous.snapshot : undefined;
+      !session &&
+      directory &&
+      targetServer(previous?.server) === serverKey &&
+      previous?.directory === directory
+        ? previous.snapshot
+        : undefined;
     let pending = initial && {
       ...initial,
       sessionID: undefined,
@@ -97,6 +108,7 @@ export default plugin.defineWindow((ctx) => {
       currentModelProviderIds: undefined,
       currentModelRowPrefixes: undefined,
     };
+    let offline = false;
     const active = (): boolean => windowState === watch && routeKey(sessions.Routed()) === key;
     const client = localClient(server, listen, scope);
     const quota = createGuiQuota(
@@ -147,6 +159,11 @@ export default plugin.defineWindow((ctx) => {
     let activity: Screen["activity"] = "idle";
     async function refresh() {
       if (!active() || activity === "refreshing") return;
+      // The old watch has stopped polling while its server is offline; retry with a fresh one.
+      if (offline) {
+        connect();
+        return;
+      }
       activity = "refreshing";
       invalidate();
       try {
@@ -158,8 +175,8 @@ export default plugin.defineWindow((ctx) => {
     }
 
     function read(): Screen {
-      const snapshot = quota.snapshot(directory, sessionID) ?? pending;
-      const failure = quota.failure(directory);
+      const snapshot = offline ? undefined : (quota.snapshot(directory, sessionID) ?? pending);
+      const failure = offline ? undefined : quota.failure(directory);
       const common = {
         ...scope,
         key,
@@ -167,7 +184,7 @@ export default plugin.defineWindow((ctx) => {
         dialog: quotaDialog,
         settings: surfaceSettings(snapshot, preferences.preview()),
         testToast(description: string, seconds: number) {
-          if (active()) toasts.test(description, seconds);
+          if (active() && !offline) toasts.test(description, seconds);
         },
         page,
         move,
@@ -183,6 +200,7 @@ export default plugin.defineWindow((ctx) => {
           nextPage = next;
         },
       };
+      if (offline) return { ...common, state: "error", snapshot, message: en["window.offline"] };
       if (failure)
         return {
           ...common,
@@ -197,15 +215,22 @@ export default plugin.defineWindow((ctx) => {
       return { ...common, state: "loading", message: en["window.loading"] };
     }
 
+    let stopped = false;
     const watch: WindowState = {
       state: "watching",
       key,
-      toasts,
+      server: serverKey,
       read,
+      offline() {
+        offline = true;
+      },
       stop() {
+        if (stopped) return;
+        stopped = true;
         side.cancel();
         unwatch();
         stopTurns();
+        toasts.clearActive();
         dialogEditors.detach();
         settingsEditors.detach();
         if (scroll) clearInterval(scroll.timer);
@@ -218,31 +243,42 @@ export default plugin.defineWindow((ctx) => {
   }
 
   function route() {
-    if (windowState.state !== "watching") return;
+    if (windowState.state !== "watching" && windowState.state !== "unavailable") return;
     if (windowState.key !== routeKey(sessions.Routed())) connect();
   }
 
   const connections = [
     sessions.RoutedChanged.Connect(route),
     sessions.Changed.Connect(route),
+    ...(servers.Changed ? [servers.Changed.Connect(route)] : []),
     server.Connected.Connect((online) => {
       // Connected follows the active server, including remote sessions and drafts.
-      if (!isLocal(servers.Current()) || !isLocal(sessions.Routed()?.serverId)) return;
-      if (online) connect();
-      else if (windowState.state === "watching") {
-        windowState.stop();
-        windowState.toasts.dispose();
+      if (windowState.state === "disposed") return;
+      const session = sessions.Routed();
+      const target = targetServer(session ? session.serverId : servers.Current());
+      if (online) {
+        connect();
+        return;
+      }
+      if (windowState.state !== "watching" && windowState.state !== "unavailable") return;
+      if (windowState.key !== routeKey(session) || windowState.server !== target) return;
+      if (windowState.state === "watching") windowState.stop();
+      if (target === "local") {
+        // Keep the existing local disconnect behaviour: hide the surfaces.
         windowState = { state: "offline" };
         invalidate();
+        return;
       }
+      // A remote server can be offline while its session stays open. Stop polling
+      // and clear its figures, but keep an unavailable screen so the user sees why.
+      windowState.offline();
+      windowState.state = "unavailable";
+      invalidate();
     }),
     ctx.Disposing.Connect(() => {
       const previous = windowState;
       windowState = { state: "disposed" };
-      if (previous.state === "watching") {
-        previous.stop();
-        previous.toasts.dispose();
-      }
+      if (previous.state === "watching") previous.stop();
       dialogEditors.dispose();
       settingsEditors.dispose();
       for (const connection of connections) connection.Disconnect();

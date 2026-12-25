@@ -48,7 +48,7 @@ export const PROVIDER_KEYS: Readonly<Record<string, readonly string[]>> = {
     "providers.cursor.billingCycleStartDay",
   ],
   opencode: ["providers.opencode.monthlyLimitUsd"],
-  openai: ["providers.openai.codexCliSource"],
+  openai: ["providers.openai.codexCliSource", "providers.openai.resetCredits"],
 };
 
 const colorKeys = (roles: readonly string[]) => roles.map((role) => `colors.${role}`);
@@ -127,6 +127,7 @@ export const SECTIONS: readonly Section[] = [
       "words.rowNames",
       "words.detail",
       "words.onlyCurrentModel",
+      "words.customProviderPrefix",
       "words.sessionTokens",
     ],
   },

@@ -221,6 +221,15 @@ export function looksSecret(text: string, { isName }: { isName: boolean }): bool
   );
 }
 
+/** A token-related environment flag can share a key's name pattern. Explicit keys bypass this guess. */
+export function isLikelySecretVariable(name: string, value: string | undefined): boolean {
+  return (
+    /API_?KEY|TOKEN|SECRET|PASSW|COOKIE|CREDENTIAL/i.test(name) &&
+    !!value &&
+    !/^(?:0|1|true|false|yes|no|on|off)$/i.test(value.trim())
+  );
+}
+
 /** Secrets this long are replaced anywhere; shorter ones only as a whole token, so no word is cut. */
 const LONG_SECRET_LENGTH = 8;
 

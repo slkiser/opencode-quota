@@ -70,6 +70,8 @@ export type QuotaRow = {
   resetsAt?: string;
   /** ISO time the window started (pace marker and runs-out estimate). */
   windowStartedAt?: string;
+  /** Expirations of available manual resets, earliest first. */
+  resetCreditExpiries?: string[];
 };
 
 export type QuotaErrorCode =

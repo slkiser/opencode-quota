@@ -454,6 +454,119 @@ describe("view text", () => {
     ]);
   });
 
+  it("keeps the prefix for older snapshots and honors Off on collapsed rows and toasts", () => {
+    const data = snapshot([
+      provider("quota-providers", "Custom providers", [
+        row("quota-providers.custom.a.weekly", { account: "Team", percentRemaining: 70 }),
+        row("quota-providers.custom.b.weekly", { account: "Work", percentRemaining: 80 }),
+      ]),
+    ]);
+    const legacy = words();
+    Reflect.deleteProperty(legacy, "customProviderPrefix");
+    expect(visibleGroups(data, display, "sidebar", legacy).map((group) => group.title)).toEqual([
+      "Custom providers (Team)",
+      "Custom providers (Work)",
+    ]);
+
+    const off = words({ customProviderPrefix: false });
+    const collapsed = collapsedLines({
+      ...drawn,
+      words: off,
+      groups: visibleGroups(data, display, "collapsed", off),
+      width: 50,
+      window: {},
+    });
+    const toast = toastLines(
+      toastInput(data, { ...display, words: off }, { nowMs: NOW, width: 50 }),
+    );
+    for (const lines of [collapsed, toast]) {
+      const text = lines.map(lineText).join("\n");
+      expect(text).toContain("Team");
+      expect(text).toContain("Work");
+      expect(text).not.toContain("Custom providers");
+    }
+  });
+
+  it("drops the custom prefix for multiple custom providers when customProviderPrefix is false", () => {
+    const balance = (account: string, key = account) =>
+      row(`quota-providers.custom.${key}.balance`, {
+        account,
+        label: "Balance",
+        text: "$5.00",
+      });
+    const custom = (rows: ReturnType<typeof balance>[], error?: { message: string }) =>
+      provider(
+        "quota-providers",
+        "Custom providers",
+        rows,
+        error ? { error: { code: "provider_error", message: error.message } } : undefined,
+      );
+    const noPrefix = words({ customProviderPrefix: false });
+
+    const many = visibleGroups(
+      snapshot([custom([balance("OpenCode Free", "oc"), balance("TokenHarbor", "th")])]),
+      settings(),
+      "statusLine",
+      noPrefix,
+    );
+    expect(many.map((group) => group.title)).toEqual(["OpenCode Free", "TokenHarbor"]);
+    expect(many.map((group) => group.name)).toEqual(["OpenCode Free", "TokenHarbor"]);
+    expect(many.map((group) => group.account)).toEqual([undefined, undefined]);
+
+    // Default (true) keeps the collective prefix for multiple custom providers.
+    const withPrefix = visibleGroups(
+      snapshot([custom([balance("OpenCode Free", "oc"), balance("TokenHarbor", "th")])]),
+      settings(),
+      "statusLine",
+      words({ customProviderPrefix: true }),
+    );
+    expect(withPrefix.map((group) => group.title)).toEqual([
+      "Custom providers (OpenCode Free)",
+      "Custom providers (TokenHarbor)",
+    ]);
+
+    // Name clash with a built-in provider keeps the heading only on the clashing group.
+    const clashing = visibleGroups(
+      snapshot([CLAUDE, custom([balance("Claude", "c"), balance("TokenHarbor", "th")])]),
+      settings(),
+      "sidebar",
+      noPrefix,
+    );
+    expect(clashing.map((group) => group.title)).toEqual([
+      "Claude",
+      "Custom providers (Claude)",
+      "TokenHarbor",
+    ]);
+
+    // Case-insensitive duplicate custom provider names keep the heading symmetrically on both.
+    const dupes = visibleGroups(
+      snapshot([custom([balance("Team", "team-1"), balance("team", "team-2")])]),
+      settings(),
+      "sidebar",
+      noPrefix,
+    );
+    expect(dupes.map((group) => group.title)).toEqual([
+      "Custom providers (Team)",
+      "Custom providers (team)",
+    ]);
+
+    // A partial failure keeps the heading on the errored group while unwrapping siblings.
+    const partial = visibleGroups(
+      snapshot([
+        custom([balance("OpenCode Free", "oc"), balance("TokenHarbor", "th")], {
+          message: "Provider error 503",
+        }),
+      ]),
+      settings(),
+      "statusLine",
+      noPrefix,
+    );
+    expect(partial.map((group) => group.title)).toEqual([
+      "Custom providers (OpenCode Free)",
+      "TokenHarbor",
+    ]);
+  });
+
   it("draws the expanded sidebar with bars, percents, reset times and session tokens", () => {
     const lines = sidebarLines({
       groups: groups("sidebar"),
@@ -1319,6 +1432,19 @@ describe("view text", () => {
         `${"█".repeat(2)}${"░".repeat(18)}  12% left`,
       ],
     });
+  });
+
+  it.each([
+    ["Academic Researchers Plus", "OpenAI (Academic Researchers Plus)"],
+    ["a".repeat(60), `OpenAI (${"a".repeat(32)}…`],
+  ])("keeps the 5h and weekly labels distinct after %s in plain text", (account, title) => {
+    const openai = provider("openai", "OpenAI", [
+      row("openai.five_hour", { account, label: "5h", window: "five_hour", percentRemaining: 67 }),
+      row("openai.weekly", { account, label: "Weekly", window: "week", percentRemaining: 85 }),
+    ]);
+    expect(
+      plainLines({ groups: groups("toast", [openai]), words: DEFAULT_WORDS, nowMs: NOW }),
+    ).toEqual([`${title} 5h     67% left`, `${title} Weekly 85% left`]);
   });
 
   it("writes plain lines for the Web and terminal /quota text, errors and session tokens last", () => {

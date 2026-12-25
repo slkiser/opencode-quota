@@ -61,7 +61,15 @@ export const QUOTA_PROVIDER_REGISTRATION_SOURCE = [
     runtimeIds: ["openai", "chatgpt", "codex"],
     synonyms: [],
     // `status`: an OpenAI login without a ChatGPT plan ("unavailable for API key").
-    rowKeys: ["five_hour", "weekly", "monthly", "code_review", "codex_credits", "status"],
+    rowKeys: [
+      "five_hour",
+      "weekly",
+      "monthly",
+      "code_review",
+      "codex_credits",
+      "reset_credits",
+      "status",
+    ],
   },
   {
     id: "anthropic-api",
@@ -134,6 +142,13 @@ export const QUOTA_PROVIDER_REGISTRATION_SOURCE = [
     runtimeIds: ["google-agy-acp", "antigravity-acp"],
     synonyms: ["antigravity-acp"],
     rowKeys: AGY_ROW_KEYS,
+  },
+  {
+    id: "google-ai-plan",
+    label: "Google AI Plan",
+    runtimeIds: ["google-ai-plan"],
+    synonyms: ["google-ai-ultra"],
+    rowKeys: ["monthly"],
   },
   {
     id: "zai",

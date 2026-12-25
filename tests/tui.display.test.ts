@@ -184,6 +184,7 @@ describe("the Settings tabs' field table", () => {
       "sidebar.show",
       "sidebar.sessionTokens",
       "sidebar.showPlan",
+      "sidebar.resetCredits",
       "sidebar.runsOut",
       "sidebar.hidden",
       "sidebar.providerOrder",

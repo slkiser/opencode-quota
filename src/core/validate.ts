@@ -141,6 +141,9 @@ function checkRow(providerId: string, value: unknown): QuotaRow | string {
     if (typeof value.flag !== "boolean") return "invalid flag";
     row.flag = value.flag;
   }
+  if (row.id === "openai.reset_credits" && Array.isArray(value.resetCreditExpiries)) {
+    row.resetCreditExpiries = value.resetCreditExpiries.filter(isIsoTime);
+  }
   if (value.text !== undefined) {
     const text = cleanText(value.text, TEXT_MAX_CODE_POINTS);
     if (!text) return "invalid text";
