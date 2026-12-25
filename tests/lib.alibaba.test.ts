@@ -1,15 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import {
-  access,
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  stat,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -119,12 +109,14 @@ async function waitForFile(file: string): Promise<void> {
   const deadline = Date.now() + 10_000;
   for (;;) {
     try {
-      await access(file);
-      return;
+      // A synchronous write can expose a newly created, still-empty file briefly.
+      // Wait until the marker content is available before advancing fake timers.
+      if ((await readFile(file, "utf8")).length > 0) return;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT" || Date.now() >= deadline) throw error;
-      await new Promise((resolve) => realSetTimeout(resolve, 10));
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
+    if (Date.now() >= deadline) throw new Error(`Timed out waiting for marker content in ${file}`);
+    await new Promise((resolve) => realSetTimeout(resolve, 10));
   }
 }
 
