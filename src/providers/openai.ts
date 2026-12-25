@@ -3,7 +3,9 @@
  */
 
 import type { DebugDetail } from "../core/types.js";
+import { codePointLength, LABEL_MAX_CODE_POINTS } from "../core/validate.js";
 import { type CodexCliAuth, readCodexCliAuth } from "../lib/codex-cli-auth.js";
+import { sanitizeSingleLineDisplayText } from "../lib/display-sanitize.js";
 import type { QuotaProvider, QuotaProviderContext } from "../lib/entries.js";
 import {
   type OpenAILogin,
@@ -56,8 +58,6 @@ function statusRow(text: string): ProviderRow {
 }
 
 const TOKEN_SHARING_STATUS = "ChatGPT quota unavailable for Sign in with ChatGPT";
-const ACCOUNT_MAX_CODE_POINTS = 80;
-
 function truncateCodePoints(text: string, max: number): string {
   return [...text].slice(0, max).join("");
 }
@@ -68,23 +68,25 @@ function boundedOpenAIAccountLabel(
   plan: string | undefined,
   source?: "Codex CLI",
 ): string | undefined {
-  const cleanAlias = alias?.trim();
-  const cleanPlan = plan?.trim();
-  const sourceText = source ? `${source}${cleanPlan ? `, ${cleanPlan}` : ""}` : cleanPlan;
-  if (!sourceText && !cleanAlias) return undefined;
-  const category = source
-    ? `${source}${cleanPlan ? `, ${truncateCodePoints(cleanPlan, ACCOUNT_MAX_CODE_POINTS)}` : ""}`
-    : truncateCodePoints(cleanPlan ?? "", ACCOUNT_MAX_CODE_POINTS);
-  const boundedCategory = truncateCodePoints(category, ACCOUNT_MAX_CODE_POINTS);
+  const cleanAlias = alias ? sanitizeSingleLineDisplayText(alias) : undefined;
+  const cleanPlan = plan ? sanitizeSingleLineDisplayText(plan) : undefined;
+  if (!cleanPlan && !cleanAlias) return undefined;
+  const category = source ? `${source}${cleanPlan ? `, ${cleanPlan}` : ""}` : (cleanPlan ?? "");
+  const boundedCategory = truncateCodePoints(category, LABEL_MAX_CODE_POINTS);
   if (!cleanAlias || cleanAlias === "OpenAI") {
-    return category === boundedCategory ? undefined : boundedCategory || undefined;
+    return codePointLength(category) <= LABEL_MAX_CODE_POINTS
+      ? undefined
+      : boundedCategory || undefined;
   }
   const suffixLength = boundedCategory ? [...` (${boundedCategory})`].length : 0;
-  const aliasLimit = Math.max(0, ACCOUNT_MAX_CODE_POINTS - suffixLength);
-  const boundedAlias = truncateCodePoints(cleanAlias, aliasLimit);
-  const bounded = boundedCategory ? `${boundedAlias} (${boundedCategory})` : boundedAlias;
+  const aliasLimit = LABEL_MAX_CODE_POINTS - suffixLength;
+  const boundedAlias = truncateCodePoints(cleanAlias, Math.max(0, aliasLimit)).trim();
+  const bounded =
+    boundedCategory && aliasLimit > 0 && boundedAlias
+      ? `${boundedAlias} (${boundedCategory})`
+      : boundedCategory || boundedAlias;
   const full = boundedCategory ? `${cleanAlias} (${category})` : cleanAlias;
-  return [...full].length <= ACCOUNT_MAX_CODE_POINTS ? undefined : bounded || undefined;
+  return codePointLength(full) <= LABEL_MAX_CODE_POINTS ? undefined : bounded || undefined;
 }
 
 function accountMatch(login: OpenAILogin, cli: CodexCliAuth): "same" | "different" | "unknown" {
@@ -198,9 +200,18 @@ async function fetchActiveLoginQuota(
   if (!result.success) {
     return { attempted: true, accounts: [failedAccount("OpenAI", result.error, result.facts)] };
   }
+  const plan = result.label.match(/^OpenAI \((.*)\)$/u)?.[1];
+  const accountLabel = boundedOpenAIAccountLabel(undefined, plan);
   return {
     attempted: true,
-    accounts: [{ name: result.label, rows: quotaWindowRows(result), errors: [] }],
+    accounts: [
+      {
+        name: result.label,
+        ...(accountLabel ? { accountLabel } : {}),
+        rows: quotaWindowRows(result),
+        errors: [],
+      },
+    ],
   };
 }
 
@@ -342,7 +353,11 @@ export const openaiProvider: QuotaProvider = {
           }
           // ChatGPT's usage endpoint only accepts OAuth credentials, so an API-key
           // account reports its lack of ChatGPT quota instead of a quota number.
-          return { rows: [statusRow("ChatGPT quota unavailable for API key")], errors: [] };
+          return {
+            rows: [statusRow("ChatGPT quota unavailable for API key")],
+            errors: [],
+            accountLabel: boundedOpenAIAccountLabel(row.label, undefined),
+          };
         }
         if (!login) return null;
         const result = await queryOpenAIQuota({

@@ -99,6 +99,27 @@ afterEach(() => {
 });
 
 describe("openai provider", () => {
+  it.each([
+    { plan: "x".repeat(80), expected: "x".repeat(80) },
+    { plan: "x".repeat(81), expected: "x".repeat(80) },
+  ])("bounds a direct OAuth plan at exactly 80 code points", async ({ plan, expected }) => {
+    chatgptHttp(hourlyReply(plan));
+    const fetched = await fetchRows([oauthRow("direct-id")]);
+
+    expect(fetched.rows[0]?.account).toBe(expected);
+    expect(fetched.rows[0]?.account).not.toContain("(");
+    expect(Array.from(fetched.rows[0]?.account ?? "")).toHaveLength(80);
+  });
+
+  it("drops the alias cleanly when a direct OAuth plan leaves no room", async () => {
+    chatgptHttp(hourlyReply("x".repeat(80)));
+    const fetched = await fetchRows([oauthRow("work-id", { label: "Work" })]);
+
+    expect(fetched.rows[0]?.account).toBe("x".repeat(80));
+    expect(fetched.rows[0]?.account).not.toContain("(");
+    expect(fetched.rows[0]?.account).not.toContain("  ");
+  });
+
   it("keeps the 5h window's start for the pace marker", async () => {
     chatgptHttp();
     readRows.mockResolvedValueOnce([oauthRow("work-id", { label: "Work" })]);

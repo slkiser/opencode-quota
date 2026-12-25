@@ -282,6 +282,33 @@ describe("OpenAI quota from the Codex CLI sign-in", () => {
     expect([...account].length).toBe(80);
   });
 
+  it("drops an oversized alias cleanly when no plan is reported", async () => {
+    const alias = "Work".repeat(30);
+    codexHome({ access_token: "cli-token", account_id: "acct-cli" });
+    fakeHttp(() => ({ ...usageReply(), plan_type: undefined }));
+
+    const fetched = await fetchRows([{ ...sharingRow(accountToken("acct-cli")), label: alias }]);
+
+    const account = fetched.rows[0]?.account ?? "";
+    expect(account).toBe(`${alias.slice(0, 68)} (Codex CLI)`);
+    expect(account).not.toMatch(/^ \(/u);
+    expect(account).not.toContain("  ");
+    expect(Array.from(account)).toHaveLength(80);
+  });
+
+  it("drops the alias cleanly when a Codex CLI plan leaves no room", async () => {
+    codexHome({ access_token: "cli-token", account_id: "acct-cli" });
+    fakeHttp(() => ({ ...usageReply(), plan_type: "x".repeat(80) }));
+
+    const fetched = await fetchRows([{ ...sharingRow(accountToken("acct-cli")), label: "Work" }]);
+
+    const account = fetched.rows[0]?.account ?? "";
+    expect(account).toBe(`Codex CLI, ${"x".repeat(69)}`);
+    expect(account).not.toContain("(");
+    expect(account).not.toContain("  ");
+    expect(Array.from(account)).toHaveLength(80);
+  });
+
   it("names the command that renews a rejected CLI sign-in", async () => {
     codexHome({ access_token: "stale-token", account_id: "acct-cli" });
     fakeHttp(
