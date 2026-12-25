@@ -56,6 +56,36 @@ function statusRow(text: string): ProviderRow {
 }
 
 const TOKEN_SHARING_STATUS = "ChatGPT quota unavailable for Sign in with ChatGPT";
+const ACCOUNT_MAX_CODE_POINTS = 80;
+
+function truncateCodePoints(text: string, max: number): string {
+  return [...text].slice(0, max).join("");
+}
+
+/** Keep OpenAI's composed account text valid without splitting Unicode surrogate pairs. */
+function boundedOpenAIAccountLabel(
+  alias: string | undefined,
+  plan: string | undefined,
+  source?: "Codex CLI",
+): string | undefined {
+  const cleanAlias = alias?.trim();
+  const cleanPlan = plan?.trim();
+  const sourceText = source ? `${source}${cleanPlan ? `, ${cleanPlan}` : ""}` : cleanPlan;
+  if (!sourceText && !cleanAlias) return undefined;
+  const category = source
+    ? `${source}${cleanPlan ? `, ${truncateCodePoints(cleanPlan, ACCOUNT_MAX_CODE_POINTS)}` : ""}`
+    : truncateCodePoints(cleanPlan ?? "", ACCOUNT_MAX_CODE_POINTS);
+  const boundedCategory = truncateCodePoints(category, ACCOUNT_MAX_CODE_POINTS);
+  if (!cleanAlias || cleanAlias === "OpenAI") {
+    return category === boundedCategory ? undefined : boundedCategory || undefined;
+  }
+  const suffixLength = boundedCategory ? [...` (${boundedCategory})`].length : 0;
+  const aliasLimit = Math.max(0, ACCOUNT_MAX_CODE_POINTS - suffixLength);
+  const boundedAlias = truncateCodePoints(cleanAlias, aliasLimit);
+  const bounded = boundedCategory ? `${boundedAlias} (${boundedCategory})` : boundedAlias;
+  const full = boundedCategory ? `${cleanAlias} (${category})` : cleanAlias;
+  return [...full].length <= ACCOUNT_MAX_CODE_POINTS ? undefined : bounded || undefined;
+}
 
 function accountMatch(login: OpenAILogin, cli: CodexCliAuth): "same" | "different" | "unknown" {
   const account = login.oauth?.state === "configured" ? login.oauth.accountId : undefined;
@@ -299,6 +329,7 @@ export const openaiProvider: QuotaProvider = {
           return {
             rows: quotaWindowRows(result),
             errors: [],
+            accountLabel: boundedOpenAIAccountLabel(row.label, plan, "Codex CLI"),
             fallbackName: `OpenAI (Codex CLI${plan ? `, ${plan}` : ""})`,
           };
         }
@@ -320,7 +351,13 @@ export const openaiProvider: QuotaProvider = {
           loginLabel: row.label,
         });
         if (!result.success) return { rows: [], errors: [fetchError(result.error, result.facts)] };
-        return { rows: quotaWindowRows(result), errors: [], fallbackName: result.label };
+        const plan = result.label.match(/^OpenAI \((.*)\)$/u)?.[1];
+        return {
+          rows: quotaWindowRows(result),
+          errors: [],
+          accountLabel: boundedOpenAIAccountLabel(row.label, plan),
+          fallbackName: result.label,
+        };
       },
     });
 
