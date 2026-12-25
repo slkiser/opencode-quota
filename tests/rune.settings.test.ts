@@ -3,7 +3,17 @@ import { SECTIONS } from "../src/gui/settings-model.js";
 import { clientSettings, defaultSettings, SETTINGS_SCHEMA } from "../src/settings/schema.js";
 import { CHANGED_SINCE_REVIEW } from "../src/settings/shared.js";
 import { quotaRow } from "./helpers/fake-answers.js";
-import { answer, changed, first, host, keyed, named, nodes, settle } from "./helpers/rune-host.js";
+import {
+  answer,
+  changed,
+  first,
+  host,
+  keyed,
+  named,
+  nodes,
+  props,
+  settle,
+} from "./helpers/rune-host.js";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -91,6 +101,19 @@ describe("Rune settings", () => {
     named(h.actions(), "Discard").onPress!();
     expect(h.title.show()?.label).toContain("OpenAI");
     expect(named(h.actions(), "Save").disabled).toBe(true);
+    h.dispose();
+  });
+  it("hides only the bottom strip from Desktop settings and saves its own switch", async () => {
+    const h = await loaded();
+    expect(h.strip()).not.toBeNull();
+    expect(h.composer.show(props)?.label).toContain("OpenAI");
+    expect(h.control("statusLine.strip").checked).toBe(true);
+    h.control("statusLine.strip").onChange!({ checked: false });
+    expect(h.strip()).toBeNull();
+    expect(h.composer.show(props)?.label).toContain("OpenAI");
+    expect(JSON.stringify(h.render())).toContain("OpenAI");
+    h.save();
+    expect(h.patch()).toEqual({ patch: { statusLine: { strip: false } } });
     h.dispose();
   });
   it("preserves an edit made during save, shows refusal and retries only the pending edit", async () => {

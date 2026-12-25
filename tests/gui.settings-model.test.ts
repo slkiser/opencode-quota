@@ -167,6 +167,7 @@ describe("the Settings page's sections", () => {
       "sidebar.rowOrder",
     ]);
     expect(resetKeys(section("collapsed"), RULES)).toContain("collapsed.window");
+    expect(resetKeys(section("statusLine"), RULES)).toContain("statusLine.strip");
   });
 });
 
