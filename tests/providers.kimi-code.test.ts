@@ -13,7 +13,7 @@ import {
 
 const world = useProviderWorld();
 
-/** The weekly usage, one 5-hour limit and the three usage ratios, as the API sends them. */
+/** The legacy weekly block, one 5-hour limit and the three usage ratios, as the API sends them. */
 const USAGE_REPLY = {
   usage: { limit: "100", used: "45", remaining: "55", resetTime: "2026-10-16T15:36:21.718434Z" },
   limits: [
@@ -29,9 +29,16 @@ const USAGE_REPLY = {
   },
 };
 
-/** Only the weekly usage, with `used` of 100 spent. */
-function weeklyReply(used: number) {
-  return { usage: { limit: 100, used } };
+/** A 5-hour limit, with `used` requests. */
+function quotaReply(used: number) {
+  return {
+    limits: [
+      {
+        window: { duration: 300, timeUnit: "TIME_UNIT_MINUTE" },
+        detail: { limit: 100, used },
+      },
+    ],
+  };
 }
 
 const REGIONS = [
@@ -56,7 +63,7 @@ const REGIONS = [
 describe.each(REGIONS)("Kimi Code $region", ({ provider, envVar, integrationId, url, name }) => {
   const id = provider.id;
 
-  it("asks its own endpoint with the env key and shows the weekly usage and each limit", async () => {
+  it("asks its own endpoint with the env key and shows the 5h and monthly limits", async () => {
     process.env[envVar] = "env-key";
     const http = fakeHttp(() => USAGE_REPLY);
 
@@ -68,7 +75,6 @@ describe.each(REGIONS)("Kimi Code $region", ({ provider, envVar, integrationId, 
     expect(requestHeader(init, "Authorization")).toBe("Bearer env-key");
     expect(fetched.error).toBeUndefined();
     expect(rowSummary(fetched.rows)).toEqual([
-      [`${id}.weekly`, null, "Weekly limit", "week", 55, "2026-10-16T15:36:21.718Z"],
       [`${id}.limit.5h`, null, "5h limit", "five_hour", 78, "2026-10-10T16:36:21.000Z"],
       [
         `${id}.limit.monthly_total`,
@@ -119,14 +125,14 @@ describe.each(REGIONS)("Kimi Code $region", ({ provider, envVar, integrationId, 
     ]);
     fakeHttp((_url, init) =>
       requestHeader(init, "Authorization") === "Bearer work-key"
-        ? weeklyReply(10)
+        ? quotaReply(10)
         : new Response("Unauthorized", { status: 401 }),
     );
 
     const fetched = await fetchRows(provider);
 
     expect(rowSummary(fetched.rows)).toEqual([
-      [`${id}.weekly`, "Work", "Weekly limit", "week", 90, null],
+      [`${id}.limit.5h`, "Work", "5h limit", "five_hour", 90, null],
     ]);
     expect(fetched.rowLogins).toEqual(["work"]);
     // The broken login comes first, so its error is the one shown.
@@ -141,7 +147,7 @@ describe.each(REGIONS)("Kimi Code $region", ({ provider, envVar, integrationId, 
     world.storeLogins([
       { id: "oauth", integrationId, active: null, updated: 1, value: { type: "oauth" } },
     ]);
-    const http = fakeHttp(() => weeklyReply(10));
+    const http = fakeHttp(() => quotaReply(10));
     const ctx = {
       config: {},
       locationDirectory: NO_PROJECT_DIRECTORY,
@@ -164,14 +170,14 @@ describe.each(REGIONS)("Kimi Code $region", ({ provider, envVar, integrationId, 
   it("asks the stored key, not the env key, when both are set", async () => {
     process.env[envVar] = "env-key";
     world.storeLogins([keyLogin("work", integrationId, "work-key", { label: "Work" })]);
-    const http = fakeHttp(() => weeklyReply(10));
+    const http = fakeHttp(() => quotaReply(10));
 
     const fetched = await fetchRows(provider);
 
     expect(http).toHaveBeenCalledOnce();
     expect(requestHeader(http.mock.calls[0]?.[1], "Authorization")).toBe("Bearer work-key");
     expect(rowSummary(fetched.rows)).toEqual([
-      [`${id}.weekly`, "Work", "Weekly limit", "week", 90, null],
+      [`${id}.limit.5h`, "Work", "5h limit", "five_hour", 90, null],
     ]);
     expect(fetched.rowLogins).toEqual(["work"]);
   });
@@ -200,6 +206,43 @@ describe("Kimi Code reply parsing", () => {
     expect(fetched.rows.map((row) => [row.label, row.percentRemaining])).toEqual([[name, 78]]);
   });
 
+  it("ignores Kimi's legacy weekly block while keeping the 5h and monthly limits", async () => {
+    fakeHttp(() => ({
+      usage: { limit: 100, remaining: 100, reset_in: 3600 },
+      limits: [
+        {
+          window: { duration: 300, timeUnit: "TIME_UNIT_MINUTE" },
+          detail: { limit: 100, used: 22 },
+        },
+      ],
+      usages: {
+        limit_month_total: { used_ratio: 0.15 },
+        limit_month_code: { used_ratio: 0.05 },
+      },
+    }));
+
+    const fetched = await fetchRows(kimiCodePlanGlobalProvider);
+
+    expect(rowSummary(fetched.rows)).toEqual([
+      ["kimi-code-plan-global.limit.5h", null, "5h limit", "five_hour", 78, null],
+      ["kimi-code-plan-global.limit.monthly_total", null, "Monthly total limit", "month", 85, null],
+      ["kimi-code-plan-global.limit.monthly_code", null, "Monthly code limit", "month", 95, null],
+    ]);
+  });
+
+  it("does not treat a legacy weekly-only reply as a usable quota", async () => {
+    fakeHttp(() => ({ usage: { limit: 100, remaining: 100, reset_in: 3600 } }));
+
+    const fetched = await fetchRows(kimiCodePlanGlobalProvider);
+
+    expect(fetched.rows).toEqual([]);
+    expect(fetched.error).toMatchObject({ code: "bad_response" });
+    expect(fetched.debug).toContainEqual({
+      key: "error",
+      value: "Kimi Code: Unexpected response structure (keys: usage)",
+    });
+  });
+
   it.each([
     ["invalid", undefined],
     [NaN, undefined],
@@ -216,18 +259,32 @@ describe("Kimi Code reply parsing", () => {
   it.each([
     {
       name: "used worked out from the limit and what remains",
-      reply: { usage: { limit: "100", remaining: "30" } },
-      rows: [["kimi-code-plan-global.weekly", null, "Weekly limit", "week", 30, null]],
+      reply: {
+        limits: [
+          {
+            window: { duration: 300, timeUnit: "TIME_UNIT_MINUTE" },
+            detail: { limit: "100", remaining: "30" },
+          },
+        ],
+      },
+      rows: [["kimi-code-plan-global.limit.5h", null, "5h limit", "five_hour", 30, null]],
     },
     {
       name: "a reset given in seconds from now",
-      reply: { usage: { limit: 100, used: 50, reset_in: 3600 } },
+      reply: {
+        limits: [
+          {
+            window: { duration: 300, timeUnit: "TIME_UNIT_MINUTE" },
+            detail: { limit: 100, used: 50, reset_in: 3600 },
+          },
+        ],
+      },
       rows: [
         [
-          "kimi-code-plan-global.weekly",
+          "kimi-code-plan-global.limit.5h",
           null,
-          "Weekly limit",
-          "week",
+          "5h limit",
+          "five_hour",
           50,
           "2026-10-10T13:00:00.000Z",
         ],
@@ -281,14 +338,14 @@ describe("Kimi Code reply parsing", () => {
 describe("Kimi Code regions", () => {
   it("reads a key stored under the legacy `kimi` id for CN only", async () => {
     world.storeLogins([keyLogin("legacy", "kimi", "legacy-key")]);
-    fakeHttp(() => weeklyReply(25));
+    fakeHttp(() => quotaReply(25));
 
     const global = await fetchRows(kimiCodePlanGlobalProvider);
     const cn = await fetchRows(kimiCodePlanCnProvider);
 
     expect(global.error).toEqual({ code: "not_configured" });
     expect(rowSummary(cn.rows)).toEqual([
-      ["kimi-code-plan-cn.weekly", null, "Weekly limit", "week", 75, null],
+      ["kimi-code-plan-cn.limit.5h", null, "5h limit", "five_hour", 75, null],
     ]);
     expect(cn.rowLogins).toEqual(["legacy"]);
   });
@@ -325,7 +382,7 @@ describe("Kimi Code regions", () => {
     world.storeLogins([keyLogin("stranded", "kimi-for-coding", "stranded-key")], {
       catalog: { "kimi-code-plan-cn": {} },
     });
-    const http = fakeHttp(() => weeklyReply(10));
+    const http = fakeHttp(() => quotaReply(10));
     const ctx = {
       config: {},
       locationDirectory: NO_PROJECT_DIRECTORY,
@@ -353,7 +410,7 @@ describe("Kimi Code regions", () => {
     world.storeLogins([keyLogin("stranded", "kimi-for-coding", "stranded-key")], {
       catalog: { "kimi-code-plan-cn": {} },
     });
-    const http = fakeHttp(() => weeklyReply(20));
+    const http = fakeHttp(() => quotaReply(20));
 
     const fetched = await fetchRows(kimiCodePlanCnProvider);
 
@@ -361,7 +418,7 @@ describe("Kimi Code regions", () => {
     expect(requestHeader(http.mock.calls[0]?.[1], "Authorization")).toBe("Bearer env-cn-key");
     expect(fetched.error).toBeUndefined();
     expect(rowSummary(fetched.rows)).toEqual([
-      ["kimi-code-plan-cn.weekly", null, "Weekly limit", "week", 80, null],
+      ["kimi-code-plan-cn.limit.5h", null, "5h limit", "five_hour", 80, null],
     ]);
     expect(fetched.debug).toEqual(
       expect.arrayContaining([

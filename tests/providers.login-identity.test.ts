@@ -142,7 +142,12 @@ const VENDORS: Vendor[] = [
     reply: () => ({ buckets: [{ modelId: "gemini-2.5-pro", remainingFraction: 0.5 }] }),
   },
   keyVendor("kimi-code-plan-global", "kimi-code-plan-global", {
-    usage: { limit: 100, used: 50 },
+    limits: [
+      {
+        window: { duration: 300, timeUnit: "TIME_UNIT_MINUTE" },
+        detail: { limit: 100, used: 50 },
+      },
+    ],
   }),
   keyVendor("deepseek", "deepseek", {
     balance_infos: [{ currency: "USD", total_balance: "1.00" }],
