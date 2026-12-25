@@ -472,6 +472,7 @@ export function typedColor(settings: DisplaySettings, field: Field, text: string
 
 /** Desktop's own settings in the TUI's surface groups: no TUI tab shows or resets them. */
 const DESKTOP_KEYS: ReadonlySet<string> = new Set([
+  "statusLine.strip",
   "statusLine.withSidePanel",
   "statusLine.composerPill",
 ]);

@@ -45,7 +45,7 @@ In OpenCode Desktop (`2.6.0+`, experimental), the command palette opens **Quota*
 
 Rune Desktop previews unsaved changes in the side panel, compact rail and bottom strip while **Settings → Quota** is open. Drag items to **Hidden** and select them there to restore them. Select a status item and use **‹ ›** to move it. **Test toast** sends the preview as a plain-text Desktop notification. **Discard** asks for confirmation. **Plugin** switches save immediately. **Providers** lists provider switches and shows where custom providers send requests.
 
-Desktop shows `sidebar` in the Quota side panel, `collapsed` in a titlebar pill (and in the Quota side tab when folded), `statusLine` in a strip at the bottom of the window and a pill above the message box (the strip also shows while the Quota tab does; `statusLine.withSidePanel: false` hides it then; `statusLine.composerPill: false` hides only the pill), and `toast` in its notifications. Web has none of these; there `/quota`, `/quota_usage` and `/quota_status` post a report in the chat.
+Desktop shows `sidebar` in the Quota side panel, `collapsed` in a titlebar pill (and in the Quota side tab when folded), `statusLine` in a strip at the bottom of the window and a pill above the message box, and `toast` in its notifications. With `statusLine.show: true`, you can hide the strip using `statusLine.strip: false` and keep the composer pill, or hide only the pill using `statusLine.composerPill: false`. The strip also shows while the Quota tab does; `statusLine.withSidePanel: false` hides it then. Web has none of these; there `/quota`, `/quota_usage` and `/quota_status` post a report in the chat.
 
 ## All settings
 
@@ -67,12 +67,13 @@ In `sidebar.providerOrder`, add `"---"` wherever you want a divider in the expan
 | `collapsed.window`, `statusLine.window` | `{}` | Provider ids, and `"*"` for all providers, mapped to `lowest`, `rpm`, `hour`, `five_hour`, `session`, `day`, `week`, `month`, `year`, `mcp`, or `code_review`. A provider's own entry wins over `"*"`. Missing means lowest left. |
 | `statusLine.position` | `"below"` | TUI sessions only. `"below"` shares the footer with the folder name. `"above"` uses a separate row above the input. Home and Desktop keep their own layouts. |
 | `statusLine.withSidebar` | `false` | The terminal's: also show the status line while a sidebar panel shows quota. |
+| `statusLine.strip` | `true` | Desktop's: allow the bottom strip in sessions and on Home. `false` hides it everywhere while keeping the composer pill available. |
 | `statusLine.withSidePanel` | `true` | Desktop's: also show the bottom strip while the Quota tab shows in the side panel. `false` hides it then. |
-| `statusLine.composerPill` | `true` | Desktop's: show the pill above the message box. `false` hides only the pill; the bottom strip stays. |
+| `statusLine.composerPill` | `true` | Desktop's: show the pill above the message box when `statusLine.show` is on. `false` hides only the pill. |
 | `statusLine.detail` | `"auto"` | `auto`, `one`, `full`, `bar`, `reset`, `numbers`. |
 | `statusLine.width` | `0` | Whole number 0–1000. 0 uses all free space. |
 | `statusLine.autoScrollSeconds` | `0` | Whole number 0–600. 0 switches scrolling off. |
-| `statusLine.home` | `false` | Show the status line at the bottom of Home. |
+| `statusLine.home` | `false` | Show the status line at the bottom of Home (Desktop also requires `statusLine.strip`). |
 | `toast.afterReply` | `"low"` | `off`, `always`, or `low` (only while a shown limit is below `colors.warningBelow`). |
 | `toast.afterQuestion` | `false` | Show quota after a question. |
 | `toast.afterCompaction` | `true` | Show quota after compaction. |
