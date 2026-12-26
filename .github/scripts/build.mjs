@@ -27,6 +27,7 @@ const typescriptBin =
 if (!typescriptBin) throw new Error("TypeScript does not declare a tsc executable");
 const tscPath = path.resolve(path.dirname(typescriptPackage), typescriptBin);
 if (!existsSync(tscPath)) throw new Error(`TypeScript tsc executable not found: ${tscPath}`);
+const tscHasNodeShebang = readFileSync(tscPath, "utf8").startsWith("#!/usr/bin/env node");
 
 const controller = new AbortController();
 const active = new Set();
@@ -47,7 +48,8 @@ function signalExitCode(signal) {
 function commandFor(step) {
   if (step.executable === "tsc") {
     const extension = path.extname(tscPath).toLowerCase();
-    const viaNode = extension === ".js" || extension === ".cjs" || extension === ".mjs";
+    const viaNode =
+      tscHasNodeShebang || extension === ".js" || extension === ".cjs" || extension === ".mjs";
     return {
       command: viaNode ? process.execPath : tscPath,
       args: viaNode ? [tscPath, ...step.args] : step.args,
@@ -57,7 +59,7 @@ function commandFor(step) {
 }
 
 function stopChild(entry) {
-  if (entry.closed) return;
+  if (entry.closed || !entry.child.pid) return;
   try {
     if (process.platform === "win32") {
       execFile("taskkill", ["/PID", String(entry.child.pid), "/T", "/F"], (error) => {
@@ -126,16 +128,21 @@ function run(step) {
       windowsHide: true,
     });
     const entry = { child, closed: false, killTimer: undefined };
+    let settleClosed;
     entry.closedPromise = new Promise((settled) => {
-      child.once("close", () => {
-        entry.closed = true;
-        if (entry.killTimer) clearTimeout(entry.killTimer);
-        active.delete(entry);
-        settled();
-      });
+      settleClosed = settled;
     });
+    const markClosed = () => {
+      if (entry.closed) return;
+      entry.closed = true;
+      if (entry.killTimer) clearTimeout(entry.killTimer);
+      active.delete(entry);
+      settleClosed();
+    };
+    child.once("close", markClosed);
     active.add(entry);
     child.once("error", (error) => {
+      markClosed();
       const failure = new BuildFailure(error.message);
       abortBuild(failure);
       reject(failure);
