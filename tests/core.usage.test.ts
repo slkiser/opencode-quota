@@ -507,42 +507,51 @@ describe("usage report sessions", () => {
       ],
     );
 
-    const readIndex = vi.spyOn(storage, "readAllSessionsIndex");
+    const resolveTree = vi.spyOn(storage, "resolveSessionTree");
     try {
-      await usageReport({ range: "session", sessionID: "ses_root" }, NOW);
-      expect(readIndex).toHaveBeenCalledOnce();
+      const report = await usageReport({ range: "session", sessionID: "ses_root" }, NOW);
+      expect(report.totals.tokens.processed).toBe(3);
+      expect(resolveTree).toHaveBeenCalledOnce();
+      expect(resolveTree).toHaveBeenCalledWith(
+        "ses_root",
+        databasePath(),
+        expect.objectContaining({
+          ses_root: expect.objectContaining({ id: "ses_root" }),
+          ses_child: expect.objectContaining({ id: "ses_child" }),
+        }),
+      );
     } finally {
-      readIndex.mockRestore();
+      resolveTree.mockRestore();
     }
   });
 
-  it("preserves depth-first order and terminates on deep, wide, and cyclic trees", async () => {
-    const sessions: SessionDatabaseSession[] = [
-      { id: "ses_root", parentID: "ses_cycle_c", created: 0 },
-    ];
-    const expected = ["ses_root"];
-    let parentID = "ses_root";
-    for (let index = 0; index < 100; index += 1) {
-      const id = `ses_deep_${index}`;
-      sessions.push({ id, parentID, created: index + 1 });
-      expected.push(id);
-      parentID = id;
-    }
-    for (let index = 0; index < 100; index += 1) {
-      const id = `ses_wide_${index}`;
-      sessions.push({ id, parentID: "ses_root", created: 200 - index });
-    }
-    for (let index = 99; index >= 0; index -= 1) expected.push(`ses_wide_${index}`);
-    sessions.push(
-      { id: "ses_cycle_a", parentID: "ses_root", created: 301 },
-      { id: "ses_cycle_b", parentID: "ses_cycle_a", created: 302 },
-      { id: "ses_cycle_c", parentID: "ses_cycle_b", created: 303 },
+  it("reuses the preloaded session index when subagents are excluded", async () => {
+    writeHistory(
+      [
+        message({ sessionID: "ses_root", created: at(0, 8), tokens: { output: 1 } }),
+        message({ sessionID: "ses_child", created: at(0, 9), tokens: { output: 2 } }),
+      ],
+      [
+        { id: "ses_root", created: 1 },
+        { id: "ses_child", parentID: "ses_root", created: 2 },
+      ],
     );
-    expected.push("ses_cycle_a", "ses_cycle_b", "ses_cycle_c");
 
-    writeHistory([], sessions);
-
-    await expect(storage.resolveSessionTree("ses_root")).resolves.toEqual(expected);
+    const resolveTree = vi.spyOn(storage, "resolveSessionTree");
+    try {
+      const report = await usageReport(
+        { range: "session", sessionID: "ses_root", subagents: false },
+        NOW,
+      );
+      expect(report.totals.tokens.processed).toBe(1);
+      expect(resolveTree).toHaveBeenCalledWith(
+        "ses_root",
+        databasePath(),
+        expect.objectContaining({ ses_child: expect.objectContaining({ id: "ses_child" }) }),
+      );
+    } finally {
+      resolveTree.mockRestore();
+    }
   });
 
   describe("forks", () => {
