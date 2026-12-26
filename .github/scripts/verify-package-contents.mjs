@@ -73,6 +73,9 @@ const requiredFiles = new Set([
   "package.json",
   "dist/data/modelsdev-pricing.min.json",
   "dist/gui-experimental/init.js",
+  "dist/lib/jsonc.js",
+  "dist/lib/jsonc.d.ts",
+  "dist/lib/jsonc-types.d.ts",
 ]);
 
 function addManifestPath(value) {
@@ -97,6 +100,17 @@ if (missing.length > 0) {
   console.error("npm package is missing required release output:");
   for (const file of missing) console.error(`- ${file}`);
   process.exit(1);
+}
+
+for (const file of files) {
+  if (!file.endsWith(".js") && !file.endsWith(".d.ts")) continue;
+  const source = await readFile(path.join(repoRoot, file), "utf8");
+  if (/["'`]jsonc-parser(?:\/|["'`])/u.test(source)) {
+    throw new Error(`${file} references the build-only jsonc-parser package`);
+  }
+  if (file === "dist/lib/jsonc.js" && !source.includes("The MIT License (MIT)")) {
+    throw new Error("Missing bundled jsonc-parser license");
+  }
 }
 
 const guiManifest = packageJson.exports?.["./gui-experimental"];
