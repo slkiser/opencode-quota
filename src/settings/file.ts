@@ -269,6 +269,8 @@ function planEdits(
 }
 
 const LOCK_WAIT_MS = 2_000;
+const validTimingMs = (value: number | undefined, fallback: number) =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The text of the file a save writes; undefined while it does not exist. */
@@ -288,7 +290,7 @@ async function readTarget(target: ConfigWriteTargetSnapshot): Promise<string | u
  * that the lock is still ours and that the file still holds the text `work` got, since a hand
  * edit takes no lock. Either way the work runs again on a new read. A hand edit between that
  * check and the rename that commits is still lost: a window of microseconds. After
- * LOCK_WAIT_MS without the lock this fails as busy.
+ * `lockWaitMs` without the lock this fails as busy. Invalid timing overrides use LOCK_WAIT_MS.
  */
 async function withSettingsLock<T>(
   work: (
@@ -298,7 +300,7 @@ async function withSettingsLock<T>(
   ) => Promise<T>,
   lockWaitMs = LOCK_WAIT_MS,
 ): Promise<T> {
-  const deadline = Date.now() + lockWaitMs;
+  const deadline = Date.now() + validTimingMs(lockWaitMs, LOCK_WAIT_MS);
   for (;;) {
     const target = await resolveConfigWriteTarget(settingsPath());
     const lock = `${target.writePath}.lock`;
@@ -412,7 +414,6 @@ export async function editSettings(
  */
 export async function editSettingsFile(
   edit: (current: Settings, issues: readonly SettingsIssue[]) => SettingsFileEdit[] | undefined,
-  options: { lockWaitMs?: number } = {},
 ): Promise<SaveResult> {
   return editWithLock((base, read) => {
     const edits = edit(structuredClone(read.settings), read.issues);
@@ -423,7 +424,7 @@ export async function editSettingsFile(
       (issue) => !known.has(`${issue.key}\n${issue.message}`),
     );
     return added.length > 0 ? { issues: added } : { text };
-  }, options.lockWaitMs);
+  });
 }
 
 async function editWithLock(plan: PlanText, lockWaitMs?: number): Promise<SaveResult> {
@@ -573,7 +574,10 @@ export async function watchSettings(
   }
   watchFile(
     path,
-    { interval: options.pollIntervalMs ?? POLL_INTERVAL_MS, persistent: false },
+    {
+      interval: validTimingMs(options.pollIntervalMs, POLL_INTERVAL_MS),
+      persistent: false,
+    },
     onStat,
   );
   await reload(false);
