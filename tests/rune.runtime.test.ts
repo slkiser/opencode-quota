@@ -286,13 +286,14 @@ describe("shipped Rune window in a restricted VM", () => {
     h.calls[0].finish(answer("Local"));
     await settle();
     expect(JSON.stringify(h.strip(props))).toContain("Local");
+    const localPill = h.title.show();
     h.route(remoteSession);
     expect(h.calls[1]).toMatchObject({
       method: "snapshot",
       input: { sessionID: "a" },
       options: { server: remote, directory: "/private", timeout: 60 },
     });
-    expect(h.title.show()).toBeNull();
+    expect(h.title.show()).toEqual(localPill);
     expect(h.composer.show(remoteProps)).toBeNull();
     expect(h.strip(remoteProps)).toBeNull();
     for (const surface of [h.render(remoteProps), h.status()]) {
@@ -317,13 +318,14 @@ describe("shipped Rune window in a restricted VM", () => {
       expect(JSON.stringify(surface)).toContain("Remote");
       expect(JSON.stringify(surface)).not.toContain("Local");
     }
+    const remotePill = h.title.show();
     h.route(first);
     expect(h.calls[2]).toMatchObject({
       method: "snapshot",
       input: { sessionID: "a" },
       options: { server: "local", directory: "/one", timeout: 60 },
     });
-    expect(h.title.show()).toBeNull();
+    expect(h.title.show()).toEqual(remotePill);
     expect(h.composer.show(props)).toBeNull();
     expect(h.strip(props)).toBeNull();
     for (const surface of [h.render(props), h.status()]) {
@@ -336,6 +338,103 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(h.title.show()?.label).toContain("Local again");
     h.dispose();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps titlebar and composer pills steady across same-folder session switches", async () => {
+    const initial = {
+      ...answer("Orchid", 1, { "words.onlyCurrentModel": true }),
+      sessionID: first.id,
+      sessionTokens: { input: 987000, cachedInput: 0, output: 123000 },
+      currentModelProviderIds: ["openai"],
+    };
+    initial.providers.push(
+      providerSnapshot(
+        "xai",
+        "GrokOther",
+        [quotaRow("xai.week", { label: "Weekly", window: "week", percentRemaining: 50 })],
+        { checkedAtMs: Date.now() },
+      ),
+    );
+    const h = host();
+    h.calls[0].finish(initial);
+    await settle();
+    const next = { sessionId: "b", directory: first.directory };
+    const title = h.title.show()?.label;
+    const composer = h.composer.show(props)?.label;
+    expect(title).toContain("Orchid");
+    expect(title).not.toContain("GrokOther");
+    expect(composer).toBeDefined();
+    expect(JSON.stringify(h.render(props))).toContain("987K in");
+
+    h.route({ ...first, id: next.sessionId });
+    for (const _tick of [0, 1]) {
+      expect(h.title.show()?.label).toBe(title);
+      expect(h.composer.show(next)?.label).toBe(composer);
+      expect(h.panel.enabled(next.sessionId)).toBe(true);
+      expect(JSON.stringify(h.render(next))).not.toContain("987K in");
+      await settle();
+    }
+
+    h.call("snapshot").finish({ ...answer("Pear", 2), sessionID: next.sessionId });
+    await settle();
+    expect(h.title.show()?.label).toContain("Pear");
+    expect(h.title.show()?.label).not.toContain("Orchid");
+
+    // A different folder holds the last pill unchanged until its own label arrives.
+    const pearPill = h.title.show();
+    h.route({ ...first, id: "c", directory: "/two" });
+    expect(h.title.show()).toEqual(pearPill);
+    h.call("snapshot").finish({ ...answer("Plum", 1), sessionID: "c" });
+    await settle();
+    expect(h.title.show()?.label).toContain("Plum");
+    h.dispose();
+  });
+
+  it("does not flip a disabled panel icon on from default settings between sessions", async () => {
+    const h = host();
+    h.calls[0].finish(answer("Orchid", 1, { "sidebar.show": false, "collapsed.show": true }));
+    await settle();
+    expect(h.panel.enabled(first.id)).toBe(false);
+
+    h.route({ ...first, id: "b" });
+    expect(h.panel.enabled("b")).toBe(false);
+    expect(h.title.show()).not.toBeNull();
+    await settle();
+    expect(h.panel.enabled("b")).toBe(false);
+
+    h.call("snapshot").finish({
+      ...answer("Orchid", 2, { "sidebar.show": false }),
+      sessionID: "b",
+    });
+    await settle();
+    expect(h.panel.enabled("b")).toBe(false);
+    h.dispose();
+  });
+
+  it("keeps a warning icon while the next folder loads", async () => {
+    const h = host();
+    h.calls[0].finish({
+      ...answer("Tight", 1),
+      providers: [
+        providerSnapshot(
+          "openai",
+          "Tight",
+          [quotaRow("openai.week", { label: "Weekly", window: "week", percentRemaining: 4 })],
+          { checkedAtMs: Date.now() },
+        ),
+      ],
+    });
+    await settle();
+    const pill = h.title.show();
+    expect(pill?.icon).toBe("warning");
+
+    h.route({ ...first, id: "b", directory: "/two" });
+    expect(h.title.show()).toEqual(pill);
+    h.call("snapshot").finish({ ...answer("Plenty", 1), sessionID: "b" });
+    await settle();
+    expect(h.title.show()?.icon).toBe("window-analytics");
+    expect(h.title.show()?.label).toContain("Plenty");
+    h.dispose();
   });
 
   it("isolates the same folder path on two servers and ignores events from the other", async () => {
@@ -929,8 +1028,9 @@ describe("shipped Rune window in a restricted VM", () => {
     app.call("snapshot").finish(answer("Updated local", 3));
     await settle();
     expect(named(app.page(), "Updated local")).toBeDefined();
+    const beforeTitlePill = app.title.show();
     app.route({ ...first, id: "next", directory: "/two" });
-    expect(app.title.show()).toBeNull();
+    expect(app.title.show()).toEqual(beforeTitlePill);
     expect(app.call("snapshot").options).toMatchObject({ directory: "/two" });
     app.dispose();
   });
