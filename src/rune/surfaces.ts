@@ -17,7 +17,7 @@ import { listenForTurns } from "../tui/turn-events.js";
 import { columnsOf, sliceColumns, truncateColumns } from "../view/columns.js";
 import { toastSentences } from "../view/text.js";
 import type { QuotaDialog } from "./dialog.js";
-import type { RuneProps, RuneServices, RuneContext } from "./host-types.js";
+import type { RunePill, RuneProps, RuneServices, RuneContext } from "./host-types.js";
 import { addPanel } from "./panel.js";
 import { details } from "./rows.js";
 import { targetServer, type Scope, type localEvents } from "./rpc-transport.js";
@@ -117,6 +117,7 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
     layout.OpenSettings("quota");
   }
   const i18n = ctx.GetService("I18n");
+  let lastTitlebar: { key: string; pill: RunePill } | undefined;
   // DialogProps carries only data. The full-width bottom slot supplies the window
   // measurement even when the quota strip itself is hidden.
   let windowWidth: number | undefined;
@@ -149,9 +150,18 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
       run: open,
       show() {
         const screen = current();
-        if (!screen?.snapshot || !screen.settings.collapsed.show) return null;
+        if (!screen) return null;
+        if (screen.state === "loading") {
+          if (!screen.settings.collapsed.show || !lastTitlebar || lastTitlebar.key === screen.key)
+            return null;
+          return lastTitlebar.pill;
+        }
+        if (screen.state !== "ready") return null;
         const groups = pickedGroups(screen.snapshot, screen.settings, "collapsed", Date.now());
-        if (!groups.length) return null;
+        if (!groups.length) {
+          lastTitlebar = undefined;
+          return null;
+        }
         const text = groups
           .slice(0, 2)
           .map((group) => pillLabel(group, groups))
@@ -164,7 +174,9 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
             : text;
         const alert = groups.some((group) => group.error || group.row?.level === "low");
         const title = en["window.title"] + " · " + groups.map(details).join(" · ");
-        return { label, title, icon: alert ? "warning" : "window-analytics" };
+        const pill = { label, title, icon: alert ? "warning" : "window-analytics" };
+        lastTitlebar = { key: screen.key, pill };
+        return screen.settings.collapsed.show ? pill : null;
       },
     }),
     ctx.AddComposerPill({
