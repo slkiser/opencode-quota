@@ -34,7 +34,7 @@ describe("GitHub workflows", () => {
 
     expect(staleStep).toEqual(
       expect.objectContaining({
-        uses: "actions/stale@v10",
+        uses: "actions/stale@1e223db275d687790206a7acac4d1a11bd6fe629",
         with: expect.objectContaining({
           "only-issue-labels": "needs info",
           "days-before-issue-stale": 14,
