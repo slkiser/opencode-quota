@@ -290,9 +290,9 @@ export function statusStripShows(
   return settings.statusLine.withSidePanel || !(where.panelOnScreen && settings.sidebar.show);
 }
 
-/** The pill above the message box shows: the status line is on and `statusLine.composerPill` is. */
+/** The pill above the message box is independent from the bottom strip's visibility setting. */
 export function composerPillShows(settings: SurfaceSettings): boolean {
-  return settings.statusLine.show && settings.statusLine.composerPill;
+  return settings.statusLine.composerPill;
 }
 
 /** The status line's detail levels, most first: what each provider on the bottom strip shows. */
