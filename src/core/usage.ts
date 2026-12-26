@@ -239,11 +239,14 @@ function requireSessionID(query: UsageQuery): string {
  * The sessions "session" reads: the session and its subagent sessions, or the session alone
  * with `subagents: false`. Undefined for the other ranges, which read them all.
  */
-async function sessionsToRead(query: UsageQuery): Promise<string[] | undefined> {
+async function sessionsToRead(
+  query: UsageQuery,
+  sessionsIndex: Record<string, OpenCodeSessionInfo>,
+): Promise<string[] | undefined> {
   if (query.range !== "session") return undefined;
   const sessionID = requireSessionID(query);
   // Resolving the tree checks the session's id and that it exists, for either answer.
-  const tree = await resolveSessionTree(sessionID);
+  const tree = await resolveSessionTree(sessionID, undefined, sessionsIndex);
   return query.subagents === false ? [sessionID] : tree;
 }
 
@@ -435,7 +438,7 @@ async function buildUsageReport(
 ): Promise<UsageReport> {
   const window = resolveWindow(query, nowMs);
   const sessionsIndex = await readAllSessionsIndex();
-  const sessionIDs = await sessionsToRead(query);
+  const sessionIDs = await sessionsToRead(query, sessionsIndex);
 
   const totalTokens: UsageTokens = { processed: 0, cachedInput: 0, uncachedInput: 0, output: 0 };
   const tokensByType = emptyByType();

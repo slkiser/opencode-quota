@@ -551,19 +551,20 @@ function compareSessionCreatedAt(a: OpenCodeSessionInfo, b: OpenCodeSessionInfo)
 export async function resolveSessionTree(
   rootSessionID: string,
   dbPath = getOpenCodeDbPath(),
+  sessionsIdx?: Readonly<Record<string, OpenCodeSessionInfo>>,
 ): Promise<string[]> {
   if (!rootSessionID.startsWith("ses_")) {
     throw new SessionNotFoundError(rootSessionID, "(invalid session ID format)");
   }
 
-  const sessionsIdx = await readAllSessionsIndex(dbPath);
-  const root = sessionsIdx[rootSessionID];
+  const index = sessionsIdx ?? (await readAllSessionsIndex(dbPath));
+  const root = index[rootSessionID];
   if (!root) {
     throw new SessionNotFoundError(rootSessionID, dbPath);
   }
 
   const childrenByParentID = new Map<string, OpenCodeSessionInfo[]>();
-  for (const session of Object.values(sessionsIdx)) {
+  for (const session of Object.values(index)) {
     if (!session.parentID) continue;
     const children = childrenByParentID.get(session.parentID);
     if (children) {
@@ -578,8 +579,10 @@ export async function resolveSessionTree(
   }
 
   const tree: string[] = [];
+  const visited = new Set<string>();
   const visit = (session: OpenCodeSessionInfo): void => {
-    if (tree.includes(session.id)) return;
+    if (visited.has(session.id)) return;
+    visited.add(session.id);
     tree.push(session.id);
     for (const child of childrenByParentID.get(session.id) ?? []) visit(child);
   };

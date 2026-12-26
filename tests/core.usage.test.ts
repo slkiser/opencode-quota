@@ -495,6 +495,56 @@ describe("usage report sessions", () => {
     ]);
   });
 
+  it("loads the session index once for a session usage report", async () => {
+    writeHistory(
+      [
+        message({ sessionID: "ses_root", created: at(0, 8), tokens: { output: 1 } }),
+        message({ sessionID: "ses_child", created: at(0, 9), tokens: { output: 2 } }),
+      ],
+      [
+        { id: "ses_root", created: 1 },
+        { id: "ses_child", parentID: "ses_root", created: 2 },
+      ],
+    );
+
+    const readIndex = vi.spyOn(storage, "readAllSessionsIndex");
+    try {
+      await usageReport({ range: "session", sessionID: "ses_root" }, NOW);
+      expect(readIndex).toHaveBeenCalledOnce();
+    } finally {
+      readIndex.mockRestore();
+    }
+  });
+
+  it("preserves depth-first order and terminates on deep, wide, and cyclic trees", async () => {
+    const sessions: SessionDatabaseSession[] = [
+      { id: "ses_root", parentID: "ses_cycle_c", created: 0 },
+    ];
+    const expected = ["ses_root"];
+    let parentID = "ses_root";
+    for (let index = 0; index < 100; index += 1) {
+      const id = `ses_deep_${index}`;
+      sessions.push({ id, parentID, created: index + 1 });
+      expected.push(id);
+      parentID = id;
+    }
+    for (let index = 0; index < 100; index += 1) {
+      const id = `ses_wide_${index}`;
+      sessions.push({ id, parentID: "ses_root", created: 200 - index });
+    }
+    for (let index = 99; index >= 0; index -= 1) expected.push(`ses_wide_${index}`);
+    sessions.push(
+      { id: "ses_cycle_a", parentID: "ses_root", created: 301 },
+      { id: "ses_cycle_b", parentID: "ses_cycle_a", created: 302 },
+      { id: "ses_cycle_c", parentID: "ses_cycle_b", created: 303 },
+    );
+    expected.push("ses_cycle_a", "ses_cycle_b", "ses_cycle_c");
+
+    writeHistory([], sessions);
+
+    await expect(storage.resolveSessionTree("ses_root")).resolves.toEqual(expected);
+  });
+
   describe("forks", () => {
     // A fork made at 09:30 from ses_parent, and the fork's own subagent.
     const forkSessions = [
