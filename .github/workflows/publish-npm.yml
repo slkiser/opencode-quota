@@ -12,14 +12,14 @@ jobs:
 
     steps:
       - name: Checkout release tag
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           fetch-tags: true
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 
@@ -70,7 +70,7 @@ jobs:
         run: pnpm run pack:release-package package-artifacts
 
       - name: Upload exact release artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-package
           path: package-artifacts/*
@@ -86,17 +86,17 @@ jobs:
 
     steps:
       - name: Checkout smoke scripts
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
 
       - name: Download exact release artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-package
           path: package-artifacts
@@ -113,19 +113,19 @@ jobs:
 
     steps:
       - name: Checkout artifact verifier
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
 
       - name: Setup Node.js 24 for npm
-        uses: actions/setup-node@v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org/
           package-manager-cache: false
 
       - name: Download exact release artifact
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-package
           path: package-artifacts
@@ -170,7 +170,7 @@ jobs:
 
     steps:
       - name: Setup Node.js 24 for npm
-        uses: actions/setup-node@v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org/
@@ -200,14 +200,14 @@ jobs:
 
     steps:
       - name: Checkout release tag
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           fetch-tags: true
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 
