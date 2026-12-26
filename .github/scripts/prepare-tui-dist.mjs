@@ -10,6 +10,7 @@ import solidPreset from "babel-preset-solid";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const distDir = path.join(rootDir, "dist");
+let transformedJsxCount = 0;
 
 for (const file of await fs.readdir(distDir, { recursive: true })) {
   if (!file.endsWith(".jsx")) continue;
@@ -25,6 +26,13 @@ for (const file of await fs.readdir(distDir, { recursive: true })) {
   await fs.writeFile(sourcePath.replace(/\.jsx$/, ".js"), `${transformed.code}\n`);
   await fs.rm(sourcePath);
   await fs.rm(`${sourcePath}.map`, { force: true });
+  transformedJsxCount += 1;
+}
+
+if (transformedJsxCount === 0) {
+  throw new Error(
+    "No .jsx files were found and transformed in dist. Check that tsc is still emitting JSX files.",
+  );
 }
 
 const reexport = `export { default } from "./tui/index.js";\n`;
