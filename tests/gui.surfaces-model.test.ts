@@ -504,14 +504,15 @@ describe("GUI bottom strip", () => {
     expect(shows({ "statusLine.home": true, "statusLine.show": false }, true, false)).toBe(true);
   });
 
-  it("shows the pill above the message box unless its own switch or the status line is off", () => {
+  it("controls the composer pill independently from the bottom strip", () => {
     const shows = (values: Record<string, unknown>) =>
       composerPillShows(surfaceSettings(withValues(values)));
     expect(shows({})).toBe(true);
     expect(shows({ "statusLine.composerPill": false })).toBe(false);
-    expect(shows({ "statusLine.show": false })).toBe(false);
-    expect(shows({ "statusLine.show": false, "statusLine.composerPill": true })).toBe(false);
-    // The strip is its own thing: the pill switch does not touch it.
+    expect(shows({ "statusLine.show": false })).toBe(true);
+    expect(shows({ "statusLine.show": false, "statusLine.composerPill": true })).toBe(true);
+    expect(shows({ "statusLine.show": false, "statusLine.composerPill": false })).toBe(false);
+    // The strip is its own thing: either switch does not touch it.
     expect(
       statusStripShows(surfaceSettings(withValues({ "statusLine.composerPill": false })), {
         home: false,

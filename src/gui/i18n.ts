@@ -193,7 +193,7 @@ export const en = {
   "setting.collapsed.show": "Titlebar pill",
   "setting.collapsed.show.description": "One line per provider.",
   "setting.statusLine.show": "Bottom status strip",
-  "setting.statusLine.show.description": "Off also hides the composer pill.",
+  "setting.statusLine.show.description": "Quota strip along the bottom.",
   "setting.toast.show": "Toasts",
   "setting.toast.show.description": "After replies, compaction or failures.",
   "setting.sidebar.sessionTokens": "Session tokens line",
