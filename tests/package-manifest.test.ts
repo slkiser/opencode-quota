@@ -131,6 +131,9 @@ describe("package manifest compatibility", () => {
       ["engines", "opencode", undefined],
       ["devDependencies", "typescript", expect.stringMatching(/^7\.\d+\.\d+$/)],
       ["devDependencies", "yaml", "^2.9.1"],
+      ["devDependencies", "jsonc-parser", "^3.3.1"],
+      ["dependencies", "jsonc-parser", undefined],
+      ["devDependencies", "@babel/preset-typescript", undefined],
       ["peerDependencies", "@opencode/plugin", ">=2.0.28"],
       ["devDependencies", "@opencode/plugin", expect.stringMatching(/^2\.\d+\.\d+$/)],
       // OpenCode gives TUI plugins its own OpenTUI and Solid (#353). Optional peers keep npm
@@ -175,7 +178,7 @@ describe("package manifest compatibility", () => {
       ["devDependencies", "@opentelemetry/api", undefined],
       ["peerDependencies", "@opentelemetry/api", undefined],
       ["peerDependenciesMeta", "@opentelemetry/api", undefined],
-      ["devDependencies", "@opentelemetry/sdk-metrics", "2.12.2"],
+      ["devDependencies", "@opentelemetry/sdk-metrics", undefined],
       ["dependencies", "@opentelemetry/sdk-metrics", undefined],
       ["peerDependencies", "@opentelemetry/sdk-metrics", undefined],
       // One ordered repository gate, and a release-only alias on top of it.
@@ -314,7 +317,7 @@ describe("package manifest compatibility", () => {
         'assert.equal(pkg.dependencies?.["@opentelemetry/api"], "~1.9.1");',
         '["devDependencies", "optionalDependencies", "peerDependencies"]',
         'assert.equal(pkg.peerDependenciesMeta?.["@opentelemetry/api"], undefined);',
-        'rootPackage.devDependencies?.["@opentelemetry/sdk-metrics"]',
+        'const sdkMetricsVersion = "2.12.2";',
         '["install", "--omit=dev", `@opentelemetry/sdk-metrics@${sdkMetricsVersion}`]',
         "smoke-packed-real-otel.mjs",
         '"happy"',
