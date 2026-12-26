@@ -269,6 +269,8 @@ function planEdits(
 }
 
 const LOCK_WAIT_MS = 2_000;
+const validTimingMs = (value: number | undefined, fallback: number) =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The text of the file a save writes; undefined while it does not exist. */
@@ -288,7 +290,7 @@ async function readTarget(target: ConfigWriteTargetSnapshot): Promise<string | u
  * that the lock is still ours and that the file still holds the text `work` got, since a hand
  * edit takes no lock. Either way the work runs again on a new read. A hand edit between that
  * check and the rename that commits is still lost: a window of microseconds. After
- * LOCK_WAIT_MS without the lock this fails as busy.
+ * `lockWaitMs` without the lock this fails as busy. Invalid timing overrides use LOCK_WAIT_MS.
  */
 async function withSettingsLock<T>(
   work: (
@@ -296,8 +298,9 @@ async function withSettingsLock<T>(
     text: string | undefined,
     fence: LockFence,
   ) => Promise<T>,
+  lockWaitMs = LOCK_WAIT_MS,
 ): Promise<T> {
-  const deadline = Date.now() + LOCK_WAIT_MS;
+  const deadline = Date.now() + validTimingMs(lockWaitMs, LOCK_WAIT_MS);
   for (;;) {
     const target = await resolveConfigWriteTarget(settingsPath());
     const lock = `${target.writePath}.lock`;
@@ -370,7 +373,11 @@ function planSwitches(
  */
 export async function saveSettings(
   patch: unknown,
-  options: { allowFileOnly?: boolean; customEnabled?: Readonly<Record<string, CustomSwitch>> } = {},
+  options: {
+    allowFileOnly?: boolean;
+    customEnabled?: Readonly<Record<string, CustomSwitch>>;
+    lockWaitMs?: number;
+  } = {},
 ): Promise<SaveResult> {
   return editWithLock((base, read) => {
     const planned = planEdits(patch, options.allowFileOnly === true);
@@ -378,7 +385,7 @@ export async function saveSettings(
     const issues = [...planned.issues, ...switched.issues];
     if (issues.length > 0) return { issues };
     return { text: applySettingsEdits(base, [...planned.edits, ...switched.edits]) };
-  });
+  }, options.lockWaitMs);
 }
 
 /**
@@ -388,7 +395,7 @@ export async function saveSettings(
  */
 export async function editSettings(
   edit: SettingsEdit,
-  options: { allowFileOnly?: boolean } = {},
+  options: { allowFileOnly?: boolean; lockWaitMs?: number } = {},
 ): Promise<SaveResult> {
   return editWithLock((base, read) => {
     const patch = edit(structuredClone(read.settings));
@@ -396,7 +403,7 @@ export async function editSettings(
     const planned = planEdits(patch, options.allowFileOnly === true);
     if (planned.issues.length > 0) return { issues: planned.issues };
     return { text: applySettingsEdits(base, planned.edits) };
-  });
+  }, options.lockWaitMs);
 }
 
 /**
@@ -420,10 +427,13 @@ export async function editSettingsFile(
   });
 }
 
-async function editWithLock(plan: PlanText): Promise<SaveResult> {
+async function editWithLock(plan: PlanText, lockWaitMs?: number): Promise<SaveResult> {
   const path = settingsPath();
   try {
-    return await withSettingsLock((target, text, fence) => editLocked(target, text, fence, plan));
+    return await withSettingsLock(
+      (target, text, fence) => editLocked(target, text, fence, plan),
+      lockWaitMs,
+    );
   } catch (error) {
     return failedSave(`could not save ${path}: ${errorMessage(error)}`);
   }
@@ -516,7 +526,7 @@ const POLL_INTERVAL_MS = 2_000;
  */
 export async function watchSettings(
   onChange: (loaded: LoadedSettings) => void,
-  options: { projectDir?: string; debounceMs?: number } = {},
+  options: { projectDir?: string; debounceMs?: number; pollIntervalMs?: number } = {},
 ): Promise<SettingsWatch> {
   const path = settingsPath();
   const debounceMs = options.debounceMs ?? 200;
@@ -562,7 +572,14 @@ export async function watchSettings(
   } catch {
     // A missing or unreadable folder: the stat poll still sees the file appear.
   }
-  watchFile(path, { interval: POLL_INTERVAL_MS, persistent: false }, onStat);
+  watchFile(
+    path,
+    {
+      interval: validTimingMs(options.pollIntervalMs, POLL_INTERVAL_MS),
+      persistent: false,
+    },
+    onStat,
+  );
   await reload(false);
 
   return {
