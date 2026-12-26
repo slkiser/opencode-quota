@@ -168,6 +168,52 @@ describe("opencode storage multi-session reads", () => {
 
     expect(conn.all).not.toHaveBeenCalled();
   });
+
+  it("parses usage fields once and rejects non-object token metadata", async () => {
+    const tokenValues = [null, [], 3, "tokens"];
+    const rows = [
+      {
+        id: "valid",
+        session_id: "ses_one",
+        time_created: 1,
+        role: "assistant",
+        usage_fields: JSON.stringify(["openai", "gpt-5", { input: 2 }, 2, null]),
+      },
+      ...tokenValues.map((tokens, index) => ({
+        id: `invalid_${index}`,
+        session_id: "ses_one",
+        time_created: index + 2,
+        role: "assistant",
+        usage_fields: JSON.stringify(["openai", "gpt-5", tokens, 2, null]),
+      })),
+      {
+        id: "malformed",
+        session_id: "ses_one",
+        time_created: 6,
+        role: "assistant",
+        usage_fields: "{malformed",
+      },
+    ];
+    const conn = {
+      get: vi.fn(() => ({ r: "assistant" })),
+      all: vi.fn((sql: string) => (sql.includes("LIMIT") ? rows : [])),
+      close: vi.fn(),
+    };
+    sqliteMocks.openOpenCodeSqliteReadOnly.mockResolvedValue(conn);
+
+    const { readUsageMessagePages } = await import("../src/lib/opencode-storage.js");
+    const pages = [];
+    for await (const page of readUsageMessagePages({ pageSize: 20 })) pages.push(...page);
+
+    expect(pages[0]).toMatchObject({
+      id: "valid",
+      hasUsageMetadata: true,
+      tokens: { input: 2, cache: { read: 0, write: 0 } },
+    });
+    expect(pages.slice(1).every((message) => message.hasUsageMetadata === false)).toBe(true);
+    expect(conn.all.mock.calls[0]?.[0]).toContain("AS usage_fields");
+    expect(conn.all.mock.calls[0]?.[0]).not.toMatch(/SELECT[\\s\\S]*\\bdata\\b\\s+FROM/);
+  });
 });
 
 describe("opencode storage forked session copies", () => {

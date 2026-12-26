@@ -84,6 +84,7 @@ type ProjectedMessageRow = {
   error_type?: unknown;
   cost: unknown;
   time_completed: unknown;
+  usage_fields?: unknown;
 };
 
 type SessionRow = {
@@ -107,12 +108,57 @@ function mapRowToOpenCodeMessage(row: ProjectedMessageRow): OpenCodeMessage | nu
   if (typeof row.id !== "string" || typeof row.session_id !== "string") return null;
   if (typeof row.time_created !== "number") return null;
 
-  const input = normalizeNumber(row.tokens_input);
-  const output = normalizeNumber(row.tokens_output);
-  const reasoning = normalizeNumber(row.tokens_reasoning);
-  const cacheRead = normalizeNumber(row.tokens_cache_read);
-  const cacheWrite = normalizeNumber(row.tokens_cache_write);
-  const errorType = normalizeString(row.error_type);
+  // Usage history selects the five relevant JSON paths in one SQLite call. Parse that
+  // compact array once, while leaving the older projected-message queries unchanged.
+  let providerIDValue = row.provider_id;
+  let modelIDValue = row.model_id;
+  let tokensInputValue = row.tokens_input;
+  let tokensOutputValue = row.tokens_output;
+  let tokensReasoningValue = row.tokens_reasoning;
+  let tokensCacheReadValue = row.tokens_cache_read;
+  let tokensCacheWriteValue = row.tokens_cache_write;
+  let timeCompletedValue = row.time_completed;
+  let errorTypeValue = row.error_type;
+  let hasUsageMetadataValue = row.has_usage_metadata;
+  if (row.usage_fields !== undefined) {
+    hasUsageMetadataValue = 0;
+    let fields: unknown;
+    try {
+      fields =
+        typeof row.usage_fields === "string" ? JSON.parse(row.usage_fields) : row.usage_fields;
+    } catch {
+      fields = undefined;
+    }
+    if (Array.isArray(fields)) {
+      const tokens = fields[2];
+      const tokenObject =
+        tokens && typeof tokens === "object" && !Array.isArray(tokens)
+          ? (tokens as Record<string, unknown>)
+          : undefined;
+      const cache = tokenObject?.cache;
+      const cacheObject =
+        cache && typeof cache === "object" && !Array.isArray(cache)
+          ? (cache as Record<string, unknown>)
+          : undefined;
+      providerIDValue = fields[0];
+      modelIDValue = fields[1];
+      tokensInputValue = tokenObject?.input;
+      tokensOutputValue = tokenObject?.output;
+      tokensReasoningValue = tokenObject?.reasoning;
+      tokensCacheReadValue = cacheObject?.read;
+      tokensCacheWriteValue = cacheObject?.write;
+      timeCompletedValue = fields[3];
+      errorTypeValue = fields[4];
+      hasUsageMetadataValue = tokenObject === undefined ? 0 : 1;
+    }
+  }
+
+  const input = normalizeNumber(tokensInputValue);
+  const output = normalizeNumber(tokensOutputValue);
+  const reasoning = normalizeNumber(tokensReasoningValue);
+  const cacheRead = normalizeNumber(tokensCacheReadValue);
+  const cacheWrite = normalizeNumber(tokensCacheWriteValue);
+  const errorType = normalizeString(errorTypeValue);
   const hasTokens = [input, output, reasoning, cacheRead, cacheWrite].some(
     (value) => value !== undefined,
   );
@@ -121,8 +167,8 @@ function mapRowToOpenCodeMessage(row: ProjectedMessageRow): OpenCodeMessage | nu
     id: row.id,
     sessionID: row.session_id,
     role: normalizeString(row.role) ?? "unknown",
-    providerID: normalizeString(row.provider_id),
-    modelID: normalizeString(row.model_id),
+    providerID: normalizeString(providerIDValue),
+    modelID: normalizeString(modelIDValue),
     tokens: hasTokens
       ? {
           input: input ?? 0,
@@ -131,14 +177,14 @@ function mapRowToOpenCodeMessage(row: ProjectedMessageRow): OpenCodeMessage | nu
           cache: { read: cacheRead ?? 0, write: cacheWrite ?? 0 },
         }
       : undefined,
-    ...(row.has_usage_metadata === undefined
+    ...(hasUsageMetadataValue === undefined
       ? {}
-      : { hasUsageMetadata: row.has_usage_metadata === 1 }),
+      : { hasUsageMetadata: hasUsageMetadataValue === 1 }),
     ...(errorType === undefined ? {} : { errorType }),
     cost: normalizeNumber(row.cost),
     time: {
       created: row.time_created,
-      completed: normalizeNumber(row.time_completed),
+      completed: normalizeNumber(timeCompletedValue),
     },
   };
 }
@@ -402,16 +448,7 @@ const USAGE_MESSAGE_COLUMNS = [
   "message.time_created AS time_created",
   "message.type AS role",
   // A failed compaction names no model: its usage stays unpriced.
-  `${guardedJsonScalar("$.model.providerID", "message.data")} AS provider_id`,
-  `${guardedJsonScalar("$.model.id", "message.data")} AS model_id`,
-  `${guardedJsonScalar("$.tokens.input", "message.data")} AS tokens_input`,
-  `${guardedJsonScalar("$.tokens.output", "message.data")} AS tokens_output`,
-  `${guardedJsonScalar("$.tokens.reasoning", "message.data")} AS tokens_reasoning`,
-  `${guardedJsonScalar("$.tokens.cache.read", "message.data")} AS tokens_cache_read`,
-  `${guardedJsonScalar("$.tokens.cache.write", "message.data")} AS tokens_cache_write`,
-  `${guardedJsonScalar("$.time.completed", "message.data")} AS time_completed`,
-  `(CASE WHEN json_valid(message.data) THEN json_type(message.data, '$.tokens') END = 'object') AS has_usage_metadata`,
-  `${guardedJsonScalar("$.error.type", "message.data")} AS error_type`,
+  `CASE WHEN json_valid(message.data) THEN json_extract(message.data, '$.model.providerID', '$.model.id', '$.tokens', '$.time.completed', '$.error.type') END AS usage_fields`,
 ].join(", ");
 
 const USAGE_MESSAGE_FILTERS = [

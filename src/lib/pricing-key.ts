@@ -483,7 +483,10 @@ export type MessagePrice =
   | { kind: "unknown" };
 
 /** Each source model's pricing, per price list: lists change only by a new load. */
-const PRICING_BY_LIST = new WeakMap<object, Map<string, ModelPricing>>();
+const PRICING_BY_LIST = new WeakMap<
+  object,
+  Map<string | undefined, Map<string | undefined, ModelPricing>>
+>();
 
 function cachedModelPricing(source: { providerID?: string; modelID?: string }): ModelPricing {
   const list = activePriceList().meta;
@@ -492,11 +495,15 @@ function cachedModelPricing(source: { providerID?: string; modelID?: string }): 
     byModel = new Map();
     PRICING_BY_LIST.set(list, byModel);
   }
-  const key = JSON.stringify([source.providerID, source.modelID]);
-  let pricing = byModel.get(key);
+  let byProvider = byModel.get(source.providerID);
+  if (!byProvider) {
+    byProvider = new Map();
+    byModel.set(source.providerID, byProvider);
+  }
+  let pricing = byProvider.get(source.modelID);
   if (!pricing) {
     pricing = resolveModelPricing(source);
-    byModel.set(key, pricing);
+    byProvider.set(source.modelID, pricing);
   }
   return pricing;
 }

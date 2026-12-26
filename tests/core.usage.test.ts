@@ -1079,6 +1079,36 @@ describe("usage report price list", () => {
     }
   });
 
+  it("assigns out-of-order messages to the correct local calendar day", async () => {
+    const pages = vi.spyOn(storage, "readUsageMessagePages").mockImplementation(async function* () {
+      yield [
+        {
+          id: "late",
+          sessionID: "ses_main",
+          role: "assistant",
+          time: { created: at(0, 0, 1) },
+          tokens: { input: 0, output: 1, cache: { read: 0, write: 0 } },
+        },
+        {
+          id: "early",
+          sessionID: "ses_main",
+          role: "assistant",
+          time: { created: at(-1, 23, 59, 59) },
+          tokens: { input: 0, output: 2, cache: { read: 0, write: 0 } },
+        },
+      ];
+    });
+    try {
+      const report = await usageReport({ range: "all" }, at(5, 12));
+      expect(report.days.map(({ date, tokens }) => [date, tokens])).toEqual([
+        ["2026-03-14", 2],
+        ["2026-03-15", 1],
+      ]);
+    } finally {
+      pages.mockRestore();
+    }
+  });
+
   it("prices with the configured price list", async () => {
     writeHistory([message({ created: at(0, 8), tokens: { input: M } })]);
 
