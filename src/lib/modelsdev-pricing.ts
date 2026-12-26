@@ -637,6 +637,8 @@ export function listProvidersForModelId(modelId: string): string[] {
   ).sort((a, b) => a.localeCompare(b));
 }
 
+const PRICING_RESET_SYMBOL = Symbol.for("@slkiser/opencode-quota/test-pricing-reset");
+
 export function __resetPricingSnapshotForTests(): void {
   SETTINGS_BINDINGS.length = 0;
   PROVIDER_BINDINGS.length = 0;
@@ -645,3 +647,5 @@ export function __resetPricingSnapshotForTests(): void {
   PROCESS_REFRESH_CHECKED = false;
   PROCESS_LAST_ATTEMPT_AT = undefined;
 }
+
+(globalThis as Record<PropertyKey, unknown>)[PRICING_RESET_SYMBOL] = __resetPricingSnapshotForTests;

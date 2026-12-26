@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, vi } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, vi } from "vite-plus/test";
 
 // Git hooks (for example the pre-push `pnpm verify`) export GIT_DIR, GIT_INDEX_FILE and similar
 // variables. A git command run by a test would inherit them and write to the real repository
@@ -20,14 +20,22 @@ process.env.GIT_CONFIG_NOSYSTEM = "1";
 // which would still answer with the real home folder. So `homedir()` is replaced here by a
 // function that reads the test's own `process.env`, in every pool.
 const testHome = mkdtempSync(join(tmpdir(), "opencode-quota-test-home-"));
-process.env.HOME = testHome;
-process.env.USERPROFILE = testHome;
-process.env.XDG_CONFIG_HOME = join(testHome, ".config");
-process.env.XDG_DATA_HOME = join(testHome, ".local", "share");
-process.env.XDG_STATE_HOME = join(testHome, ".local", "state");
-process.env.XDG_CACHE_HOME = join(testHome, ".cache");
-process.env.APPDATA = join(testHome, "AppData", "Roaming");
-process.env.LOCALAPPDATA = join(testHome, "AppData", "Local");
+
+function recreateTestHome(): void {
+  rmSync(testHome, { recursive: true, force: true });
+  mkdirSync(testHome, { recursive: true });
+  process.env.HOME = testHome;
+  process.env.USERPROFILE = testHome;
+  process.env.XDG_CONFIG_HOME = join(testHome, ".config");
+  process.env.XDG_DATA_HOME = join(testHome, ".local", "share");
+  process.env.XDG_STATE_HOME = join(testHome, ".local", "state");
+  process.env.XDG_CACHE_HOME = join(testHome, ".cache");
+  process.env.APPDATA = join(testHome, "AppData", "Roaming");
+  process.env.LOCALAPPDATA = join(testHome, "AppData", "Local");
+}
+
+recreateTestHome();
+beforeAll(recreateTestHome);
 
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
@@ -78,13 +86,11 @@ globalThis.fetch = async (input, init) => {
   return unguardedFetch(input, init);
 };
 
-afterEach(async () => {
-  try {
-    const pricing = await import("../src/lib/modelsdev-pricing.js");
-    pricing.__resetPricingSnapshotForTests();
-  } catch {
-    // best effort; tests that don't load pricing module should still clean up
-  }
+afterEach(() => {
+  const resetPricing = (globalThis as Record<PropertyKey, unknown>)[
+    Symbol.for("@slkiser/opencode-quota/test-pricing-reset")
+  ];
+  if (typeof resetPricing === "function") resetPricing();
 
   vi.useRealTimers();
   vi.unstubAllEnvs();

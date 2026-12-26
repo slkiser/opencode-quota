@@ -1,5 +1,9 @@
 import { defineConfig } from "vite-plus";
 
+import { classifyTestFiles } from "./tests/test-project-classifier.js";
+
+const testProjects = classifyTestFiles();
+
 export default defineConfig({
   // Tests import src/**/*.tsx and stub React.createElement, so their JSX compiles the classic way.
   oxc: { jsx: { runtime: "classic" } },
@@ -59,10 +63,29 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["tests/**/*.test.ts"],
     setupFiles: ["tests/setup.ts"],
     // Tests that run git, build, or open SQLite take 7-11 s on the Windows CI runner and on a
     // busy machine, past Vitest's 5 s default. A test that really hangs still fails.
     testTimeout: 30_000,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "fast",
+          isolate: false,
+          sequence: { groupOrder: 0 },
+          include: testProjects.fast,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "isolated",
+          isolate: true,
+          sequence: { groupOrder: 1 },
+          include: testProjects.isolated,
+        },
+      },
+    ],
   },
 });
