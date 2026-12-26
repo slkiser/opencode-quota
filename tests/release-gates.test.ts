@@ -52,6 +52,9 @@ function requiredPackageFiles(): string[] {
     "package.json",
     "dist/data/modelsdev-pricing.min.json",
     "dist/gui-experimental/init.js",
+    "dist/lib/jsonc.js",
+    "dist/lib/jsonc.d.ts",
+    "dist/lib/jsonc-types.d.ts",
   ]);
   const add = (value: string) => paths.add(value.replace(/^\.\//, ""));
 
