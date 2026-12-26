@@ -19,7 +19,7 @@ jobs:
 
     steps:
       - name: Check required form answers and label issues
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
             const params = { ...context.repo, issue_number: context.payload.issue.number };
@@ -167,7 +167,7 @@ jobs:
 
     steps:
       - name: Label issues for v4 from form answers
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
             const params = { ...context.repo, issue_number: context.payload.issue.number };
