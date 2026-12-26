@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 import { parse } from "yaml";
+import { BUILD_STAGES } from "../.github/scripts/build.mjs";
 
 interface WorkflowStep {
   id?: string;
@@ -41,7 +42,6 @@ const prePushHook = await text("../.github/hooks/pre-push");
 const ciWorkflow = parse(await text("../.github/workflows/ci.yml")) as Workflow;
 const publishWorkflow = parse(await text("../.github/workflows/publish-npm.yml")) as Workflow;
 const packedSmoke = await text("../.github/scripts/smoke-packed-package.mjs");
-const buildRunner = await text("../.github/scripts/build.mjs");
 
 // Pinned to a commit; Vite+ installs the pnpm named in package.json `packageManager`.
 const SETUP_VP = "voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28";
@@ -116,18 +116,18 @@ describe("package manifest compatibility", () => {
     const pnpmMajor = String(pkg.packageManager).match(/^pnpm@(\d+)\.\d+\.\d+(?:[+-].*)?$/)?.[1];
     expect(Number(pnpmMajor)).toBeGreaterThanOrEqual(11);
     expect(pkg.scripts?.build).toBe("node .github/scripts/build.mjs");
-    for (const script of [
-      "clean-dist.mjs",
-      "tsc",
-      "tsc -p src/rune",
-      "copy-data.mjs",
-      "prepare-tui-dist.mjs",
-      "build-jsonc.mjs",
-      "build-gui.mjs",
-    ]) {
-      expect(buildRunner, `build runner must invoke ${script}`).toContain(script);
-    }
-    expect(buildRunner).not.toContain("tsc -p src/gui");
+    expect(BUILD_STAGES).toEqual([
+      [{ script: "clean-dist.mjs" }],
+      [
+        { executable: "tsc", args: [] },
+        { executable: "tsc", args: ["-p", "src/rune"] },
+      ],
+      [
+        [{ script: "prepare-tui-dist.mjs" }],
+        [{ script: "copy-data.mjs" }, { script: "build-jsonc.mjs" }, { script: "build-gui.mjs" }],
+      ],
+    ]);
+    expect(JSON.stringify(BUILD_STAGES)).not.toContain("src/gui");
     expect(tsconfig.exclude).not.toContain("src/gui");
     expect(tsconfig.compilerOptions.strict).toBe(true);
     expect(pkg.pnpm?.strictPeerDependencies).not.toBe(false);

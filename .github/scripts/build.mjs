@@ -1,92 +1,196 @@
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { spawn, execFile } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { constants } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-// Resolve TypeScript's package entry first because TypeScript 7 exports no `bin/tsc` subpath.
-const typescriptEntry = require.resolve("typescript");
-const tsc = [
-  path.resolve(path.dirname(typescriptEntry), "../bin/tsc"),
-  path.resolve(path.dirname(typescriptEntry), "../bin/tsc.js"),
-].find(existsSync);
-if (!tsc) throw new Error("Could not locate TypeScript's tsc entrypoint");
+
+export const BUILD_STAGES = [
+  [{ script: "clean-dist.mjs" }],
+  [
+    { executable: "tsc", args: [] },
+    { executable: "tsc", args: ["-p", "src/rune"] },
+  ],
+  [
+    [{ script: "prepare-tui-dist.mjs" }],
+    [{ script: "copy-data.mjs" }, { script: "build-jsonc.mjs" }, { script: "build-gui.mjs" }],
+  ],
+];
+
+const typescriptPackage = require.resolve("typescript/package.json");
+const typescriptManifest = JSON.parse(readFileSync(typescriptPackage, "utf8"));
+const typescriptBin =
+  typeof typescriptManifest.bin === "string" ? typescriptManifest.bin : typescriptManifest.bin.tsc;
+if (!typescriptBin) throw new Error("TypeScript does not declare a tsc executable");
+const tscPath = path.resolve(path.dirname(typescriptPackage), typescriptBin);
+if (!existsSync(tscPath)) throw new Error(`TypeScript tsc executable not found: ${tscPath}`);
+
+const controller = new AbortController();
 const active = new Set();
+let firstFailure;
 
-function commandLabel(command, args) {
-  return [command, ...args].join(" ");
-}
-
-function stopActiveChildren() {
-  for (const child of active) {
-    if (!child.killed) child.kill();
+class BuildFailure extends Error {
+  constructor(message, exitCode = 1) {
+    super(message);
+    this.exitCode = exitCode;
   }
 }
 
-function run(command, args) {
+function signalExitCode(signal) {
+  const number = constants.signals[signal];
+  return typeof number === "number" ? 128 + number : 1;
+}
+
+function commandFor(step) {
+  if (step.executable === "tsc") {
+    const extension = path.extname(tscPath).toLowerCase();
+    const viaNode = extension === ".js" || extension === ".cjs" || extension === ".mjs";
+    return {
+      command: viaNode ? process.execPath : tscPath,
+      args: viaNode ? [tscPath, ...step.args] : step.args,
+    };
+  }
+  return { command: process.execPath, args: [path.join(rootDir, ".github/scripts", step.script)] };
+}
+
+function stopChild(entry) {
+  if (entry.closed) return;
+  try {
+    if (process.platform === "win32") {
+      execFile("taskkill", ["/PID", String(entry.child.pid), "/T", "/F"], (error) => {
+        if (error && !entry.child.killed) {
+          try {
+            entry.child.kill();
+          } catch {}
+        }
+      });
+    } else {
+      try {
+        process.kill(-entry.child.pid, "SIGTERM");
+      } catch {
+        try {
+          entry.child.kill("SIGTERM");
+        } catch {}
+      }
+    }
+  } catch {
+    try {
+      entry.child.kill();
+    } catch {}
+  }
+  entry.killTimer = setTimeout(() => {
+    if (entry.closed) return;
+    try {
+      if (process.platform === "win32") {
+        execFile("taskkill", ["/PID", String(entry.child.pid), "/T", "/F"]);
+      } else {
+        try {
+          process.kill(-entry.child.pid, "SIGKILL");
+        } catch {
+          try {
+            entry.child.kill("SIGKILL");
+          } catch {}
+        }
+      }
+    } catch {}
+  }, 1000);
+  entry.killTimer.unref();
+}
+
+function abortBuild(error) {
+  if (!firstFailure) firstFailure = error;
+  if (!controller.signal.aborted) controller.abort(error);
+  for (const entry of active) stopChild(entry);
+}
+
+function settleActiveChildren() {
+  return Promise.allSettled([...active].map((entry) => entry.closedPromise));
+}
+
+function run(step) {
+  if (controller.signal.aborted)
+    return Promise.reject(firstFailure ?? new BuildFailure("Build aborted"));
+  const { command, args } = commandFor(step);
   return new Promise((resolve, reject) => {
+    if (controller.signal.aborted) {
+      reject(firstFailure ?? new BuildFailure("Build aborted"));
+      return;
+    }
     const child = spawn(command, args, {
       cwd: rootDir,
+      detached: process.platform !== "win32",
       stdio: "inherit",
       windowsHide: true,
     });
-    active.add(child);
-
-    child.once("error", (error) => {
-      active.delete(child);
-      reject(error);
+    const entry = { child, closed: false, killTimer: undefined };
+    entry.closedPromise = new Promise((settled) => {
+      child.once("close", () => {
+        entry.closed = true;
+        if (entry.killTimer) clearTimeout(entry.killTimer);
+        active.delete(entry);
+        settled();
+      });
     });
-    child.once("exit", (code, signal) => {
-      active.delete(child);
+    active.add(entry);
+    child.once("error", (error) => {
+      const failure = new BuildFailure(error.message);
+      abortBuild(failure);
+      reject(failure);
+    });
+    child.once("close", (code, signal) => {
       if (code === 0) {
         resolve();
         return;
       }
-      const detail = signal ? `signal ${signal}` : `exit code ${code}`;
-      reject(new Error(`${commandLabel(command, args)} failed with ${detail}`));
+      const exitCode = typeof code === "number" ? code : signalExitCode(signal);
+      const failure = new BuildFailure(
+        `${command} failed with ${signal ? `signal ${signal}` : `exit code ${code}`}`,
+        exitCode,
+      );
+      abortBuild(failure);
+      reject(failure);
     });
   });
 }
 
-async function runParallel(commands) {
-  try {
-    await Promise.all(commands.map((command) => command()));
-  } catch (error) {
-    stopActiveChildren();
-    throw error;
+async function runLane(lane) {
+  for (const step of lane) await run(step);
+}
+
+async function runStage(stage) {
+  if (stage.length > 0 && Array.isArray(stage[0])) {
+    const results = await Promise.allSettled(stage.map((lane) => runLane(lane)));
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure) throw failure.reason;
+    return;
+  }
+  await runLane(stage);
+}
+
+async function build() {
+  for (const stage of BUILD_STAGES) {
+    if (controller.signal.aborted) throw firstFailure ?? new BuildFailure("Build aborted");
+    await runStage(stage);
   }
 }
 
-process.once("SIGINT", () => {
-  stopActiveChildren();
-  process.exit(130);
-});
-process.once("SIGTERM", () => {
-  stopActiveChildren();
-  process.exit(143);
-});
-
-try {
-  await run(process.execPath, [path.join(rootDir, ".github/scripts/clean-dist.mjs")]);
-
-  // Equivalent to `tsc -p src/rune`, kept as a direct Node child for Windows.
-  await runParallel([
-    () => run(process.execPath, [tsc]),
-    () => run(process.execPath, [tsc, "-p", "src/rune"]),
-  ]);
-
-  await runParallel([
-    () => run(process.execPath, [path.join(rootDir, ".github/scripts/prepare-tui-dist.mjs")]),
-    async () => {
-      await run(process.execPath, [path.join(rootDir, ".github/scripts/copy-data.mjs")]);
-      await run(process.execPath, [path.join(rootDir, ".github/scripts/build-jsonc.mjs")]);
-      await run(process.execPath, [path.join(rootDir, ".github/scripts/build-gui.mjs")]);
-    },
-  ]);
-} catch (error) {
-  stopActiveChildren();
-  console.error(error instanceof Error ? error.message : error);
-  process.exitCode = 1;
+const isMain = import.meta.url === pathToFileURL(process.argv[1] ?? "").href;
+if (isMain) {
+  const handleSignal = async (signal) => {
+    abortBuild(new BuildFailure(`Build interrupted by ${signal}`, signal === "SIGINT" ? 130 : 143));
+    await settleActiveChildren();
+    process.exitCode = firstFailure.exitCode;
+  };
+  process.once("SIGINT", () => void handleSignal("SIGINT"));
+  process.once("SIGTERM", () => void handleSignal("SIGTERM"));
+  try {
+    await build();
+  } catch (error) {
+    abortBuild(error instanceof BuildFailure ? error : new BuildFailure(String(error)));
+    await settleActiveChildren();
+    process.exitCode = firstFailure?.exitCode ?? 1;
+  }
 }
