@@ -338,6 +338,27 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("keeps the previous titlebar pill while a new route loads", async () => {
+    const h = await loaded(answer("Original"));
+    expect(h.title.show()?.label).toContain("Original");
+    const next = { ...first, id: "b", directory: "/two" };
+    h.route(next);
+    expect(h.calls[1]).toMatchObject({
+      method: "snapshot",
+      input: { sessionID: "b" },
+      options: { server: "local", directory: "/two", timeout: 60 },
+    });
+    expect(h.title.show()?.label).toContain("Original");
+    expect(JSON.stringify(h.strip({ sessionId: "b", directory: "/two" }))).not.toContain(
+      "Original",
+    );
+    h.calls[1].finish({ ...answer("Next"), sessionID: "b" });
+    await settle();
+    expect(h.title.show()?.label).toContain("Next");
+    expect(h.title.show()?.label).not.toContain("Original");
+    h.dispose();
+  });
+
   it("isolates the same folder path on two servers and ignores events from the other", async () => {
     const remote = "ssh:remote";
     const remoteSession = { ...first, serverId: remote };
