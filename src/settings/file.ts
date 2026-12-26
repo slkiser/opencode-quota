@@ -296,8 +296,9 @@ async function withSettingsLock<T>(
     text: string | undefined,
     fence: LockFence,
   ) => Promise<T>,
+  lockWaitMs = LOCK_WAIT_MS,
 ): Promise<T> {
-  const deadline = Date.now() + LOCK_WAIT_MS;
+  const deadline = Date.now() + lockWaitMs;
   for (;;) {
     const target = await resolveConfigWriteTarget(settingsPath());
     const lock = `${target.writePath}.lock`;
@@ -370,7 +371,11 @@ function planSwitches(
  */
 export async function saveSettings(
   patch: unknown,
-  options: { allowFileOnly?: boolean; customEnabled?: Readonly<Record<string, CustomSwitch>> } = {},
+  options: {
+    allowFileOnly?: boolean;
+    customEnabled?: Readonly<Record<string, CustomSwitch>>;
+    lockWaitMs?: number;
+  } = {},
 ): Promise<SaveResult> {
   return editWithLock((base, read) => {
     const planned = planEdits(patch, options.allowFileOnly === true);
@@ -378,7 +383,7 @@ export async function saveSettings(
     const issues = [...planned.issues, ...switched.issues];
     if (issues.length > 0) return { issues };
     return { text: applySettingsEdits(base, [...planned.edits, ...switched.edits]) };
-  });
+  }, options.lockWaitMs);
 }
 
 /**
@@ -388,7 +393,7 @@ export async function saveSettings(
  */
 export async function editSettings(
   edit: SettingsEdit,
-  options: { allowFileOnly?: boolean } = {},
+  options: { allowFileOnly?: boolean; lockWaitMs?: number } = {},
 ): Promise<SaveResult> {
   return editWithLock((base, read) => {
     const patch = edit(structuredClone(read.settings));
@@ -396,7 +401,7 @@ export async function editSettings(
     const planned = planEdits(patch, options.allowFileOnly === true);
     if (planned.issues.length > 0) return { issues: planned.issues };
     return { text: applySettingsEdits(base, planned.edits) };
-  });
+  }, options.lockWaitMs);
 }
 
 /**
@@ -407,6 +412,7 @@ export async function editSettings(
  */
 export async function editSettingsFile(
   edit: (current: Settings, issues: readonly SettingsIssue[]) => SettingsFileEdit[] | undefined,
+  options: { lockWaitMs?: number } = {},
 ): Promise<SaveResult> {
   return editWithLock((base, read) => {
     const edits = edit(structuredClone(read.settings), read.issues);
@@ -417,13 +423,16 @@ export async function editSettingsFile(
       (issue) => !known.has(`${issue.key}\n${issue.message}`),
     );
     return added.length > 0 ? { issues: added } : { text };
-  });
+  }, options.lockWaitMs);
 }
 
-async function editWithLock(plan: PlanText): Promise<SaveResult> {
+async function editWithLock(plan: PlanText, lockWaitMs?: number): Promise<SaveResult> {
   const path = settingsPath();
   try {
-    return await withSettingsLock((target, text, fence) => editLocked(target, text, fence, plan));
+    return await withSettingsLock(
+      (target, text, fence) => editLocked(target, text, fence, plan),
+      lockWaitMs,
+    );
   } catch (error) {
     return failedSave(`could not save ${path}: ${errorMessage(error)}`);
   }
@@ -516,7 +525,7 @@ const POLL_INTERVAL_MS = 2_000;
  */
 export async function watchSettings(
   onChange: (loaded: LoadedSettings) => void,
-  options: { projectDir?: string; debounceMs?: number } = {},
+  options: { projectDir?: string; debounceMs?: number; pollIntervalMs?: number } = {},
 ): Promise<SettingsWatch> {
   const path = settingsPath();
   const debounceMs = options.debounceMs ?? 200;
@@ -562,7 +571,11 @@ export async function watchSettings(
   } catch {
     // A missing or unreadable folder: the stat poll still sees the file appear.
   }
-  watchFile(path, { interval: POLL_INTERVAL_MS, persistent: false }, onStat);
+  watchFile(
+    path,
+    { interval: options.pollIntervalMs ?? POLL_INTERVAL_MS, persistent: false },
+    onStat,
+  );
   await reload(false);
 
   return {
