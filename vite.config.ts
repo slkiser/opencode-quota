@@ -1,5 +1,43 @@
 import { defineConfig } from "vite-plus";
 
+// New files run in isolation. Check the test and its helpers for shared state before adding it.
+export const FAST_UNIT_TESTS = [
+  "tests/core.pace.test.ts",
+  "tests/core.redact.test.ts",
+  "tests/core.selection.test.ts",
+  "tests/core.usage-ranges.test.ts",
+  "tests/core.windows.test.ts",
+  "tests/gui.limits-model.test.ts",
+  "tests/gui.settings-model.test.ts",
+  "tests/gui.surfaces-model.test.ts",
+  "tests/gui.usage-model.test.ts",
+  "tests/lib.accounting-format.test.ts",
+  "tests/lib.home-dir-display.test.ts",
+  "tests/lib.maintainer-announcements.test.ts",
+  "tests/lib.map-with-concurrency.test.ts",
+  "tests/lib.opencode-runtime-paths.test.ts",
+  "tests/lib.provider-availability.test.ts",
+  "tests/lib.provider-metadata.test.ts",
+  "tests/lib.provider-model-matching.test.ts",
+  "tests/lib.quota-report-message.test.ts",
+  "tests/providers.contract.test.ts",
+  "tests/refresh-modelsdev-pricing-script.test.ts",
+  "tests/rune.side-width.test.ts",
+  "tests/settings.search.test.ts",
+  "tests/tui.display.test.ts",
+  "tests/tui.studio.test.ts",
+  "tests/tui.surface-editor.test.ts",
+  "tests/upstream-plugin-identity.test.ts",
+  "tests/upstream-plugin-issues.test.ts",
+  "tests/upstream-plugin-registry.test.ts",
+  "tests/upstream-plugin-review.test.ts",
+  "tests/upstream-plugin-specs.test.ts",
+  "tests/view.quick-look.test.ts",
+  "tests/view.row-facts.test.ts",
+  "tests/view.surfaces.test.ts",
+  "tests/view.usage.test.ts",
+];
+
 export default defineConfig({
   // Tests import src/**/*.tsx and stub React.createElement, so their JSX compiles the classic way.
   oxc: { jsx: { runtime: "classic" } },
@@ -59,10 +97,21 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["tests/**/*.test.ts"],
     setupFiles: ["tests/setup.ts"],
     // Tests that run git, build, or open SQLite take 7-11 s on the Windows CI runner and on a
     // busy machine, past Vitest's 5 s default. A test that really hangs still fails.
     testTimeout: 30_000,
+    projects: [
+      { extends: true, test: { name: "fast", isolate: false, include: FAST_UNIT_TESTS } },
+      {
+        extends: true,
+        test: {
+          name: "isolated",
+          isolate: true,
+          include: ["tests/**/*.test.ts"],
+          exclude: FAST_UNIT_TESTS,
+        },
+      },
+    ],
   },
 });

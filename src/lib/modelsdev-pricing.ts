@@ -645,3 +645,10 @@ export function __resetPricingSnapshotForTests(): void {
   PROCESS_REFRESH_CHECKED = false;
   PROCESS_LAST_ATTEMPT_AT = undefined;
 }
+
+// A test may reload this module and keep references to both pricing snapshots.
+if (process.env.VITEST) {
+  const key = Symbol.for("@slkiser/opencode-quota/test-pricing-reset");
+  const worker = globalThis as typeof globalThis & { [key]?: Set<() => void> };
+  (worker[key] ??= new Set()).add(__resetPricingSnapshotForTests);
+}
