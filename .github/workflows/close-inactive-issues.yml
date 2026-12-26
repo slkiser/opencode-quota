@@ -17,7 +17,7 @@ jobs:
 
     steps:
       - name: Mark and close inactive issues
-        uses: actions/stale@v10
+        uses: actions/stale@1e223db275d687790206a7acac4d1a11bd6fe629 # v10
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           only-issue-labels: "needs info"
