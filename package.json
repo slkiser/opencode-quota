@@ -30,7 +30,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "node .github/scripts/clean-dist.mjs && tsc && tsc -p src/rune && node .github/scripts/copy-data.mjs && node .github/scripts/prepare-tui-dist.mjs && node .github/scripts/build-jsonc.mjs && node .github/scripts/build-gui.mjs",
+    "build": "node .github/scripts/build.mjs",
     "check": "vp check",
     "format": "vp fmt",
     "lint": "vp lint",

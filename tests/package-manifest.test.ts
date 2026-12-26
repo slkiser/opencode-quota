@@ -41,6 +41,7 @@ const prePushHook = await text("../.github/hooks/pre-push");
 const ciWorkflow = parse(await text("../.github/workflows/ci.yml")) as Workflow;
 const publishWorkflow = parse(await text("../.github/workflows/publish-npm.yml")) as Workflow;
 const packedSmoke = await text("../.github/scripts/smoke-packed-package.mjs");
+const buildRunner = await text("../.github/scripts/build.mjs");
 
 // Pinned to a commit; Vite+ installs the pnpm named in package.json `packageManager`.
 const SETUP_VP = "voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28";
@@ -114,12 +115,21 @@ describe("package manifest compatibility", () => {
   it("pins the runtime, toolchain, entrypoints and published files in package.json", () => {
     const pnpmMajor = String(pkg.packageManager).match(/^pnpm@(\d+)\.\d+\.\d+(?:[+-].*)?$/)?.[1];
     expect(Number(pnpmMajor)).toBeGreaterThanOrEqual(11);
-    expect(pkg.scripts?.build).toContain("node .github/scripts/clean-dist.mjs && tsc");
-    expect(pkg.scripts?.build).not.toContain("tsc -p src/gui");
+    expect(pkg.scripts?.build).toBe("node .github/scripts/build.mjs");
+    for (const script of [
+      "clean-dist.mjs",
+      "tsc",
+      "tsc -p src/rune",
+      "copy-data.mjs",
+      "prepare-tui-dist.mjs",
+      "build-jsonc.mjs",
+      "build-gui.mjs",
+    ]) {
+      expect(buildRunner, `build runner must invoke ${script}`).toContain(script);
+    }
+    expect(buildRunner).not.toContain("tsc -p src/gui");
     expect(tsconfig.exclude).not.toContain("src/gui");
     expect(tsconfig.compilerOptions.strict).toBe(true);
-    expect(pkg.scripts?.build).toContain("tsc -p src/rune");
-    expect(pkg.scripts?.build).toMatch(/&& node \.github\/scripts\/build-gui\.mjs$/);
     expect(pkg.pnpm?.strictPeerDependencies).not.toBe(false);
 
     const entry = (main: string) => ({
