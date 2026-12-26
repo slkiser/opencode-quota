@@ -6,6 +6,8 @@
 
 let segmenter: Intl.Segmenter | undefined;
 
+const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
+
 // Hangul syllable types, including the two extended Jamo blocks.
 function hangul(char: string) {
   const code = char.charCodeAt(0);
@@ -67,6 +69,8 @@ function graphemeColumns(grapheme: string): number {
 }
 
 export function columnsOf(text: string): number {
+  if (PRINTABLE_ASCII.test(text)) return text.length;
+
   let columns = 0;
   for (const { segment } of graphemes(text)) columns += graphemeColumns(segment);
   return columns;
@@ -74,6 +78,9 @@ export function columnsOf(text: string): number {
 
 /** The longest start of `text` that fits in `width` columns. */
 export function sliceColumns(text: string, width: number): string {
+  if (Number.isNaN(width)) return text;
+  if (PRINTABLE_ASCII.test(text)) return width <= 0 ? "" : text.slice(0, width);
+
   let slice = "";
   let columns = 0;
   for (const { segment } of graphemes(text)) {
