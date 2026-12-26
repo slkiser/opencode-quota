@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 import { parse } from "yaml";
+import { BUILD_STAGES } from "../.github/scripts/build.mjs";
 
 interface WorkflowStep {
   id?: string;
@@ -114,12 +115,21 @@ describe("package manifest compatibility", () => {
   it("pins the runtime, toolchain, entrypoints and published files in package.json", () => {
     const pnpmMajor = String(pkg.packageManager).match(/^pnpm@(\d+)\.\d+\.\d+(?:[+-].*)?$/)?.[1];
     expect(Number(pnpmMajor)).toBeGreaterThanOrEqual(11);
-    expect(pkg.scripts?.build).toContain("node .github/scripts/clean-dist.mjs && tsc");
-    expect(pkg.scripts?.build).not.toContain("tsc -p src/gui");
+    expect(pkg.scripts?.build).toBe("node .github/scripts/build.mjs");
+    expect(BUILD_STAGES).toEqual([
+      [{ script: "clean-dist.mjs" }],
+      [
+        { executable: "tsc", args: [] },
+        { executable: "tsc", args: ["-p", "src/rune"] },
+      ],
+      [
+        [{ script: "prepare-tui-dist.mjs" }],
+        [{ script: "copy-data.mjs" }, { script: "build-jsonc.mjs" }, { script: "build-gui.mjs" }],
+      ],
+    ]);
+    expect(JSON.stringify(BUILD_STAGES)).not.toContain("src/gui");
     expect(tsconfig.exclude).not.toContain("src/gui");
     expect(tsconfig.compilerOptions.strict).toBe(true);
-    expect(pkg.scripts?.build).toContain("tsc -p src/rune");
-    expect(pkg.scripts?.build).toMatch(/&& node \.github\/scripts\/build-gui\.mjs$/);
     expect(pkg.pnpm?.strictPeerDependencies).not.toBe(false);
 
     const entry = (main: string) => ({
