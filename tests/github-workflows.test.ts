@@ -211,8 +211,8 @@ describe("GitHub workflows", () => {
     expect(cleanup.jobs.stale?.permissions).toEqual({ issues: "write", "pull-requests": "write" });
     const steps = cleanup.jobs.stale?.steps;
     expect(steps?.map((step) => step.uses)).toEqual([
-      "actions/github-script@v9",
-      "actions/stale@v11.0.0",
+      "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3",
+      "actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93",
     ]);
     expect(steps?.[1]?.with).toMatchObject({
       "only-issue-labels": info,
@@ -599,7 +599,9 @@ describe("GitHub workflows", () => {
       expect(check.jobs.check?.if).toContain(exemption);
     for (const rules of [check, label]) {
       const steps = Object.values(rules.jobs).flatMap((job) => job.steps ?? []);
-      expect(steps.map((step) => step.uses)).toEqual(["actions/github-script@v9"]);
+      expect(steps.map((step) => step.uses)).toEqual([
+        "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3",
+      ]);
       expect(steps.every((step) => step.run === undefined)).toBe(true);
       expect(steps[0]?.with?.script).not.toMatch(/\$\{\{|\brequire\(|\beval\(|\bexec\(/u);
     }
@@ -853,9 +855,9 @@ describe("GitHub workflows", () => {
       issues: "write",
     });
     expect(checkJob?.steps?.find((step) => step.name === "Checkout repo")?.uses).toBe(
-      "actions/checkout@v7.0.1",
+      "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
     );
-    expect(setupNode?.uses).toBe("actions/setup-node@v7.2.0");
+    expect(setupNode?.uses).toBe("actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce");
     expect(setupNode?.with?.["node-version"]).toBe(22);
     expect(reconcile?.run).toBe(
       "node .github/scripts/check-upstream-plugin-updates.mjs --write-issues",
