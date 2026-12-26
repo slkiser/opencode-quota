@@ -94,19 +94,19 @@ export default plugin.defineWindow((ctx) => {
       if (directory) scope = { server: serverKey, directory };
     }
     const { directory, sessionID } = scope;
+    // Keep the same server's folder snapshot up until the new watch answers, so
+    // session-to-session switches in one folder do not unmount titlebar or composer
+    // pills. Never bridge another server or folder, and never another session's tokens.
     const initial =
-      !session &&
-      directory &&
-      targetServer(previous?.server) === serverKey &&
-      previous?.directory === directory
+      directory && targetServer(previous?.server) === serverKey && previous?.directory === directory
         ? previous.snapshot
         : undefined;
     let pending = initial && {
       ...initial,
       sessionID: undefined,
       sessionTokens: undefined,
-      currentModelProviderIds: undefined,
-      currentModelRowPrefixes: undefined,
+      currentModelProviderIds: session ? initial.currentModelProviderIds : undefined,
+      currentModelRowPrefixes: session ? initial.currentModelRowPrefixes : undefined,
     };
     let offline = false;
     const active = (): boolean => windowState === watch && routeKey(sessions.Routed()) === key;
