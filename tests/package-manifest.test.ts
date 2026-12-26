@@ -354,10 +354,14 @@ describe("package manifest compatibility", () => {
     ]);
 
     const quality = ciWorkflow.jobs["pnpm-quality"];
-    const checkout = quality.steps?.find((step) => step.uses === "actions/checkout@v6");
+    const checkout = quality.steps?.find(
+      (step) => step.uses === "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+    );
     expect(checkout?.with?.["fetch-depth"]).toBe(0);
     expect(
-      quality.steps?.find((step) => step.uses === "actions/setup-node@v6")?.with?.["node-version"],
+      quality.steps?.find(
+        (step) => step.uses === "actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
+      )?.with?.["node-version"],
     ).toBe("24.x");
 
     for (const [name, run] of [
@@ -385,10 +389,14 @@ describe("package manifest compatibility", () => {
     const windows = ciWorkflow.jobs["windows-verify"];
     expect(windows["runs-on"]).toBe("windows-latest");
     expect(
-      windows.steps?.find((step) => step.uses === "actions/checkout@v6")?.with?.["fetch-depth"],
+      windows.steps?.find(
+        (step) => step.uses === "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+      )?.with?.["fetch-depth"],
     ).toBeUndefined();
     expect(
-      windows.steps?.find((step) => step.uses === "actions/setup-node@v6")?.with?.["node-version"],
+      windows.steps?.find(
+        (step) => step.uses === "actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
+      )?.with?.["node-version"],
     ).toBe("24.x");
     expect(namedStep(windows, "Install dependencies").run).toBe("pnpm install --frozen-lockfile");
     expect(namedStep(windows, "Run platform verification").run).toBe("pnpm run verify:platform");
@@ -402,7 +410,7 @@ describe("package manifest compatibility", () => {
 
     expect(namedStep(quality, "Upload exact npm artifact")).toEqual(
       expect.objectContaining({
-        uses: "actions/upload-artifact@v7",
+        uses: "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
         with: expect.objectContaining({
           name: "package-tarball",
           path: "package-artifacts/*",
@@ -509,16 +517,16 @@ describe("package manifest compatibility", () => {
 
     const releasePackage = publishWorkflow.jobs["release-package"];
     const releaseCheckout = namedStep(releasePackage, "Checkout release tag");
-    expect(releaseCheckout.uses).toBe("actions/checkout@v6");
+    expect(releaseCheckout.uses).toBe("actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803");
     expect(releaseCheckout.with).toEqual({
       ref: "${{ github.sha }}",
       "fetch-depth": 0,
       "fetch-tags": true,
     });
     expect(
-      releasePackage.steps?.find((step) => step.uses === "actions/setup-node@v6")?.with?.[
-        "node-version"
-      ],
+      releasePackage.steps?.find(
+        (step) => step.uses === "actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38",
+      )?.with?.["node-version"],
     ).toBe(24);
 
     const orderedSteps = [
@@ -599,7 +607,10 @@ describe("package manifest compatibility", () => {
 
     const backfill = publishWorkflow.jobs["backfill-version"];
     for (const job of [releasePackage, smoke, publish, backfill]) {
-      const checkouts = job.steps?.filter((step) => step.uses === "actions/checkout@v6") ?? [];
+      const checkouts =
+        job.steps?.filter(
+          (step) => step.uses === "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
+        ) ?? [];
       expect(checkouts.length).toBeGreaterThan(0);
       for (const checkout of checkouts) {
         expect(checkout.with?.ref).toBe("${{ github.sha }}");
