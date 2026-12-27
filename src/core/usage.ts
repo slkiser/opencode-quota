@@ -239,11 +239,15 @@ function requireSessionID(query: UsageQuery): string {
  * The sessions "session" reads: the session and its subagent sessions, or the session alone
  * with `subagents: false`. Undefined for the other ranges, which read them all.
  */
-async function sessionsToRead(query: UsageQuery): Promise<string[] | undefined> {
+async function sessionsToRead(
+  query: UsageQuery,
+  sessionsIndex: Record<string, OpenCodeSessionInfo>,
+  dbPath: string,
+): Promise<string[] | undefined> {
   if (query.range !== "session") return undefined;
   const sessionID = requireSessionID(query);
   // Resolving the tree checks the session's id and that it exists, for either answer.
-  const tree = await resolveSessionTree(sessionID);
+  const tree = await resolveSessionTree(sessionID, dbPath, sessionsIndex);
   return query.subagents === false ? [sessionID] : tree;
 }
 
@@ -434,8 +438,9 @@ async function buildUsageReport(
   connectedPrices: ConnectedUsagePrices | undefined,
 ): Promise<UsageReport> {
   const window = resolveWindow(query, nowMs);
-  const sessionsIndex = await readAllSessionsIndex();
-  const sessionIDs = await sessionsToRead(query);
+  const dbPath = getOpenCodeDbPath();
+  const sessionsIndex = await readAllSessionsIndex(dbPath);
+  const sessionIDs = await sessionsToRead(query, sessionsIndex, dbPath);
 
   const totalTokens: UsageTokens = { processed: 0, cachedInput: 0, uncachedInput: 0, output: 0 };
   const tokensByType = emptyByType();
@@ -451,7 +456,7 @@ async function buildUsageReport(
   let firstMs = Number.POSITIVE_INFINITY;
   let lastMs = Number.NEGATIVE_INFINITY;
 
-  const pages = readUsageMessagePages({ ...window, sessionIDs, pageSize: PAGE_ROWS });
+  const pages = readUsageMessagePages({ dbPath, ...window, sessionIDs, pageSize: PAGE_ROWS });
   for await (const page of pages) {
     for (const message of page) {
       // Storage always sets the creation time; it is what places a message on a day.

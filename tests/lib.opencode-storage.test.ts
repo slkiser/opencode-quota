@@ -170,6 +170,72 @@ describe("opencode storage multi-session reads", () => {
   });
 });
 
+describe("resolveSessionTree with preloaded indexes", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+  });
+
+  it("does not hit SQLite when a preloaded index is empty", async () => {
+    const { SessionNotFoundError, resolveSessionTree } =
+      await import("../src/lib/opencode-storage.js");
+    const dbPath = "/tmp/preloaded-index.db";
+
+    await expect(resolveSessionTree("ses_missing", dbPath, {})).rejects.toMatchObject({
+      name: SessionNotFoundError.name,
+      checkedPath: dbPath,
+    });
+    expect(sqliteMocks.openOpenCodeSqliteReadOnly).not.toHaveBeenCalled();
+  });
+
+  it("keeps invalid session ID errors independent of a preloaded index", async () => {
+    const { resolveSessionTree } = await import("../src/lib/opencode-storage.js");
+
+    await expect(
+      resolveSessionTree("invalid", "/tmp/preloaded-index.db", {
+        invalid: { id: "invalid" },
+      }),
+    ).rejects.toMatchObject({
+      name: "SessionNotFoundError",
+      checkedPath: "(invalid session ID format)",
+    });
+    expect(sqliteMocks.openOpenCodeSqliteReadOnly).not.toHaveBeenCalled();
+  });
+
+  it("keeps exact depth-first ordering and terminates deep, wide, and cyclic trees", async () => {
+    const index: Record<string, { id: string; parentID?: string; time?: { created?: number } }> = {
+      ses_root: { id: "ses_root", parentID: "ses_cycle_c", time: { created: 0 } },
+    };
+    const expected = ["ses_root"];
+    let parentID = "ses_root";
+    for (let indexNumber = 0; indexNumber < 100; indexNumber += 1) {
+      const id = `ses_deep_${indexNumber}`;
+      index[id] = { id, parentID, time: { created: indexNumber + 1 } };
+      expected.push(id);
+      parentID = id;
+    }
+    for (let indexNumber = 0; indexNumber < 100; indexNumber += 1) {
+      const id = `ses_wide_${indexNumber}`;
+      index[id] = { id, parentID: "ses_root", time: { created: 200 - indexNumber } };
+    }
+    for (let indexNumber = 99; indexNumber >= 0; indexNumber -= 1) {
+      expected.push(`ses_wide_${indexNumber}`);
+    }
+    Object.assign(index, {
+      ses_cycle_a: { id: "ses_cycle_a", parentID: "ses_root", time: { created: 301 } },
+      ses_cycle_b: { id: "ses_cycle_b", parentID: "ses_cycle_a", time: { created: 302 } },
+      ses_cycle_c: { id: "ses_cycle_c", parentID: "ses_cycle_b", time: { created: 303 } },
+    });
+    expected.push("ses_cycle_a", "ses_cycle_b", "ses_cycle_c");
+
+    const { resolveSessionTree } = await import("../src/lib/opencode-storage.js");
+    await expect(resolveSessionTree("ses_root", "/tmp/preloaded-index.db", index)).resolves.toEqual(
+      expected,
+    );
+    expect(sqliteMocks.openOpenCodeSqliteReadOnly).not.toHaveBeenCalled();
+  });
+});
+
 describe("opencode storage forked session copies", () => {
   const originalRow = {
     id: "msg_01original",
