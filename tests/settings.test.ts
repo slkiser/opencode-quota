@@ -35,6 +35,9 @@ import { VALID_QUOTA_PROVIDER_INPUTS, VALID_QUOTA_PROVIDERS } from "./fixtures/q
 let root: string;
 let configDir: string;
 const watches: SettingsWatch[] = [];
+const TEST_POLL_INTERVAL_MS = 50;
+const TEST_DEBOUNCE_MS = 50;
+const TEST_LOCK_WAIT_MS = 150;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "quota-settings-"));
@@ -68,6 +71,14 @@ function valueAt(settings: object, key: string): unknown {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function deadPid(): number {
+  const result = spawnSync(process.execPath, ["-e", ""]);
+  if (result.error || typeof result.pid !== "number" || result.pid <= 0) {
+    throw new Error(`could not create a dead PID: ${result.error?.message ?? "no PID"}`);
+  }
+  return result.pid;
+}
+
 async function waitFor(condition: () => boolean): Promise<void> {
   for (let waited = 0; !condition(); waited += 20) {
     if (waited > 5_000) throw new Error("timed out waiting");
@@ -77,10 +88,13 @@ async function waitFor(condition: () => boolean): Promise<void> {
 
 /** Watches until the test ends; `seen` collects every callback. */
 async function watchAll(
-  debounceMs = 50,
+  debounceMs = TEST_DEBOUNCE_MS,
 ): Promise<{ seen: LoadedSettings[]; watch: SettingsWatch }> {
   const seen: LoadedSettings[] = [];
-  const watch = await watchSettings((loaded) => seen.push(loaded), { debounceMs });
+  const watch = await watchSettings((loaded) => seen.push(loaded), {
+    debounceMs,
+    pollIntervalMs: TEST_POLL_INTERVAL_MS,
+  });
   watches.push(watch);
   return { seen, watch };
 }
@@ -501,7 +515,7 @@ describe("saveSettings", () => {
   it.each([
     {
       owner: "a process that ended",
-      pid: () => spawnSync(process.execPath, ["-e", ""]).pid,
+      pid: deadPid,
       ok: true,
     },
     { owner: "a live process, however old the lock", pid: () => process.pid, ok: false },
@@ -511,7 +525,9 @@ describe("saveSettings", () => {
     writeFileSync(lock, text);
     utimesSync(lock, 0, 0);
 
-    const result = await saveSettings({ words: { percent: "used" } });
+    const result = ok
+      ? await saveSettings({ words: { percent: "used" } })
+      : await saveSettings({ words: { percent: "used" } }, { lockWaitMs: TEST_LOCK_WAIT_MS });
 
     expect(result.ok).toBe(ok);
     expect(result.issues[0]?.message ?? "").toMatch(ok ? /^$/ : /the settings file is busy/);
@@ -520,7 +536,8 @@ describe("saveSettings", () => {
 
   it("takes over a dead owner's lock, whatever a crashed takeover left", async () => {
     const lock = `${writeSettings("{}")}.lock`;
-    const deadOwner = () => JSON.stringify({ pid: spawnSync(process.execPath, ["-e", ""]).pid });
+    const dead = deadPid();
+    const deadOwner = () => JSON.stringify({ pid: dead });
     writeFileSync(lock, deadOwner());
     // A waiter that died while it took the lock over.
     writeFileSync(`${lock}.claim`, deadOwner());
@@ -536,10 +553,13 @@ describe("saveSettings", () => {
     const theirs = JSON.stringify({ pid: process.pid, token: "theirs" });
 
     // Another live save takes the lock over while this one plans its edit.
-    const result = await editSettings(() => {
-      writeFileSync(lock, theirs);
-      return { words: { percent: "used" } };
-    });
+    const result = await editSettings(
+      () => {
+        writeFileSync(lock, theirs);
+        return { words: { percent: "used" } };
+      },
+      { lockWaitMs: TEST_LOCK_WAIT_MS },
+    );
 
     expect(result.ok).toBe(false);
     expect(result.issues[0]?.message).toMatch(/the settings file is busy/);
@@ -628,7 +648,7 @@ describe("watchSettings", () => {
     for (const [index, step] of steps.entries()) {
       step();
       await waitFor(() => seen.length === index + 1);
-      await sleep(400);
+      await sleep(200);
       expect(seen).toHaveLength(index + 1);
     }
     const percents = seen.map((loaded) => loaded.settings.words.percent);
@@ -638,14 +658,14 @@ describe("watchSettings", () => {
 
   it("calls back once for a burst of writes, with the last one", async () => {
     const path = writeSettings("{}");
-    const { seen } = await watchAll(250);
+    const { seen } = await watchAll(150);
 
     for (const percent of ["used", "bare", "remaining"]) {
       writeFileSync(path, JSON.stringify({ words: { percent } }));
-      await sleep(30);
+      await sleep(15);
     }
     await waitFor(() => seen.length === 1);
-    await sleep(500);
+    await sleep(250);
 
     expect(seen.map((loaded) => loaded.settings.words.percent)).toEqual(["remaining"]);
   });
@@ -674,20 +694,20 @@ describe("watchSettings", () => {
     const { seen } = await watchAll();
 
     writeFileSync(sidecar, '{ "percentDisplayMode": "remaining" }');
-    await sleep(600);
+    await sleep(200);
 
     expect(seen).toEqual([]);
   });
 
   it("never calls back after close, even with a change pending", async () => {
     const path = writeSettings("{}");
-    const { seen, watch } = await watchAll(300);
+    const { seen, watch } = await watchAll(150);
 
     writeFileSync(path, '{ "words": { "percent": "used" } }');
-    await sleep(50);
+    await sleep(30);
     watch.close();
     // Past the debounce and a stat poll.
-    await sleep(2_500);
+    await sleep(250);
 
     expect(seen).toEqual([]);
   });
