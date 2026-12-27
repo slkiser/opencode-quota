@@ -321,9 +321,10 @@ function emptyByType(): UsageByType {
 }
 
 function addByType(sum: UsageByType, part: UsageByType): void {
-  for (const kind of ["input", "cacheRead", "cacheWrite", "output"] as const) {
-    sum[kind] += part[kind];
-  }
+  sum.input += part.input;
+  sum.cacheRead += part.cacheRead;
+  sum.cacheWrite += part.cacheWrite;
+  sum.output += part.output;
 }
 
 function emptyTally(): Tally {
@@ -455,6 +456,7 @@ async function buildUsageReport(
   const days = new Map<string, Tally>();
   let firstMs = Number.POSITIVE_INFINITY;
   let lastMs = Number.NEGATIVE_INFINITY;
+  let cachedDay: [dayStartMs: number, dayEndMs: number, dateStr: string] | undefined;
 
   const pages = readUsageMessagePages({ dbPath, ...window, sessionIDs, pageSize: PAGE_ROWS });
   for await (const page of pages) {
@@ -486,12 +488,20 @@ async function buildUsageReport(
       const topSession = entryFor(topSessionIDs, message.sessionID, () =>
         topSessionID(message.sessionID, sessionsIndex),
       );
-      const date = localDate(createdMs);
+      let date: string;
+      if (cachedDay && createdMs >= cachedDay[0] && createdMs < cachedDay[1]) {
+        date = cachedDay[2];
+      } else {
+        const dayStartMs = localMidnight(createdMs, 0);
+        cachedDay = [dayStartMs, localMidnight(dayStartMs, 1), localDate(createdMs)];
+        date = cachedDay[2];
+      }
 
       addUse(total, use);
-      for (const kind of ["processed", "cachedInput", "uncachedInput", "output"] as const) {
-        totalTokens[kind] += use.tokens[kind];
-      }
+      totalTokens.processed += use.tokens.processed;
+      totalTokens.cachedInput += use.tokens.cachedInput;
+      totalTokens.uncachedInput += use.tokens.uncachedInput;
+      totalTokens.output += use.tokens.output;
       addByType(tokensByType, use.tokensByType);
       addByType(costByType, use.costByType);
       cacheSavingsUsd += use.cacheSavingsUsd;
