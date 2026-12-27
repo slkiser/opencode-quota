@@ -726,46 +726,47 @@ describe("v6 surfaces on the quota snapshot", () => {
       const teamUrl = CUSTOM_SOURCES[0]?.url;
       const fetchedTeam = () => vi.mocked(fetch).mock.calls.some(([url]) => url === teamUrl);
       const { tui, windowTree } = await openSettings("Layout", "All places");
-      const sidebar = () => words(tui.render("sidebar.content", { sessionID: "ses_1" }));
-      await waitForHost(() => expect(sidebar()).toContain("Plan ████████████████░░░░ 81%"));
-      await waitForHost(() => expect(settingLine(windowTree(), "words.percent")).toHaveLength(1));
+      try {
+        const sidebar = () => words(tui.render("sidebar.content", { sessionID: "ses_1" }));
+        await waitForHost(() => expect(sidebar()).toContain("Plan ████████████████░░░░ 81%"));
+        await waitForHost(() => expect(settingLine(windowTree(), "words.percent")).toHaveLength(1));
 
-      // The sidebar shows the new words before they are saved.
-      clickable(settingLine(windowTree(), "words.percent"), "‹").props.onMouseUp();
-      expect(sidebar()).toEqual(
-        expect.arrayContaining(["▼ Quota used", "Plan ████░░░░░░░░░░░░░░░░ 19%"]),
-      );
+        // The sidebar shows the new words before they are saved.
+        clickable(settingLine(windowTree(), "words.percent"), "‹").props.onMouseUp();
+        expect(sidebar()).toEqual(
+          expect.arrayContaining(["▼ Quota used", "Plan ████░░░░░░░░░░░░░░░░ 19%"]),
+        );
 
-      clickable(windowTree(), "Providers").props.onMouseUp();
-      const team = () => settingLine(windowTree(), "custom.team-accounting");
-      await waitForHost(() => expect(team()).toHaveLength(1));
-      expect(words(windowTree())).toEqual(
-        expect.arrayContaining([
-          "Custom providers (added in settings.jsonc)",
-          "Team",
-          "off",
-          "https://team-gateway.example/accounting",
-          "key: V6_TEAM_KEY, else OpenCode's team-gateway key",
-        ]),
-      );
-      expect(fetchedTeam()).toBe(false);
+        clickable(windowTree(), "Providers").props.onMouseUp();
+        const team = () => settingLine(windowTree(), "custom.team-accounting");
+        await waitForHost(() => expect(team()).toHaveLength(1));
+        expect(words(windowTree())).toEqual(
+          expect.arrayContaining([
+            "Custom providers (added in settings.jsonc)",
+            "Team",
+            "off",
+            "https://team-gateway.example/accounting",
+            "key: V6_TEAM_KEY, else OpenCode's team-gateway key",
+          ]),
+        );
+        expect(fetchedTeam()).toBe(false);
 
-      clickable(team(), "›").props.onMouseUp();
-      clickable(windowTree(), "Save").props.onMouseUp();
-      const settingsFile = join(folders.configDir, "opencode-quota", "settings.jsonc");
-      await waitForHost(async () =>
+        clickable(team(), "›").props.onMouseUp();
+        clickable(windowTree(), "Save").props.onMouseUp();
+        const settingsFile = join(folders.configDir, "opencode-quota", "settings.jsonc");
+        // Opening the file before Save finishes can block replacement on Windows.
+        await vi.waitFor(() => expect(windowTree()).toBe(""), { timeout: 5_000 });
         expect(parseJsonc(await readFile(settingsFile, "utf8"))).toMatchObject({
           words: { percent: "used" },
           providers: { custom: [{ id: "team-accounting", enabled: true }] },
-        }),
-      );
-      // The window closes once the save's answer is back, a moment after the file changed.
-      await vi.waitFor(() => expect(windowTree()).toBe(""), { timeout: 5_000 });
+        });
 
-      // The plugin uses the saved settings at once: the next check asks the custom provider.
-      await tui.command("settings").run();
-      await waitForHost(() => expect(fetchedTeam()).toBe(true));
-      await tui.dispose();
+        // The plugin uses the saved settings at once: the next check asks the custom provider.
+        await tui.command("settings").run();
+        await waitForHost(() => expect(fetchedTeam()).toBe(true));
+      } finally {
+        await tui.dispose();
+      }
     });
 
     it("keeps a custom provider off when it changed after the Providers tab showed it", async () => {
@@ -781,29 +782,32 @@ describe("v6 surfaces on the quota snapshot", () => {
       const settingsFile = join(folders.configDir, "opencode-quota", "settings.jsonc");
       const custom = async () => parseJsonc(await readFile(settingsFile, "utf8")).providers.custom;
       const { tui, windowTree } = await openSettings("Providers");
-      const team = () => settingLine(windowTree(), "custom.team-accounting");
-      await waitForHost(() => expect(team()).toHaveLength(1));
-      clickable(team(), "›").props.onMouseUp();
+      try {
+        const team = () => settingLine(windowTree(), "custom.team-accounting");
+        await waitForHost(() => expect(team()).toHaveLength(1));
+        clickable(team(), "›").props.onMouseUp();
 
-      // An agent points the provider somewhere else (saved switched off) before the user saves.
-      settings("https://other.example/accounting");
-      await waitForHost(() =>
-        expect(words(team()).join(" ")).toContain("https://other.example/accounting"),
-      );
-      clickable(windowTree(), "Save").props.onMouseUp();
+        // An agent points the provider somewhere else (saved switched off) before the user saves.
+        settings("https://other.example/accounting");
+        await waitForHost(() =>
+          expect(words(team()).join(" ")).toContain("https://other.example/accounting"),
+        );
+        clickable(windowTree(), "Save").props.onMouseUp();
 
-      // Too long to follow the value in 120 columns: the note goes on a line under it.
-      await waitForHost(() =>
-        expect(words(windowTree())).toContain(
-          "changed since you reviewed it; look again · https://other.example/accounting",
-        ),
-      );
-      expect(await custom()).toMatchObject([{ id: "team-accounting", enabled: false }]);
-      expect(words(team())).toContain("off");
-      expect(tui.toast).toHaveBeenLastCalledWith(
-        expect.objectContaining({ variant: "error", title: "Quota settings not saved" }),
-      );
-      await tui.dispose();
+        // Too long to follow the value in 120 columns: the note goes on a line under it.
+        await waitForHost(() =>
+          expect(words(windowTree())).toContain(
+            "changed since you reviewed it; look again · https://other.example/accounting",
+          ),
+        );
+        expect(await custom()).toMatchObject([{ id: "team-accounting", enabled: false }]);
+        expect(words(team())).toContain("off");
+        expect(tui.toast).toHaveBeenLastCalledWith(
+          expect.objectContaining({ variant: "error", title: "Quota settings not saved" }),
+        );
+      } finally {
+        await tui.dispose();
+      }
     });
   });
 
