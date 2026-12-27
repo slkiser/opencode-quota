@@ -323,7 +323,7 @@ describe("shipped Rune window in a restricted VM", () => {
       input: { sessionID: "a" },
       options: { server: "local", directory: "/one", timeout: 60 },
     });
-    expect(h.title.show()).toBeNull();
+    expect(h.title.show()?.label).toContain("Remote");
     expect(h.composer.show(props)).toBeNull();
     expect(h.strip(props)).toBeNull();
     for (const surface of [h.render(props), h.status()]) {
@@ -951,7 +951,7 @@ describe("shipped Rune window in a restricted VM", () => {
     await settle();
     expect(named(app.page(), "Updated local")).toBeDefined();
     app.route({ ...first, id: "next", directory: "/two" });
-    expect(app.title.show()).toBeNull();
+    expect(app.title.show()?.label).toContain("Live local");
     expect(app.call("snapshot").options).toMatchObject({ directory: "/two" });
     app.dispose();
   });

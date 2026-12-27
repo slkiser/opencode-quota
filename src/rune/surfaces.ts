@@ -117,7 +117,7 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
     layout.OpenSettings("quota");
   }
   const i18n = ctx.GetService("I18n");
-  let lastTitlebar: { key: string; pill: RunePill } | undefined;
+  let lastTitlebar: { key: string; pill: RunePill; enabled: boolean } | undefined;
   // DialogProps carries only data. The full-width bottom slot supplies the window
   // measurement even when the quota strip itself is hidden.
   let windowWidth: number | undefined;
@@ -152,11 +152,14 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
         const screen = current();
         if (!screen) return null;
         if (screen.state === "loading") {
-          if (!screen.settings.collapsed.show || !lastTitlebar || lastTitlebar.key === screen.key)
-            return null;
+          if (!lastTitlebar || !lastTitlebar.enabled) return null;
           return lastTitlebar.pill;
         }
         if (screen.state !== "ready") return null;
+        if (!screen.settings.collapsed.show) {
+          lastTitlebar = undefined;
+          return null;
+        }
         const groups = pickedGroups(screen.snapshot, screen.settings, "collapsed", Date.now());
         if (!groups.length) {
           lastTitlebar = undefined;
@@ -175,8 +178,8 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
         const alert = groups.some((group) => group.error || group.row?.level === "low");
         const title = en["window.title"] + " · " + groups.map(details).join(" · ");
         const pill = { label, title, icon: alert ? "warning" : "window-analytics" };
-        lastTitlebar = { key: screen.key, pill };
-        return screen.settings.collapsed.show ? pill : null;
+        lastTitlebar = { key: screen.key, pill, enabled: true };
+        return pill;
       },
     }),
     ctx.AddComposerPill({
