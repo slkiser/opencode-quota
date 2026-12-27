@@ -490,20 +490,20 @@ const PRICING_BY_LIST = new WeakMap<
 
 function cachedModelPricing(source: { providerID?: string; modelID?: string }): ModelPricing {
   const list = activePriceList().meta;
-  let byModel = PRICING_BY_LIST.get(list);
-  if (!byModel) {
-    byModel = new Map();
-    PRICING_BY_LIST.set(list, byModel);
-  }
-  let byProvider = byModel.get(source.providerID);
+  let byProvider = PRICING_BY_LIST.get(list);
   if (!byProvider) {
     byProvider = new Map();
-    byModel.set(source.providerID, byProvider);
+    PRICING_BY_LIST.set(list, byProvider);
   }
-  let pricing = byProvider.get(source.modelID);
+  let byModel = byProvider.get(source.providerID);
+  if (!byModel) {
+    byModel = new Map();
+    byProvider.set(source.providerID, byModel);
+  }
+  let pricing = byModel.get(source.modelID);
   if (!pricing) {
     pricing = resolveModelPricing(source);
-    byProvider.set(source.modelID, pricing);
+    byModel.set(source.modelID, pricing);
   }
   return pricing;
 }

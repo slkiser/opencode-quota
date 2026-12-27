@@ -170,30 +170,23 @@ describe("opencode storage multi-session reads", () => {
   });
 
   it("parses usage fields once and rejects non-object token metadata", async () => {
-    const tokenValues = [null, [], 3, "tokens"];
+    const fullTokens = { input: 2, output: 3, reasoning: 4, cache: { read: 5, write: 6 } };
+    const fields = (tokens: unknown) => JSON.stringify(["openai", "gpt-5", tokens, 20, "aborted"]);
     const rows = [
-      {
-        id: "valid",
-        session_id: "ses_one",
-        time_created: 1,
-        role: "assistant",
-        usage_fields: JSON.stringify(["openai", "gpt-5", { input: 2 }, 2, null]),
-      },
-      ...tokenValues.map((tokens, index) => ({
-        id: `invalid_${index}`,
-        session_id: "ses_one",
-        time_created: index + 2,
-        role: "assistant",
-        usage_fields: JSON.stringify(["openai", "gpt-5", tokens, 2, null]),
-      })),
-      {
-        id: "malformed",
-        session_id: "ses_one",
-        time_created: 6,
-        role: "assistant",
-        usage_fields: "{malformed",
-      },
-    ];
+      fields(fullTokens),
+      fields({}),
+      ...[null, [], 3].map((cache) => fields({ input: 2, cache })),
+      ...[null, [], 3, "tokens"].map(fields),
+      "{malformed",
+      "{}",
+      null,
+    ].map((usage_fields, index) => ({
+      id: `msg_${index}`,
+      session_id: "ses_one",
+      time_created: index + 1,
+      role: "assistant",
+      usage_fields,
+    }));
     const conn = {
       get: vi.fn(() => ({ r: "assistant" })),
       all: vi.fn((sql: string) => (sql.includes("LIMIT") ? rows : [])),
@@ -205,14 +198,27 @@ describe("opencode storage multi-session reads", () => {
     const pages = [];
     for await (const page of readUsageMessagePages({ pageSize: 20 })) pages.push(...page);
 
+    expect(pages).toHaveLength(rows.length);
     expect(pages[0]).toMatchObject({
-      id: "valid",
+      providerID: "openai",
+      modelID: "gpt-5",
+      time: { completed: 20 },
+      errorType: "aborted",
       hasUsageMetadata: true,
-      tokens: { input: 2, cache: { read: 0, write: 0 } },
+      tokens: fullTokens,
     });
-    expect(pages.slice(1).every((message) => message.hasUsageMetadata === false)).toBe(true);
+    expect(pages[1]).toMatchObject({ hasUsageMetadata: true, tokens: undefined });
+    for (const message of pages.slice(2, 5)) {
+      expect(message).toMatchObject({
+        hasUsageMetadata: true,
+        tokens: { input: 2, output: 0, cache: { read: 0, write: 0 } },
+      });
+    }
+    for (const message of pages.slice(5)) {
+      expect(message).toMatchObject({ hasUsageMetadata: false, tokens: undefined });
+    }
     expect(conn.all.mock.calls[0]?.[0]).toContain("AS usage_fields");
-    expect(conn.all.mock.calls[0]?.[0]).not.toMatch(/SELECT[\\s\\S]*\\bdata\\b\\s+FROM/);
+    expect(conn.all.mock.calls[0]?.[0]).not.toMatch(/SELECT[\s\S]*\bdata\b\s+FROM/);
   });
 });
 
