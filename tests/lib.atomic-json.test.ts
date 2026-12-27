@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { setTimeout as delay } from "node:timers/promises";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+vi.mock("node:timers/promises", () => ({ setTimeout: vi.fn().mockResolvedValue(undefined) }));
 
 vi.mock("fs/promises", () => ({
   mkdir: vi.fn(),
@@ -124,25 +127,89 @@ describe("atomic-json", () => {
     expect(fs.rename).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["EPERM", "EEXIST", "EACCES", "ENOTEMPTY"])(
-    "does not delete the destination when configuration rename fails with %s",
-    async (code) => {
+  describe("configuration renames", () => {
+    const platform = process.platform;
+    const path = "/tmp/opencode/opencode.json";
+    const transient = ["EPERM", "EACCES", "EBUSY"];
+
+    afterEach(async () => {
+      Object.defineProperty(process, "platform", { value: platform });
       const fs = await import("fs/promises");
-      const { writeJsonAtomic } = await import("../src/lib/atomic-json.js");
-      const renameError = Object.assign(new Error("rename denied"), { code });
-      (fs.rename as any).mockRejectedValueOnce(renameError);
+      vi.mocked(fs.rename).mockReset();
+    });
+
+    it.each(transient)("rechecks before every Windows retry after %s", async (code) => {
+      const fs = await import("fs/promises");
+      const { writeTextAtomic } = await import("../src/lib/atomic-json.js");
+      Object.defineProperty(process, "platform", { value: "win32" });
+      const error = Object.assign(new Error("busy"), { code });
+      vi.mocked(fs.rename)
+        .mockRejectedValueOnce(error)
+        .mockRejectedValueOnce(error)
+        .mockResolvedValueOnce(undefined);
+      const beforeCommit = vi.fn(async () => {
+        expect(fs.rename).toHaveBeenCalledTimes(vi.mocked(delay).mock.calls.length);
+      });
+
+      await writeTextAtomic(path, "{}", { policy: "configuration", beforeCommit });
+
+      const [tmp] = vi.mocked(fs.writeFile).mock.calls[0]!;
+      expect(vi.mocked(fs.rename).mock.calls).toEqual([
+        [tmp, path],
+        [tmp, path],
+        [tmp, path],
+      ]);
+      expect(beforeCommit).toHaveBeenCalledTimes(3);
+      expect(delay).toHaveBeenCalledTimes(2);
+      expect(fs.rm).not.toHaveBeenCalled();
+    });
+
+    it("aborts if configuration changed during Windows backoff", async () => {
+      const fs = await import("fs/promises");
+      const { writeTextAtomic } = await import("../src/lib/atomic-json.js");
+      Object.defineProperty(process, "platform", { value: "win32" });
+      vi.mocked(fs.rename).mockRejectedValueOnce({ code: "EPERM" });
+      const changed = Object.assign(new Error("changed"), { code: "EACCES" });
+      const beforeCommit = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(changed);
 
       await expect(
-        writeJsonAtomic("/tmp/opencode/opencode.json", { ok: true }, { policy: "configuration" }),
-      ).rejects.toThrow("rename denied");
+        writeTextAtomic(path, "{}", { policy: "configuration", beforeCommit }),
+      ).rejects.toBe(changed);
 
-      const [tmpPath] = (fs.writeFile as any).mock.calls[0];
-      expect(fs.rm).toHaveBeenCalledWith(tmpPath, { force: true });
-      expect(fs.rm).not.toHaveBeenCalledWith("/tmp/opencode/opencode.json", { force: true });
+      expect(beforeCommit).toHaveBeenCalledTimes(2);
+      expect(delay).toHaveBeenCalledTimes(1);
       expect(fs.rename).toHaveBeenCalledTimes(1);
-      expect(fs.chmod).not.toHaveBeenCalled();
-    },
-  );
+      expect(fs.rm).toHaveBeenCalledExactlyOnceWith(vi.mocked(fs.writeFile).mock.calls[0]![0], {
+        force: true,
+      });
+    });
+
+    it.each([
+      ...transient.map((code) => ({ code, os: "win32", attempts: 4 })),
+      ...["EEXIST", "ENOTEMPTY", "EXDEV"].map((code) => ({ code, os: "win32", attempts: 1 })),
+      ...[...transient, "EEXIST", "ENOTEMPTY"].map((code) => ({ code, os: "linux", attempts: 1 })),
+    ])(
+      "does not delete the destination when configuration rename fails with $code on $os",
+      async ({ code, os, attempts }) => {
+        const fs = await import("fs/promises");
+        const { writeJsonAtomic } = await import("../src/lib/atomic-json.js");
+        Object.defineProperty(process, "platform", { value: os });
+        const renameError = Object.assign(new Error("rename denied"), { code });
+        vi.mocked(fs.rename).mockRejectedValue(renameError);
+
+        await expect(writeJsonAtomic(path, { ok: true }, { policy: "configuration" })).rejects.toBe(
+          renameError,
+        );
+
+        expect(fs.rm).toHaveBeenCalledExactlyOnceWith(vi.mocked(fs.writeFile).mock.calls[0]![0], {
+          force: true,
+        });
+        expect(fs.rename).toHaveBeenCalledTimes(attempts);
+        expect(delay).toHaveBeenCalledTimes(attempts - 1);
+        expect(fs.chmod).not.toHaveBeenCalled();
+      },
+    );
+  });
 
   it("applies configuration fileMode with chmod", async () => {
     const fs = await import("fs/promises");

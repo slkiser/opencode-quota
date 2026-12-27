@@ -239,11 +239,15 @@ function requireSessionID(query: UsageQuery): string {
  * The sessions "session" reads: the session and its subagent sessions, or the session alone
  * with `subagents: false`. Undefined for the other ranges, which read them all.
  */
-async function sessionsToRead(query: UsageQuery): Promise<string[] | undefined> {
+async function sessionsToRead(
+  query: UsageQuery,
+  sessionsIndex: Record<string, OpenCodeSessionInfo>,
+  dbPath: string,
+): Promise<string[] | undefined> {
   if (query.range !== "session") return undefined;
   const sessionID = requireSessionID(query);
   // Resolving the tree checks the session's id and that it exists, for either answer.
-  const tree = await resolveSessionTree(sessionID);
+  const tree = await resolveSessionTree(sessionID, dbPath, sessionsIndex);
   return query.subagents === false ? [sessionID] : tree;
 }
 
@@ -317,9 +321,10 @@ function emptyByType(): UsageByType {
 }
 
 function addByType(sum: UsageByType, part: UsageByType): void {
-  for (const kind of ["input", "cacheRead", "cacheWrite", "output"] as const) {
-    sum[kind] += part[kind];
-  }
+  sum.input += part.input;
+  sum.cacheRead += part.cacheRead;
+  sum.cacheWrite += part.cacheWrite;
+  sum.output += part.output;
 }
 
 function emptyTally(): Tally {
@@ -434,8 +439,9 @@ async function buildUsageReport(
   connectedPrices: ConnectedUsagePrices | undefined,
 ): Promise<UsageReport> {
   const window = resolveWindow(query, nowMs);
-  const sessionsIndex = await readAllSessionsIndex();
-  const sessionIDs = await sessionsToRead(query);
+  const dbPath = getOpenCodeDbPath();
+  const sessionsIndex = await readAllSessionsIndex(dbPath);
+  const sessionIDs = await sessionsToRead(query, sessionsIndex, dbPath);
 
   const totalTokens: UsageTokens = { processed: 0, cachedInput: 0, uncachedInput: 0, output: 0 };
   const tokensByType = emptyByType();
@@ -450,8 +456,9 @@ async function buildUsageReport(
   const days = new Map<string, Tally>();
   let firstMs = Number.POSITIVE_INFINITY;
   let lastMs = Number.NEGATIVE_INFINITY;
+  let cachedDay: [dayStartMs: number, dayEndMs: number, dateStr: string] | undefined;
 
-  const pages = readUsageMessagePages({ ...window, sessionIDs, pageSize: PAGE_ROWS });
+  const pages = readUsageMessagePages({ dbPath, ...window, sessionIDs, pageSize: PAGE_ROWS });
   for await (const page of pages) {
     for (const message of page) {
       // Storage always sets the creation time; it is what places a message on a day.
@@ -481,12 +488,20 @@ async function buildUsageReport(
       const topSession = entryFor(topSessionIDs, message.sessionID, () =>
         topSessionID(message.sessionID, sessionsIndex),
       );
-      const date = localDate(createdMs);
+      let date: string;
+      if (cachedDay && createdMs >= cachedDay[0] && createdMs < cachedDay[1]) {
+        date = cachedDay[2];
+      } else {
+        const dayStartMs = localMidnight(createdMs, 0);
+        cachedDay = [dayStartMs, localMidnight(dayStartMs, 1), localDate(createdMs)];
+        date = cachedDay[2];
+      }
 
       addUse(total, use);
-      for (const kind of ["processed", "cachedInput", "uncachedInput", "output"] as const) {
-        totalTokens[kind] += use.tokens[kind];
-      }
+      totalTokens.processed += use.tokens.processed;
+      totalTokens.cachedInput += use.tokens.cachedInput;
+      totalTokens.uncachedInput += use.tokens.uncachedInput;
+      totalTokens.output += use.tokens.output;
       addByType(tokensByType, use.tokensByType);
       addByType(costByType, use.costByType);
       cacheSavingsUsd += use.cacheSavingsUsd;

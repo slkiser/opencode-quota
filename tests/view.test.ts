@@ -14,7 +14,13 @@ import { ALL_PROVIDERS } from "../src/core/windows.js";
 import { loadSettings, saveSettings } from "../src/settings/index.js";
 import { defaultSettings } from "../src/settings/schema.js";
 import { limitsLines } from "../src/tui/window/limits.js";
-import { columnsOf } from "../src/view/columns.js";
+import {
+  columnsOf,
+  padEndColumns,
+  padStartColumns,
+  sliceColumns,
+  truncateColumns,
+} from "../src/view/columns.js";
 import {
   amountText,
   barParts,
@@ -127,6 +133,38 @@ function settings(change: (settings: RowSettings) => void = () => {}): RowSettin
 }
 
 const words = (change: Partial<Words> = {}): Words => ({ ...DEFAULT_WORDS, ...change });
+
+describe("terminal columns", () => {
+  it.each([
+    { width: -1, slice: "", truncated: "" },
+    { width: 0, slice: "", truncated: "" },
+    { width: 0.5, slice: "", truncated: "…" },
+    { width: 2.5, slice: "ab", truncated: "a…" },
+    { width: 5, slice: "abcde", truncated: "abcde" },
+    { width: NaN, slice: "abcde", truncated: "abcde…" },
+  ])("cuts printable ASCII at width $width", ({ width, slice, truncated }) => {
+    expect(sliceColumns("abcde", width)).toBe(slice);
+    expect(truncateColumns("abcde", width)).toBe(truncated);
+  });
+
+  it.each([
+    { text: "", columns: 0, prefix: "" },
+    { text: " ~!", columns: 3, prefix: " ~" },
+    { text: "a\0\t\x1f\x7fb\n", columns: 2, prefix: "a\0\t\x1f\x7fb\n" },
+    { text: "e\u0301日😀", columns: 5, prefix: "e\u0301" },
+    { text: "日a", columns: 3, prefix: "日" },
+    { text: "👩🏽‍💻a", columns: 3, prefix: "👩🏽‍💻" },
+  ])("measures, slices and pads $text by terminal width", ({ text, columns, prefix }) => {
+    expect(columnsOf(text)).toBe(columns);
+    expect(sliceColumns(text, 2.5)).toBe(prefix);
+    expect(padStartColumns(text, columns + 1.5)).toBe(` ${text}`);
+    expect(padEndColumns(text, columns + 1.5)).toBe(`${text} `);
+  });
+
+  it("keeps leading zero-width characters at width zero", () => {
+    expect(sliceColumns("\ta", 0)).toBe("\t");
+  });
+});
 
 describe("view format", () => {
   it.each([
