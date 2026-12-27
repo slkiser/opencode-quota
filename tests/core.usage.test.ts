@@ -495,6 +495,65 @@ describe("usage report sessions", () => {
     ]);
   });
 
+  it("loads the session index once for a session usage report", async () => {
+    writeHistory(
+      [
+        message({ sessionID: "ses_root", created: at(0, 8), tokens: { output: 1 } }),
+        message({ sessionID: "ses_child", created: at(0, 9), tokens: { output: 2 } }),
+      ],
+      [
+        { id: "ses_root", created: 1 },
+        { id: "ses_child", parentID: "ses_root", created: 2 },
+      ],
+    );
+
+    const resolveTree = vi.spyOn(storage, "resolveSessionTree");
+    try {
+      const report = await usageReport({ range: "session", sessionID: "ses_root" }, NOW);
+      expect(report.totals.tokens.processed).toBe(3);
+      expect(resolveTree).toHaveBeenCalledOnce();
+      expect(resolveTree).toHaveBeenCalledWith(
+        "ses_root",
+        databasePath(),
+        expect.objectContaining({
+          ses_root: expect.objectContaining({ id: "ses_root" }),
+          ses_child: expect.objectContaining({ id: "ses_child" }),
+        }),
+      );
+    } finally {
+      resolveTree.mockRestore();
+    }
+  });
+
+  it("reuses the preloaded session index when subagents are excluded", async () => {
+    writeHistory(
+      [
+        message({ sessionID: "ses_root", created: at(0, 8), tokens: { output: 1 } }),
+        message({ sessionID: "ses_child", created: at(0, 9), tokens: { output: 2 } }),
+      ],
+      [
+        { id: "ses_root", created: 1 },
+        { id: "ses_child", parentID: "ses_root", created: 2 },
+      ],
+    );
+
+    const resolveTree = vi.spyOn(storage, "resolveSessionTree");
+    try {
+      const report = await usageReport(
+        { range: "session", sessionID: "ses_root", subagents: false },
+        NOW,
+      );
+      expect(report.totals.tokens.processed).toBe(1);
+      expect(resolveTree).toHaveBeenCalledWith(
+        "ses_root",
+        databasePath(),
+        expect.objectContaining({ ses_child: expect.objectContaining({ id: "ses_child" }) }),
+      );
+    } finally {
+      resolveTree.mockRestore();
+    }
+  });
+
   describe("forks", () => {
     // A fork made at 09:30 from ses_parent, and the fork's own subagent.
     const forkSessions = [
