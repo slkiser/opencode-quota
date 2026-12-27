@@ -121,14 +121,17 @@ export function limits(
     const room = width - 32;
     const columns = room >= 2 * 380 + 12 && cards.length > 1 ? 2 : 1;
     const cardWidth = Math.floor((room - (columns - 1) * 12) / columns);
-    for (let index = 0; index < cards.length; index += columns) {
+    const cardViewOf = (card: LimitCard) => cardView(card, settings, cardWidth, i18n);
+    if (columns === 1) {
+      content.push(...cards.map(cardViewOf));
+    } else {
+      const column = (columnCards: LimitCard[]) =>
+        ui.col({ w: cardWidth, gap: 12, shrink: true, minW: 0 }, columnCards.map(cardViewOf));
       content.push(
-        ui.row(
-          { w: "full", gap: 12, align: "start" },
-          cards
-            .slice(index, index + columns)
-            .map((card) => cardView(card, settings, cardWidth, i18n)),
-        ),
+        ui.row({ w: "full", gap: 12, align: "start" }, [
+          column(cards.filter((_, index) => index % 2 === 0)),
+          column(cards.filter((_, index) => index % 2 === 1)),
+        ]),
       );
     }
     if (cards.length) content.push(legend(display, settings));
