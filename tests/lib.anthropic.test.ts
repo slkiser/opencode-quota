@@ -1911,6 +1911,9 @@ describe("Anthropic runtime credentials", () => {
     { currentModel: "ANTHROPIC/claude-sonnet-4-6" },
     {},
   ])("keeps stored Anthropic credentials first with %j", async (config) => {
+    // Exercise precedence with a cold probe cache, including when a CLI probe would succeed.
+    clearAnthropicDiagnosticsCacheForTests();
+    mockExecSequence([CLI_VERSION, cliQuotaStatus(57, 12)]);
     mockOpenCodeLogin("account-a");
     fetchResponseMock.mockResolvedValue(mockResponse(200, USAGE_10_20));
     const ctx = context(config);
@@ -1919,7 +1922,9 @@ describe("Anthropic runtime credentials", () => {
     const result = await anthropicProvider.fetch(ctx);
     expect(result.accounts[0]?.rows.map((row) => row.percentRemaining)).toEqual([90, 80]);
     expect(bearerTokensSent()).toEqual(["Bearer account-a"]);
-    expect(await identity(ctx)).toBe(await anthropicLoginsIdentity(await readAnthropicLogins()));
+    const stored = await anthropicLoginsIdentity(await readAnthropicLogins());
+    expect(stored).not.toBeNull();
+    expect(await identity(ctx)).toBe(stored);
     expect(execFileMock).not.toHaveBeenCalled();
     expect(readFileMock).not.toHaveBeenCalled();
   });

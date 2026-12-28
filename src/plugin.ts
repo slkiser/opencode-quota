@@ -576,6 +576,8 @@ export function createQuotaServerPlugin(
         unsubscribeStore();
         publisher.dispose();
         await store.dispose();
+        // Disposing drops queued snapshots, but an export may already be writing.
+        await publisher.idle();
         unbindPricingProviders();
         unbindCredentialSource();
         liveSettings.dispose();

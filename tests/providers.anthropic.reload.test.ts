@@ -88,7 +88,7 @@ async function startInstance(minIntervalMs = MINUTE) {
   const { createSqliteCredentialSource } = await import("../src/lib/opencode-auth-sqlite.js");
   const { loadProviderSource } = await import("../src/core/provider-source.js");
   const { createQuotaStore } = await import("../src/core/store.js");
-  cleanups.push(bindCredentialSource(createSqliteCredentialSource()));
+  const unbind = bindCredentialSource(createSqliteCredentialSource());
   const settings = defaultSettings();
   // No Claude CLI: only the OpenCode login counts.
   settings.providers.anthropic.binaryPath = join(world.configDir, "no-claude");
@@ -115,15 +115,21 @@ async function startInstance(minIntervalMs = MINUTE) {
     file: join(world.configDir, "snapshot-v6.json"),
     log: () => {},
   });
-  cleanups.push(() => store.dispose());
-  return { store, host };
+  // Finish snapshot writes and release this instance's login before advancing the clock.
+  let closing: Promise<void> | undefined;
+  const dispose = () => {
+    closing ??= store.dispose().finally(unbind);
+    return closing;
+  };
+  cleanups.push(dispose);
+  return { store: { ...store, dispose }, host };
 }
 
 /** A new instance's first snapshot and poll, as the TUI asks after a reload. */
 async function reloadAndPoll() {
   const { store } = await startInstance();
-  await store.snapshot();
-  return { store, snapshot: await store.refresh({ reason: "poll" }) };
+  const restored = await store.snapshot();
+  return { store, restored, snapshot: await store.refresh({ reason: "poll" }) };
 }
 
 it("lets manual refresh and /quota_status check before the next automatic request", async () => {
@@ -175,13 +181,16 @@ describe.each([
       const { store: first } = await startInstance();
       const checked = await first.refresh({ reason: "poll" });
       expect(checked.providers[0]?.rows.length).toBe(2);
+      const identity = await import("../src/lib/resolved-auth-identity.js");
+      expect(identity.isResolvedAuthIdentityKeyDurable()).toBe(saved);
       await first.dispose();
       expect(usageRequests()).toBe(1);
 
       vi.setSystemTime(START_MS + MINUTE - SECOND);
-      const { store, snapshot } = await reloadAndPoll();
+      const { store, restored, snapshot } = await reloadAndPoll();
       expect(usageRequests()).toBe(1);
       // Without a durable identity, no other login's rows can be restored during the wait.
+      expect(restored.providers[0]?.rows).toEqual(saved ? checked.providers[0]?.rows : []);
       expect(snapshot.providers[0]?.rows).toEqual(saved ? checked.providers[0]?.rows : []);
       vi.setSystemTime(START_MS + 5 * MINUTE - 1);
       for (const reason of ["poll", "turn", "retry"] as const) {

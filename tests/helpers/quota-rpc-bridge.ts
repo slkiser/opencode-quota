@@ -10,18 +10,18 @@ type QuotaRpcHandler = (
 
 type QuotaRpcCallOptions = { location?: { directory: string }; signal?: AbortSignal };
 
-type EventHandler = (event: { data: unknown }) => void;
+type EventHandler = (event: { data: unknown; location?: { directory: string } }) => void;
 
 /**
  * The RPC events between a server fake and a TUI fake: give `emit` to the server's
  * `ctx.rpc.register` answer and the bridge passes each event, as JSON, to the TUI's listeners.
  */
-export function createQuotaRpcEvents() {
+export function createQuotaRpcEvents(location?: { directory: string }) {
   const listeners = new Map<string, Set<EventHandler>>();
   return {
     emit: async (name: string, data: unknown) => {
       for (const handler of listeners.get(name) ?? []) {
-        handler({ data: JSON.parse(JSON.stringify(data)) });
+        handler({ data: JSON.parse(JSON.stringify(data)), location });
       }
     },
     on(name: string, handler: EventHandler, options?: { signal?: AbortSignal }) {
