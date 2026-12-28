@@ -75,6 +75,7 @@ describe("HomeFooter", () => {
 describe("statusLineShows", () => {
   it.each([
     { name: "with no sidebar panel on screen", shows: true },
+    { name: "with the Desktop strip off", change: { strip: false }, shows: true },
     { name: "never while it is off", change: { show: false }, shows: false },
     { name: "not next to a sidebar panel", sidebar: true, shows: false },
     {
