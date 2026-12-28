@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, vi } from "vite-plus/test";
+import { afterEach, vi } from "vite-plus/test";
 
 // Git hooks (for example the pre-push `pnpm verify`) export GIT_DIR, GIT_INDEX_FILE and similar
 // variables. A git command run by a test would inherit them and write to the real repository
@@ -13,13 +13,30 @@ process.env.GIT_CONFIG_NOSYSTEM = "1";
 
 // The plugin reads and writes OpenCode's folders under the home folder and XDG folders, reads
 // OpenCode's credential database, takes API keys from the environment and calls provider APIs.
-// So every test file gets its own empty home folder, no OpenCode or credential variables, and a
+// So every worker gets its own empty home folder, no OpenCode or credential variables, and a
 // fetch that only reaches loopback servers.
 //
 // Under Vitest worker threads, changes to `process.env` never reach the native `os.homedir()`,
 // which would still answer with the real home folder. So `homedir()` is replaced here by a
 // function that reads the test's own `process.env`, in every pool.
-const testHome = mkdtempSync(join(tmpdir(), "opencode-quota-test-home-"));
+const HOME = Symbol.for("@slkiser/opencode-quota/test-home");
+const NATIVE_FETCH = Symbol.for("@slkiser/opencode-quota/test-native-fetch");
+const PRICING_RESETS = Symbol.for("@slkiser/opencode-quota/test-pricing-reset");
+const worker = globalThis as typeof globalThis & {
+  [HOME]?: string;
+  [NATIVE_FETCH]?: typeof fetch;
+  [PRICING_RESETS]?: Set<() => void>;
+};
+
+// Setup runs before each file, even when several files share one worker.
+if (!worker[HOME]) {
+  const home = mkdtempSync(join(tmpdir(), "opencode-quota-test-home-"));
+  worker[HOME] = home;
+  process.once("exit", () => rmSync(home, { recursive: true, force: true }));
+  // Vitest stops forked workers with SIGTERM, which otherwise bypasses the exit event.
+  if (process.send) process.once("SIGTERM", () => process.exit());
+}
+const testHome = worker[HOME];
 process.env.HOME = testHome;
 process.env.USERPROFILE = testHome;
 process.env.XDG_CONFIG_HOME = join(testHome, ".config");
@@ -59,7 +76,7 @@ for (const key of Object.keys(process.env)) {
 }
 
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "[::1]", "localhost"]);
-const unguardedFetch = globalThis.fetch;
+const unguardedFetch = (worker[NATIVE_FETCH] ??= globalThis.fetch);
 
 function requestUrl(input: Parameters<typeof fetch>[0]): URL {
   if (input instanceof URL) return input;
@@ -78,20 +95,12 @@ globalThis.fetch = async (input, init) => {
   return unguardedFetch(input, init);
 };
 
-afterEach(async () => {
-  try {
-    const pricing = await import("../src/lib/modelsdev-pricing.js");
-    pricing.__resetPricingSnapshotForTests();
-  } catch {
-    // best effort; tests that don't load pricing module should still clean up
-  }
+afterEach(() => {
+  for (const resetPricing of worker[PRICING_RESETS] ?? []) resetPricing();
 
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
-});
-
-afterAll(() => {
-  rmSync(testHome, { recursive: true, force: true });
 });
