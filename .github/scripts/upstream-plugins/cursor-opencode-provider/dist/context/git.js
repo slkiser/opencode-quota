@@ -1,15 +1,12 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import path from "node:path";
 import { errorMessage, trace } from "../debug.js";
-const execFileAsync = promisify(execFile);
+import { runFile } from "../subprocess.js";
 const GIT_TIMEOUT_MS = 5_000;
 /** Trimmed stdout, or `undefined` when git failed or timed out. */
 async function git(cwd, args) {
     const started = Date.now();
     try {
-        const { stdout } = await execFileAsync("git", args, { cwd, encoding: "utf-8", timeout: GIT_TIMEOUT_MS });
-        return stdout.trim();
+        return (await runFile("git", args, { cwd, timeoutMs: GIT_TIMEOUT_MS })).trim();
     }
     catch (error) {
         const killed = error.killed === true;

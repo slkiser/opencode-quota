@@ -89,6 +89,10 @@ export function stageCursorImage(input, now = Date.now()) {
         data: input.data,
         sessionId: input.sessionId,
         createdAt: now,
+        ...(input.keepExisting ? {
+            keepExisting: true, names: input.names && { ...input.names },
+            attempted: input.attempted, destination: input.destination,
+        } : {}),
     });
     return id;
 }
@@ -116,48 +120,46 @@ function sameBytes(a, b) {
     return a.length === b.length && Buffer.from(a.buffer, a.byteOffset, a.length)
         .equals(Buffer.from(b.buffer, b.byteOffset, b.length));
 }
-/** Whether `target` is free for `data`: absent, or already holding those bytes. */
-function holdsOnlyBytes(target, data) {
-    for (const image of [...pending.values(), ...saving.values()]) {
-        if (image.path === target && !sameBytes(image.data, data))
+/** A missing file is a candidate, never proof of a completed write. Generated
+ * candidates defer the byte comparison until the exact path is authorized. */
+export function imageFileMatches(target, data, mode) {
+    try {
+        const stat = fs.lstatSync(target, { throwIfNoEntry: false });
+        if (!stat)
+            return mode !== "confirm";
+        if (!stat.isFile() || stat.size !== data.length)
             return false;
-    }
-    let stat;
-    try {
-        stat = fs.lstatSync(target);
+        return mode === "stage" || sameBytes(fs.readFileSync(target), data);
     }
     catch {
-        return true;
-    }
-    // A link or directory is never overwritten through; the save refuses links.
-    if (!stat.isFile())
-        return false;
-    if (stat.size !== data.length)
-        return false;
-    try {
-        return sameBytes(fs.readFileSync(target), data);
-    }
-    catch {
+        // An unreadable or disappearing file cannot confirm a match.
         return false;
     }
 }
 /** Names tried beside a taken one before an image is refused rather than overwrite a file. */
 const MAX_DISTINCT_NAMES = 100;
 /**
- * A Run's input images often share a file name (three different `cvs.png`).
- * Cursor writes each to `assets/<name>`, so the later ones would replace the
- * earlier. Keep an image whose name is taken by other bytes, on disk, staged or
- * being saved, beside it as `<name>-<hash12><ext>`, or `<name>-<hash12>-<n><ext>`
- * when that is taken too; the WriteResult reports that path.
+ * A Run's input images often share a file name (three different `cvs.png`),
+ * and so do generated images (two `fox.png`). Cursor writes each to
+ * `assets/<name>`, so the later ones would replace the earlier. Keep an image
+ * whose name is taken by other bytes, on disk, staged or being saved, beside it
+ * as `<name>-<hash12><ext>`, or `<name>-<hash12>-<n><ext>` when that is taken
+ * too; the WriteResult reports that path.
  */
-export function distinctInputImagePath(target, data, hash) {
-    if (holdsOnlyBytes(target, data))
-        return target;
+export function distinctImagePath(target, data, hash) {
+    return nextImagePath({ original: target, hash, next: 0 }, data, "input");
+}
+export function nextImagePath(names, data, mode) {
+    const { original: target, hash } = names;
     const extension = path.extname(target);
     const stem = `${target.slice(0, target.length - extension.length)}-${hash.slice(0, 12)}`;
-    for (let n = 1; n <= MAX_DISTINCT_NAMES; n++) {
-        const candidate = `${stem}${n === 1 ? "" : `-${n}`}${extension}`;
-        if (holdsOnlyBytes(candidate, data))
+    while (names.next <= MAX_DISTINCT_NAMES) {
+        // Consume the name before returning it. A lost race never restarts the
+        // sequence, even when the competing file disappears before the retry.
+        const n = names.next++;
+        const candidate = n === 0 ? target : `${stem}${n === 1 ? "" : `-${n}`}${extension}`;
+        const reserved = [...pending.values(), ...saving.values()].some(image => image.path === candidate && !sameBytes(image.data, data));
+        if (!reserved && imageFileMatches(candidate, data, mode))
             return candidate;
     }
     throw new Error(`No free name for the image beside ${target}; nothing was overwritten.`);

@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
+import { replaceFileSync } from "./fs-replace.js";
 import { pidReusedSince, processAlive } from "./process-alive.js";
 import { processShared } from "./process-shared.js";
 import { trace } from "./debug.js";
@@ -236,7 +237,7 @@ export function refreshNativeTerminalIfMapped(recordPath, sessionKey) {
             : "";
         temporary = `${recordPath}.${randomUUID()}.tmp`;
         fs.writeFileSync(temporary, Buffer.concat([Buffer.from(header), output.body, Buffer.from(footer)]), { mode: 0o600, flag: "wx" });
-        fs.renameSync(temporary, recordPath);
+        replaceFileSync(temporary, recordPath);
         temporary = undefined;
     }
     catch (error) {

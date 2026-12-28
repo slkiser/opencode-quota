@@ -4,7 +4,9 @@
  * `apiBaseURL`, with the Run's own Bearer token. Amounts arrive in cents;
  * int64 timestamps are epoch milliseconds (Connect JSON sends them as strings).
  * Recent spend comes from the same service's `GetFilteredUsageEvents`, summed
- * the way CodexBar sums Cursor's usage events.
+ * the way CodexBar sums Cursor's usage events. An account the service reports
+ * no plan usage for (an Enterprise member's) takes its allowance from the
+ * dashboard's usage summary, as CodexBar reads it (`applyUsageSummary`).
  *
  * The snapshot is plain, versioned data: it crosses module copies
  * (`processShared`), processes (the shared cache file) and the RPC boundary.
@@ -85,6 +87,20 @@ export declare const USAGE_SPEND_DAYS = 7;
 type Json = Record<string, unknown>;
 /** Builds a snapshot from the two responses; a missing plan response keeps the usage, as in Cursor IDE. */
 export declare function normalizeCursorUsage(usage: Json, planInfoResponse: Json | undefined, fetchedAt: number): CursorUsageSnapshot;
+/**
+ * Whether `GetCurrentPeriodUsage` reported plan usage. Cursor CLI's `/usage`
+ * treats an answer without it as an Enterprise account's; such an account's
+ * allowance is reported only by the dashboard's usage summary
+ * (`applyUsageSummary`).
+ */
+export declare function reportsPlanUsage(usage: Json): boolean;
+/**
+ * Completes a snapshot whose usage call reported no plan usage with the
+ * dashboard's `GET /api/usage-summary` answer, as CodexBar reads it: lanes and
+ * extra usage the RPC did not report, and on a monthly plan the summary's
+ * billing cycle, which the RPC can report empty for such an account.
+ */
+export declare function applyUsageSummary(snapshot: CursorUsageSnapshot, summary: Json): CursorUsageSnapshot;
 /** The local calendar day of `at`, as `YYYY-MM-DD`. */
 export declare function localDay(at: number): string;
 /** Local midnight `days - 1` days before `now`'s day: CodexBar's rolling window start. */

@@ -29,6 +29,7 @@ export type ConversationBlobGraphStats = {
     count: number;
     bytes: number;
     complete: boolean;
+    inlineVideo?: true;
     fallbackReason?: string;
 };
 /**

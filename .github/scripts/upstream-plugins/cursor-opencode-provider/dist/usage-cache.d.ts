@@ -46,6 +46,8 @@ export interface UsageState {
     readonly snapshot: CursorUsageSnapshot | null;
     readonly error?: string;
     readonly retryAt?: number;
+    /** Usage display is off (`usage-ui.ts`): nothing was read, and clients show nothing. */
+    readonly disabled?: true;
 }
 export interface UsageReadOptions {
     /** Oldest snapshot age that needs no fetch. */
@@ -56,12 +58,8 @@ export interface UsageReadOptions {
     readonly now?: () => number;
     readonly cacheRoot?: string;
 }
-/**
- * The account a token belongs to; its file is named by base64url of the
- * token's `sub`. A token without one, or with one whose name would be too long
- * for a file, is keyed by itself and kept in memory only, so a renewal never
- * strands a file.
- */
+/** Re-reads what its owner follows; `active` turns false once the owner stops watching. */
+type DirectoryListener = (active: () => boolean) => Promise<void>;
 export declare function usageAccountKey(token: string): {
     readonly key: string;
     readonly persistent: boolean;
@@ -80,6 +78,10 @@ export declare function readUsage(token: string, options: UsageReadOptions): Pro
 export declare function watchUsage(token: string, onChange: (state: UsageState) => void, options?: {
     readonly cacheRoot?: string;
     readonly now?: () => number;
+}): () => void;
+/** Calls `listener` after a file event in the usage directory, and periodically. Returns the disposer. */
+export declare function watchUsageDirectory(listener: DirectoryListener, options?: {
+    readonly cacheRoot?: string;
 }): () => void;
 /** Drops in-process records and watches (tests). */
 export declare function resetUsageCacheForTests(): void;

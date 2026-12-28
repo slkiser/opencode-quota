@@ -35,6 +35,49 @@ export const compactionFailureMessages = {
     "login": "Cursor compaction could not authenticate the request",
     "cancelled": "Cursor compaction was cancelled",
 };
+/**
+ * Fixed refusal labels that may cross the OpenCode 2 compaction-hook boundary
+ * (`event.options` is host storage): a Connect code the service named, plus one
+ * classified policy block. Never a provider message, ErrorDetails, request or
+ * arbitrary code, so the saved error cannot persist raw provider detail.
+ */
+const compactionReasons = {
+    "anthropic-policy": " (invalid_argument). Request blocked by Anthropic under its usage policy.",
+    invalid_argument: " (invalid_argument)",
+    permission_denied: " (permission_denied)",
+    failed_precondition: " (failed_precondition)",
+    out_of_range: " (out_of_range)",
+    unauthenticated: " (unauthenticated)",
+};
+/** The refusal Cursor's error names for an Anthropic policy block on the failed Run. */
+const ANTHROPIC_POLICY_REFUSAL = "Request blocked by Anthropic";
+/**
+ * The fixed refusal for a failed compaction Run, walking the cause chain the
+ * way `compactionFailure` does. An Anthropic policy block (Connect
+ * `invalid_argument` refusing with that title) gets its own label; other
+ * recognized codes cross as themselves. The numeric ErrorDetails enum is not
+ * consulted: it is not in this package's contracts, and the code plus the
+ * title already name the refusal. Unknown errors carry no code, so the saved
+ * message keeps only the failed step.
+ */
+export function compactionCode(error) {
+    for (let depth = 0; depth < 8 && error instanceof Error; depth++, error = error.cause) {
+        if (!(error instanceof CursorProviderError))
+            continue;
+        if (error.code === "invalid_argument" && error.message.includes(ANTHROPIC_POLICY_REFUSAL)) {
+            return "anthropic-policy";
+        }
+        if (error.code && error.code !== "anthropic-policy" && Object.hasOwn(compactionReasons, error.code)) {
+            return error.code;
+        }
+    }
+    return undefined;
+}
+/** The fixed suffix a saved compaction error names the refusal with, or "". */
+export function compactionReason(code) {
+    return typeof code === "string" && Object.hasOwn(compactionReasons, code)
+        ? compactionReasons[code] : "";
+}
 // Record where the failure occurred without wrapping it or changing its retry classification.
 const compactionFailures = new WeakMap();
 export function markCompactionFailure(error, failure) {

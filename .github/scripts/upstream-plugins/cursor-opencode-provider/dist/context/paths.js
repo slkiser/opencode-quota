@@ -107,6 +107,14 @@ export function opencodeGlobalConfigDir(env = process.env) {
     return path.join(xdgConfigHome(env), "opencode");
 }
 /**
+ * `OPENCODE_CONFIG_DIR`. OpenCode 1.x reads its config after the global and
+ * project ones, 2.x instead of the global one. A host path bridge owns host
+ * paths, so with one installed the variable is not consulted.
+ */
+export function opencodeConfigDirOverride(env = process.env) {
+    return pathBridge() ? undefined : env.OPENCODE_CONFIG_DIR || undefined;
+}
+/**
  * Host global cache dir for Cursor project metadata + model/version caches.
  *
  * Precedence:

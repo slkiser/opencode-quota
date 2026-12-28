@@ -749,6 +749,11 @@ export function frameArrival(frame) {
 export function lastFrameArrival() {
     return lastArrival;
 }
+export function recordFrameArrivalForTests(frame) {
+    const arrival = ++lastArrival;
+    frameArrivals.set(frame, arrival);
+    return arrival;
+}
 export async function bidiRunStream(token, options) {
     const origin = resolveAgentOrigin(options.baseURL);
     const readIdleMs = timeoutMs("Cursor provider readIdleMs", options.readIdleMs, DEFAULT_READ_IDLE_MS);

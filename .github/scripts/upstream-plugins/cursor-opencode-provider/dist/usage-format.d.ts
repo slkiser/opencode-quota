@@ -30,6 +30,12 @@ export interface UsageMetric {
     /** CodexBar sets amounts of money in bold. */
     readonly emphasis: boolean;
 }
+/** Number formatters; a host without `Intl` (OpenCode Desktop's Psychoscript VM) passes its own. */
+export interface UsageNumberFormat {
+    readonly money: (value: number) => string;
+    readonly compact: (value: number) => string;
+    readonly percent: (value: number) => string;
+}
 export interface UsageView {
     readonly cards: readonly UsageCard[];
     /** CodexBar's cost grid, two cells to a row: metered, today, the window's cost, tokens and requests. */
@@ -51,7 +57,7 @@ export declare function formatResetIn(at: number, now: number): string;
  */
 export declare function dailyShare(leftPercent: number, resetsAt: number | undefined, now: number): number | undefined;
 /** The sidebar section's content, without its title. */
-export declare function usageView(state: UsageState, now?: number): UsageView;
+export declare function usageView(state: UsageState, now?: number, format?: UsageNumberFormat): UsageView;
 /**
  * The TUI footer's and the desktop pill's line: the Cursor and third-party
  * lanes' left percentages, short enough not to be cut off; the reset is on

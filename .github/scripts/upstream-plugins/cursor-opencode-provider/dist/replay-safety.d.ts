@@ -1,4 +1,5 @@
 import type { CursorProviderError } from "./errors.js";
+import { type StrictRawField } from "./protocol/struct.js";
 export type ReplayBarrierReason = "visible-text" | "visible-reasoning" | "visible-tool-row" | "display-tool-lifecycle" | "non-control-exec" | "stateful-interaction" | "unknown-or-malformed-frame";
 /**
  * A mid-turn `inject_context_action.user_context` this Run wrote: an OpenCode 2.x early steer or
@@ -38,11 +39,14 @@ export declare function takeAppendedInjection(injections: RunInjection[] | undef
  * - `edit-handshake`: the empty read before an edit creates a new file;
  * - `task-attachment`: the placeholder read of a Task's attachment;
  * - `force-background`: the bare `NOT_FOUND` status refusing Cursor's request to move a call it
- *   already sent to the background. It names no new call and tells the model nothing.
+ *   already sent to the background. It names no new call and tells the model nothing;
+ * - `spill-write`: Cursor storing tool output it already holds in an `agent-tools/` file. The model
+ *   gets only the file's path, and only from that call's own completion, so the write never claims
+ *   its call. A later read of the file is not such an answer: history does not hold those bytes.
  * `edit-handshake` and `task-attachment` are only complete with their call's host result: the
  * edit's write, the Task.
  */
-export type ProviderAnswer = "terminal-read" | "missing-read" | "edit-handshake" | "task-attachment" | "force-background";
+export type ProviderAnswer = "terminal-read" | "missing-read" | "edit-handshake" | "task-attachment" | "force-background" | "spill-write";
 /** Plain Run-owned state retained across host tool-step pump calls. */
 export type ReplaySafetyState = {
     statefulBarrier?: ReplayBarrierReason;
@@ -94,15 +98,19 @@ export declare function historyCoverage(state: ReplaySafetyState | undefined, co
  * Cursor-side wait that ended telling the model nothing history lacks.
  */
 export declare function announcedCallsClaimed(state: ReplaySafetyState | undefined): boolean;
+export declare function markHistoryRebaseUnsafe(state: ReplaySafetyState, sessionId: string, cause: string): void;
 export declare class AttemptReplaySafety {
     private readonly sessionId;
     private readonly state;
     private barrierReason;
     private stateful;
-    /** A barrier of this attempt other than an echo of the Run's own injection. */
+    /** A barrier of this attempt that a history rebuild cannot look past. */
     private otherBarrier;
+    /** This attempt's execs, each such a barrier until it proves to be a spill write. */
+    private readonly barrierExecs;
     constructor(sessionId: string, state?: ReplaySafetyState);
-    markBarrier(reason: ReplayBarrierReason): void;
+    /** `execId` names the exec of a `non-control-exec` barrier. */
+    markBarrier(reason: ReplayBarrierReason, execId?: unknown): void;
     /**
      * A display lifecycle frame. A started call stays a stateful barrier but
      * blocks a history rebuild only until a host exec claims it; completion of a
@@ -149,6 +157,13 @@ export type ReplayFrameAnalysis = {
     /** Set for an appended message shaped like the echo of a client injection. */
     appendedUserMessage?: AppendedUserMessage;
 };
+/**
+ * Parse a strict `ExecServerControlMessage.abort` top-level field (#5) into its
+ * uint32 exec id (`0` when `ExecServerAbort.id` is omitted on the wire). Any
+ * other control member, extra or repeated field, wrong wire type, or >uint32 id
+ * returns `undefined`.
+ */
+export declare function parseExecControlAbortField(topLevel: StrictRawField | undefined): number | undefined;
 /**
  * Field numbers and wire types of a frame, nested three levels, without any
  * payload bytes: `1:2{16:2{1:0}}`. Compare it with `agent.proto` when a frame

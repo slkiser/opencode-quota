@@ -1,6 +1,25 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { opencodeConfigFileNames, opencodeGlobalConfigDirs, opencodeProjectConfigDirs } from "./paths.js";
+import { opencodeConfigDirOverride, opencodeConfigFileNames, opencodeGlobalConfigDirs, opencodeProjectConfigDirs, } from "./paths.js";
+function isRecord(value) {
+    return !!value && typeof value === "object" && !Array.isArray(value);
+}
+/**
+ * MCP servers by name. OpenCode 1.x puts them directly under `mcp`; 2.x puts
+ * them under `mcp.servers` beside `mcp.timeout`, still reads the 1.x form, and
+ * lets `mcp.servers` win on a shared name. An entry with a `type` is a server
+ * of that name (2.x `normalizeMcp`, `packages/core/src/config/normalize.ts`).
+ */
+function mcpServers(mcp) {
+    if (!isRecord(mcp))
+        return {};
+    const reserved = (name) => (name === "servers" || name === "timeout")
+        && !(isRecord(mcp[name]) && (mcp[name].type === "local" || mcp[name].type === "remote"));
+    return {
+        ...Object.fromEntries(Object.entries(mcp).filter(([name]) => !reserved(name))),
+        ...(reserved("servers") && isRecord(mcp.servers) ? mcp.servers : {}),
+    };
+}
 async function exists(file) {
     try {
         await stat(file);
@@ -11,6 +30,9 @@ async function exists(file) {
     }
 }
 async function readJsonConfig(dir) {
+    // An empty path would name the process's working directory.
+    if (!dir)
+        return {};
     for (const name of opencodeConfigFileNames()) {
         const file = path.join(dir, name);
         if (!(await exists(file)))
@@ -21,7 +43,8 @@ async function readJsonConfig(dir) {
             // survive. Remove comments before trailing commas (which may precede one).
             const uncommented = raw.replace(/"(?:\\.|[^"\\])*"|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, token => token.startsWith('"') ? token : " ");
             const stripped = uncommented.replace(/"(?:\\.|[^"\\])*"|,\s*(?=[}\]])/g, token => token.startsWith('"') ? token : "");
-            return JSON.parse(stripped);
+            const config = JSON.parse(stripped);
+            return config.mcp === undefined ? config : { ...config, mcp: mcpServers(config.mcp) };
         }
         catch {
             return {};
@@ -39,8 +62,9 @@ function mergeConfig(base, overlay) {
         ...base,
         ...overlay,
         instructions: [...(base.instructions ?? []), ...(overlay.instructions ?? [])],
-        plugin: [...new Set([...(base.plugin ?? []), ...(overlay.plugin ?? [])])],
-        plugins: [...new Set([...(base.plugins ?? []), ...(overlay.plugins ?? [])])],
+        // No dedupe: OpenCode applies plugin entries in order, so a repeat after an opt-out re-enables.
+        plugin: [...(base.plugin ?? []), ...(overlay.plugin ?? [])],
+        plugins: [...(base.plugins ?? []), ...(overlay.plugins ?? [])],
         mcp: { ...(base.mcp ?? {}), ...(overlay.mcp ?? {}) },
         permission: overlay.permission ?? base.permission,
     };
@@ -50,9 +74,12 @@ function mergeConfig(base, overlay) {
  * and interaction guidance. Instruction file bodies are not collected here.
  */
 export async function loadMergedConfig(workspaceRoot) {
-    const globalConfig = await readJsonConfig(opencodeGlobalConfigDirs()[0] ?? "");
+    // Only its MCP servers: a direct tool is named after one, and without the
+    // server's name it would be advertised as a host builtin.
+    const { mcp } = await readJsonConfig(opencodeConfigDirOverride());
+    const globalConfig = await readJsonConfig(opencodeGlobalConfigDirs()[0]);
     if (isProjectConfigDisabled())
-        return mergeConfig({}, globalConfig);
+        return mergeConfig(globalConfig, { mcp });
     // The bridge supplies native project config roots for an unchanged plugin:
     // The active host's project config directories are supplied by the path bridge; OpenCode defaults to .opencode.
     // Later roots have higher precedence, matching the host's native ordering.
@@ -60,5 +87,5 @@ export async function loadMergedConfig(workspaceRoot) {
     for (const configDir of opencodeProjectConfigDirs(workspaceRoot)) {
         projectConfig = mergeConfig(projectConfig, await readJsonConfig(configDir));
     }
-    return mergeConfig(globalConfig, projectConfig);
+    return mergeConfig(mergeConfig(globalConfig, projectConfig), { mcp });
 }

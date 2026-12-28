@@ -4,6 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { encodeMessage } from "./protocol/messages.js";
 import { trace } from "./debug.js";
+import { replaceFileSync } from "./fs-replace.js";
 import { processShared } from "./process-shared.js";
 import { processAlive } from "./process-alive.js";
 import { refreshNativeTerminalIfMapped } from "./shell-native.js";
@@ -416,7 +417,7 @@ async function writeSpillLocked(layout, target, content) {
             const currentParent = fs.lstatSync(layout.agentTools);
             if (currentParent.ino !== parent.ino || currentParent.dev !== parent.dev)
                 throw new Error("Runtime directory changed during write");
-            fs.renameSync(temporary, target);
+            replaceFileSync(temporary, target);
         }
         finally {
             await handle.close().catch(() => { });
@@ -455,6 +456,12 @@ export function isTerminalRecordRead(message, context) {
     const root = runtimeRootFromContext(context);
     const args = message.read_args;
     return !!root && typeof args?.path === "string" && metadataTarget(root, args.path)?.kind === "terminal";
+}
+/** A write of Cursor's own spilled tool output, which `runtimeExecMessages` answers without the host. */
+export function isSpillWrite(message, context) {
+    const root = runtimeRootFromContext(context);
+    const args = message.write_args;
+    return !!root && typeof args?.path === "string" && metadataTarget(root, args.path)?.kind === "spill";
 }
 /** Native internal filesystem requests never enter the host's workspace tools. */
 export async function runtimeExecMessages(message, context, allowTools, sessionKey, readCompletion) {

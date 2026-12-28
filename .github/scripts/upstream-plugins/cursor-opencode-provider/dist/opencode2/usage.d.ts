@@ -6,6 +6,7 @@
  * reaches every client through `changed`. Like Cursor IDE, nothing refreshes
  * while no client is watching: a turn end refreshes only after a client read
  * within the last ten minutes, and only for a session on a Cursor model.
+ * While the display is off (`usage-ui.ts`) it reads no login and fetches nothing.
  */
 import type { PluginContext } from "./types.js";
 export interface CursorUsageService {

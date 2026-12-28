@@ -53,7 +53,7 @@ export type AliasedToolCatalog = {
 export type ToolServerIdentity = {
     /** Cursor MCP server id / provider_identifier (e.g. opencode, github). */
     server: string;
-    /** Bare tool name inside that server (Cursor McpArgs.tool_name). */
+    /** Unambiguous tool name inside that server (Cursor McpArgs.tool_name). */
     toolName: string;
     /** Full OpenCode tool id used for local execution (e.g. github_create_pull_request). */
     opencodeName: string;
@@ -75,7 +75,7 @@ export declare function resolveToolServerIdentity(opencodeName: string, defaultS
  * Builtins and unknown plugin/custom tools are advertised under the synthetic
  * default server (`opencode`). Tools whose prefixes match configured MCP
  * servers keep those server ids (`github`, …). Composite `name` is
- * `<server>-<bareTool>`; local execution still uses the full OpenCode id
+ * `<server>-<toolName>`; local execution still uses the full OpenCode id
  * reconstructed in `mcpRealToolName`. Emit in advertised order — the epoch
  * catalog owns canonicalization; sorting here would insert on grow.
  */
@@ -85,8 +85,8 @@ export declare function toolsToDescriptors(tools: OpencodeToolDef[], providerIde
  * native UI-bound WebSearch/WebFetch interactions. Exact host tools win; a
  * flattened MCP suffix is accepted only when it identifies one unique tool.
  */
-export declare function buildCustomWebToolAliases(tools: OpencodeToolDef[]): AliasedToolCatalog;
-export declare function resolveCustomWebToolAlias(toolName: string, aliases: ToolAliasRegistry | undefined): string;
+export declare function buildCustomWebToolAliases(tools: OpencodeToolDef[], knownMcpServers?: readonly string[]): AliasedToolCatalog;
+export declare function resolveCustomWebToolAlias(toolName: string, aliases: ToolAliasRegistry | undefined, hostNames?: ReadonlySet<string>): string;
 /**
  * Nested MCP descriptors. Full name/description/schema is for exec #36.
  * RequestContext `mcp_meta_tool_options` uses `{ namesOnly: true }` (`tool_name`
@@ -230,7 +230,7 @@ export type ParsedExecRequest = {
  * this provider's warning text.
  */
 export declare function rejectPartialReadMutation(parsed: ParsedExecRequest): void;
-export declare function parseExecServerMessage(msg: Record<string, unknown>, dialect?: HostToolDialect): ParsedExecRequest | undefined;
+export declare function parseExecServerMessage(msg: Record<string, unknown>, dialect?: HostToolDialect, descriptors?: ReadonlyArray<Record<string, unknown>>): ParsedExecRequest | undefined;
 /**
  * Remap Cursor exec / MCP arg shapes onto OpenCode's Effect Schema keys.
  * Without this, OpenCode rejects calls with InvalidArgumentsError
@@ -268,6 +268,12 @@ export declare function binaryWritePayload(parsed: ParsedExecRequest): {
  * slice of the prompt.
  */
 export declare function preferCorrelatedTaskDescription(parsed: ParsedExecRequest, description: string | undefined): void;
+/**
+ * A dash can belong to either half of a combined name. Resolve the name
+ * exactly as advertised before falling back to legacy spellings. Never let
+ * catalog order or a permission change break a tie between two servers.
+ */
+export declare function mcpCallToolName(args: Record<string, unknown>, descriptors?: ReadonlyArray<Record<string, unknown>>): string | undefined;
 /**
  * Map Cursor McpArgs back to the OpenCode tool id.
  * Prefers provider_identifier + bare tool_name (github + create_pull_request

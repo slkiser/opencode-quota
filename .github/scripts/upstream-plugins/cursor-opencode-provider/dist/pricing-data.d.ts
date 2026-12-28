@@ -12,6 +12,11 @@
 export declare const CURSOR_PRICING_SOURCE: "https://docs.grok.com/build/agents-window/models-and-pricing.md";
 export declare const CURSOR_CONTEXT_SOURCE: "https://docs.grok.com/sitemap.xml";
 export declare const CURSOR_MODEL_COSTS: {
+    readonly "aws-bedrock-ergo-1-0": {
+        readonly input: 1.1;
+        readonly output: 3.3;
+        readonly cache_read: 0.033;
+    };
     readonly "claude-fable-5": {
         readonly input: 10;
         readonly output: 50;
@@ -112,6 +117,12 @@ export declare const CURSOR_MODEL_COSTS: {
         readonly cache_read: 0.4;
         readonly cache_write: 10;
     };
+    readonly "claude-opus-5-6": {
+        readonly input: 4;
+        readonly output: 20;
+        readonly cache_read: 0.2;
+        readonly cache_write: 5;
+    };
     readonly "claude-opus-5-fast": {
         readonly input: 10;
         readonly output: 50;
@@ -149,6 +160,12 @@ export declare const CURSOR_MODEL_COSTS: {
         readonly cache_write: 2.5;
     };
     readonly "claude-sonnet-5-5": {
+        readonly input: 2;
+        readonly output: 10;
+        readonly cache_read: 0.1;
+        readonly cache_write: 2.5;
+    };
+    readonly "claude-sonnet-5-6": {
         readonly input: 2;
         readonly output: 10;
         readonly cache_read: 0.1;
@@ -228,6 +245,11 @@ export declare const CURSOR_MODEL_COSTS: {
         readonly input: 3;
         readonly output: 15;
         readonly cache_read: 0.15;
+    };
+    readonly "gemini-helium": {
+        readonly input: 1.5;
+        readonly output: 7.5;
+        readonly cache_read: 0.075;
     };
     readonly "glm-5.2": {
         readonly input: 1.4;
@@ -733,9 +755,9 @@ export declare const CURSOR_MODEL_COSTS: {
         readonly cache_read: 0.3;
     };
     readonly "muse-ember-1.1": {
-        readonly input: 0;
-        readonly output: 0;
-        readonly cache_read: 0;
+        readonly input: 0.07;
+        readonly output: 0.35;
+        readonly cache_read: 0.002;
     };
     readonly "muse-spark-1.3": {
         readonly input: 1.25;
@@ -753,6 +775,10 @@ export declare const CURSOR_UNPRICED_MODEL_REASONS: {
     readonly default: "Cursor does not publish a uniform Auto token rate across routes and plans";
 };
 export declare const CURSOR_MODEL_CONTEXTS: {
+    readonly "aws-bedrock-ergo-1-0": {
+        readonly maxContext: 300000;
+        readonly maxContextForMaxMode: 1000000;
+    };
     readonly "claude-fable-5": {
         readonly maxContext: 300000;
         readonly maxContextForMaxMode: 1000000;
@@ -796,6 +822,10 @@ export declare const CURSOR_MODEL_CONTEXTS: {
         readonly maxContext: 300000;
         readonly maxContextForMaxMode: 1000000;
     };
+    readonly "claude-opus-5-6": {
+        readonly maxContext: 300000;
+        readonly maxContextForMaxMode: 1000000;
+    };
     readonly "claude-sonnet-4": {
         readonly maxContext: 200000;
         readonly maxContextForMaxMode: 1000000;
@@ -814,6 +844,10 @@ export declare const CURSOR_MODEL_CONTEXTS: {
     };
     readonly "claude-sonnet-5-5": {
         readonly maxContext: 200000;
+        readonly maxContextForMaxMode: 1000000;
+    };
+    readonly "claude-sonnet-5-6": {
+        readonly maxContext: 300000;
         readonly maxContextForMaxMode: 1000000;
     };
     readonly "composer-2.5": {
@@ -864,6 +898,10 @@ export declare const CURSOR_MODEL_CONTEXTS: {
     };
     readonly "gemini-4-neon": {
         readonly maxContext: 200000;
+        readonly maxContextForMaxMode: 1000000;
+    };
+    readonly "gemini-helium": {
+        readonly maxContext: 300000;
         readonly maxContextForMaxMode: 1000000;
     };
     readonly "glm-5.2": {

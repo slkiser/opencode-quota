@@ -18,6 +18,16 @@
  * the host's text `write`. No code was copied; the permission gate, the
  * handle-only tool surface, and the containment checks are this provider's.
  */
+/** Shared by reference with the pending exec, never passed through the host. */
+export type ImageDestination = {
+    path?: string;
+};
+/** Staging and permission retries advance through one original set of names. */
+type ImageNames = {
+    readonly original: string;
+    readonly hash: string;
+    next: number;
+};
 export type PendingCursorImage = {
     id: string;
     /** Absolute target, already remapped onto a real location under this host. */
@@ -29,6 +39,13 @@ export type PendingCursorImage = {
     /** OpenCode session that may commit this image. */
     sessionId?: string;
     createdAt: number;
+    /** A generated image: never replace a file at its name, move beside it instead. */
+    keepExisting?: boolean;
+    names?: ImageNames;
+    /** Last target checked or presented for permission, even if the save failed. */
+    attempted?: ImageDestination;
+    /** Only a confirmed save may populate this receipt. */
+    destination?: ImageDestination;
 };
 export type StageCursorImageInput = {
     path: string;
@@ -36,6 +53,10 @@ export type StageCursorImageInput = {
     mime: string;
     data: Uint8Array;
     sessionId?: string;
+    keepExisting?: boolean;
+    names?: ImageNames;
+    attempted?: ImageDestination;
+    destination?: ImageDestination;
 };
 /** Cursor's own edit ceiling is 50 MB; images are far smaller in practice. */
 export declare const MAX_STAGED_IMAGE_BYTES: number;
@@ -63,16 +84,22 @@ export declare function stageCursorImage(input: StageCursorImageInput, now?: num
 export declare function takePendingCursorImage(id: string, now?: number): PendingCursorImage | undefined;
 /** The save of a claimed image ended, written or not; its path is free again. */
 export declare function finishCursorImageSave(id: string): void;
+/** A missing file is a candidate, never proof of a completed write. Generated
+ * candidates defer the byte comparison until the exact path is authorized. */
+export declare function imageFileMatches(target: string, data: Uint8Array, mode: "input" | "stage" | "confirm"): boolean;
 /**
- * A Run's input images often share a file name (three different `cvs.png`).
- * Cursor writes each to `assets/<name>`, so the later ones would replace the
- * earlier. Keep an image whose name is taken by other bytes, on disk, staged or
- * being saved, beside it as `<name>-<hash12><ext>`, or `<name>-<hash12>-<n><ext>`
- * when that is taken too; the WriteResult reports that path.
+ * A Run's input images often share a file name (three different `cvs.png`),
+ * and so do generated images (two `fox.png`). Cursor writes each to
+ * `assets/<name>`, so the later ones would replace the earlier. Keep an image
+ * whose name is taken by other bytes, on disk, staged or being saved, beside it
+ * as `<name>-<hash12><ext>`, or `<name>-<hash12>-<n><ext>` when that is taken
+ * too; the WriteResult reports that path.
  */
-export declare function distinctInputImagePath(target: string, data: Uint8Array, hash: string): string;
+export declare function distinctImagePath(target: string, data: Uint8Array, hash: string): string;
+export declare function nextImagePath(names: ImageNames, data: Uint8Array, mode: "input" | "stage"): string;
 /** Drop a staged image whose turn ended without committing it. */
 export declare function discardPendingCursorImage(id: string): void;
 /** Test seam. */
 export declare function clearPendingCursorImages(): void;
 export declare function pendingCursorImageCount(): number;
+export {};

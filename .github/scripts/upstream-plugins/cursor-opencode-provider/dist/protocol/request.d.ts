@@ -1,5 +1,6 @@
 import type { OpencodeToolDef } from "./tools.js";
 import type { CursorImageInput } from "../image-input.js";
+import type { NativeSelection } from "../native-media.js";
 export type SeedHistoryMessage = {
     role: "user" | "assistant";
     content: string;
@@ -7,6 +8,7 @@ export type SeedHistoryMessage = {
 export type RunRequestInput = {
     text: string;
     images?: CursorImageInput[];
+    selection?: NativeSelection;
     modelId: string;
     conversationId: string;
     /** Stable parent group; unlike conversationId, this survives compaction/rebase. */

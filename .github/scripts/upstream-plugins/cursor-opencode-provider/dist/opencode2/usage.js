@@ -6,16 +6,22 @@
  * reaches every client through `changed`. Like Cursor IDE, nothing refreshes
  * while no client is watching: a turn end refreshes only after a client read
  * within the last ten minutes, and only for a session on a Cursor model.
+ * While the display is off (`usage-ui.ts`) it reads no login and fetches nothing.
  */
 import { CursorAuthError, isRejectedCredentialError } from "../errors.js";
 import { errorMessage, trace } from "../debug.js";
-import { cursorApiBaseURL } from "../plugin-core.js";
+import { cursorApiBaseURL, cursorWebsiteURL } from "../plugin-core.js";
 import { CURSOR_PROVIDER_ID } from "../shared.js";
-import { readUsage, usageAccountKey, UsageAccountChangedError, isUsageAccountChanged, USAGE_FRESH_MS, USAGE_REFRESH_MS, watchUsage, } from "../usage-cache.js";
+import { readUsage, usageAccountKey, UsageAccountChangedError, isUsageAccountChanged, USAGE_FRESH_MS, USAGE_REFRESH_MS, watchUsage, watchUsageDirectory, } from "../usage-cache.js";
 import { fetchCursorUsage } from "../usage-fetch.js";
+import { setUsageUiEnabled, usageUiEnabled } from "../usage-ui.js";
 import { requireCursorAccessToken } from "./integration.js";
 import { cursorUsageRpc } from "./usage-rpc.js";
 const CONSUMER_WINDOW_MS = 10 * 60_000;
+/** Read per fetch, like the login's: the environment names the hosts. */
+function endpoints() {
+    return { apiBaseURL: cursorApiBaseURL(), websiteBaseURL: cursorWebsiteURL() };
+}
 export async function registerCursorUsage(ctx, options = {}) {
     const rpc = ctx.rpc;
     if (!rpc)
@@ -27,8 +33,13 @@ export async function registerCursorUsage(ctx, options = {}) {
     /** Bumped whenever the followed account changes; a read that ends after a bump is stale. */
     let generation = 0;
     let registration;
+    const files = options.cacheRoot ? { cacheRoot: options.cacheRoot } : {};
+    /** The display switch as clients last heard it. */
+    let enabled = true;
+    let stopSwitch;
     const emit = (state) => {
-        if (disposed || !registration)
+        // While the display is off, usage read or stored meanwhile would turn it back on.
+        if (disposed || !registration || (!enabled && !state.disabled))
             return;
         void registration.events.emit("changed", { ...state }).catch((error) => {
             trace(`opencode2 usage: changed event failed: ${errorMessage(error)}`);
@@ -44,7 +55,7 @@ export async function registerCursorUsage(ctx, options = {}) {
         const stop = watchUsage(token, (state) => {
             if (watching?.stop === stop)
                 emit(state);
-        }, { ...(options.cacheRoot ? { cacheRoot: options.cacheRoot } : {}), now });
+        }, { ...files, now });
         watching = { key, stop };
     };
     const unfollow = () => {
@@ -78,10 +89,10 @@ export async function registerCursorUsage(ctx, options = {}) {
                 maxAgeMs,
                 ignoreBackoff,
                 now,
-                ...(options.cacheRoot ? { cacheRoot: options.cacheRoot } : {}),
+                ...files,
                 fetch: async (current) => {
                     try {
-                        return await fetchCursorUsage(current, { apiBaseURL: cursorApiBaseURL(), now });
+                        return await fetchCursorUsage(current, { ...endpoints(), now });
                     }
                     catch (error) {
                         // A rejected token is renewed once, like a Run's (`callCredential`).
@@ -91,7 +102,7 @@ export async function registerCursorUsage(ctx, options = {}) {
                         // The active login may now be another account, whose usage is not this one's.
                         if (usageAccountKey(renewed).key !== usageAccountKey(current).key)
                             throw new UsageAccountChangedError();
-                        return fetchCursorUsage(renewed, { apiBaseURL: cursorApiBaseURL(), now });
+                        return fetchCursorUsage(renewed, { ...endpoints(), now });
                     }
                 },
             });
@@ -108,11 +119,42 @@ export async function registerCursorUsage(ctx, options = {}) {
             throw new UsageAccountChangedError();
         return read(maxAgeMs, ignoreBackoff, true);
     };
+    const off = () => {
+        enabled = false;
+        return { snapshot: null, disabled: true };
+    };
+    /** The usage clients get: `disabled` while the display is off. */
+    const serve = async (maxAgeMs, ignoreBackoff = false) => {
+        // Another Location or process can turn the display off or on.
+        if (!disposed)
+            stopSwitch ??= watchUsageDirectory(followSwitch, files);
+        if (!(await usageUiEnabled(files)))
+            return off();
+        enabled = true;
+        const state = await read(maxAgeMs, ignoreBackoff);
+        return await usageUiEnabled(files) ? state : off();
+    };
+    const followSwitch = async () => {
+        if (await usageUiEnabled(files) === enabled)
+            return;
+        // Not awaited: a fetch must not hold back the directory's other listeners.
+        void serve(USAGE_REFRESH_MS)
+            .then(emit)
+            .catch((error) => trace(`opencode2 usage: display switch failed: ${errorMessage(error)}`));
+    };
     registration = await rpc.register(cursorUsageRpc, {
         get: async (input) => {
             lastReadAt = now();
             const refresh = input?.refresh === true;
-            return read(refresh ? USAGE_FRESH_MS : USAGE_REFRESH_MS, refresh);
+            return serve(refresh ? USAGE_FRESH_MS : USAGE_REFRESH_MS, refresh);
+        },
+        setEnabled: async (input) => {
+            lastReadAt = now();
+            const written = await setUsageUiEnabled(input.enabled, { ...files, ...(input.ifUnset ? { ifUnset: true } : {}) });
+            const state = await serve(USAGE_REFRESH_MS);
+            if (written)
+                emit(state);
+            return state;
         },
     });
     const watched = () => !disposed && now() - lastReadAt <= CONSUMER_WINDOW_MS;
@@ -124,20 +166,21 @@ export async function registerCursorUsage(ctx, options = {}) {
                 .then(async (info) => {
                 if (info.model?.providerID !== CURSOR_PROVIDER_ID)
                     return;
-                emit(await read(USAGE_FRESH_MS));
+                emit(await serve(USAGE_FRESH_MS));
             })
                 .catch((error) => trace(`opencode2 usage: turn-end refresh failed: ${errorMessage(error)}`));
         },
         credentialChanged: () => {
             if (!watched())
                 return;
-            void read(USAGE_REFRESH_MS)
+            void serve(USAGE_REFRESH_MS)
                 .then(emit)
                 .catch((error) => trace(`opencode2 usage: account refresh failed: ${errorMessage(error)}`));
         },
         dispose: async () => {
             disposed = true;
             unfollow();
+            stopSwitch?.();
             await registration?.dispose();
         },
     };

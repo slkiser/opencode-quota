@@ -4,7 +4,9 @@
  * `apiBaseURL`, with the Run's own Bearer token. Amounts arrive in cents;
  * int64 timestamps are epoch milliseconds (Connect JSON sends them as strings).
  * Recent spend comes from the same service's `GetFilteredUsageEvents`, summed
- * the way CodexBar sums Cursor's usage events.
+ * the way CodexBar sums Cursor's usage events. An account the service reports
+ * no plan usage for (an Enterprise member's) takes its allowance from the
+ * dashboard's usage summary, as CodexBar reads it (`applyUsageSummary`).
  *
  * The snapshot is plain, versioned data: it crosses module copies
  * (`processShared`), processes (the shared cache file) and the RPC boundary.
@@ -127,8 +129,13 @@ function plan(planInfo) {
 export function normalizeCursorUsage(usage, planInfoResponse, fetchedAt) {
     const planInfo = record(field(planInfoResponse, "planInfo", "plan_info"));
     const period = includedPeriod(field(planInfo, "includedUsagePeriod", "included_usage_period")) ?? "monthly";
-    const cycleStart = epochMs(field(usage, "billingCycleStart", "billing_cycle_start"));
-    const cycleEnd = epochMs(field(usage, "billingCycleEnd", "billing_cycle_end")) ??
+    const reportedStart = epochMs(field(usage, "billingCycleStart", "billing_cycle_start"));
+    const reportedEnd = epochMs(field(usage, "billingCycleEnd", "billing_cycle_end"));
+    // An account without plan usage can get both dates set to the request time
+    // (#272): an empty cycle is no cycle, and the plan's end stands in.
+    const cycleKnown = reportedStart === undefined || reportedEnd === undefined || reportedEnd > reportedStart;
+    const cycleStart = cycleKnown ? reportedStart : undefined;
+    const cycleEnd = (cycleKnown ? reportedEnd : undefined) ??
         epochMs(field(planInfo, "billingCycleEnd", "billing_cycle_end"));
     const weeklyReset = epochMs(field(planInfo, "includedUsageResetsAt", "included_usage_resets_at"));
     // Cursor IDE: a weekly plan resets at its included-usage reset, others at the billing cycle end.
@@ -155,6 +162,104 @@ export function normalizeCursorUsage(usage, planInfoResponse, fetchedAt) {
         ...(planEntry ? { plan: planEntry } : {}),
         ...(message ? { message } : {}),
     };
+}
+/**
+ * Whether `GetCurrentPeriodUsage` reported plan usage. Cursor CLI's `/usage`
+ * treats an answer without it as an Enterprise account's; such an account's
+ * allowance is reported only by the dashboard's usage summary
+ * (`applyUsageSummary`).
+ */
+export function reportsPlanUsage(usage) {
+    return record(field(usage, "planUsage", "plan_usage")) !== undefined;
+}
+/** A block of the usage summary, unless Cursor reports it disabled. Amounts are cents. */
+function enabledBlock(value) {
+    const block = record(value);
+    if (!block || (block.enabled !== undefined && block.enabled !== true))
+        return undefined;
+    for (const amount of [block.used, block.limit, block.totalPercentUsed, block.autoPercentUsed, block.apiPercentUsed]) {
+        if (amount == null)
+            continue;
+        if (typeof amount === "string" && !/^\d+(?:\.\d+)?$/.test(amount))
+            return undefined;
+        if ((num(amount) ?? -1) < 0)
+            return undefined;
+    }
+    return block;
+}
+/** A lane spent against a cap; an uncapped or unreported block has none. */
+function cappedLane(id, label, block) {
+    const limit = num(block?.limit);
+    return limit !== undefined && limit > 0 ? lane(id, label, num(block?.used), limit, undefined) : undefined;
+}
+/**
+ * The lanes of the dashboard's usage summary, in CodexBar's order: the
+ * personal plan (its total and its Auto and API percentages, as Cursor IDE
+ * reads them from `planUsage`), else the member's own allowance
+ * (`individualUsage.overall`, an Enterprise member's), else the team's pooled
+ * allowance.
+ */
+function summaryLanes(summary) {
+    const individual = record(summary.individualUsage);
+    const plan = enabledBlock(individual?.plan);
+    if (plan) {
+        const limit = num(plan.limit);
+        const planLanes = [
+            lane("total", "Total", num(plan.used), limit !== undefined && limit > 0 ? limit : undefined, num(plan.totalPercentUsed)),
+            lane("cursor", "Cursor", undefined, undefined, num(plan.autoPercentUsed)),
+            lane("thirdParty", "Third Party", undefined, undefined, num(plan.apiPercentUsed)),
+        ].filter((entry) => entry !== undefined);
+        if (planLanes.length > 0)
+            return planLanes;
+    }
+    const overall = cappedLane("total", "Total", enabledBlock(individual?.overall));
+    if (overall)
+        return [overall];
+    const pooled = cappedLane("total", "Team", enabledBlock(record(summary.teamUsage)?.pooled));
+    return pooled ? [pooled] : [];
+}
+/** On-demand usage like `extra`: a personal cap wins; a member without one spends the team's budget. */
+function summaryExtra(summary) {
+    const individual = enabledBlock(record(summary.individualUsage)?.onDemand);
+    const team = enabledBlock(record(summary.teamUsage)?.onDemand);
+    const pooled = num(individual?.limit) === undefined && num(team?.used) !== undefined;
+    const block = pooled ? team : individual;
+    const used = num(block?.used);
+    const limit = num(block?.limit);
+    if (used === undefined || (!pooled && used === 0 && !limit))
+        return undefined;
+    return {
+        usedUsd: usd(used),
+        ...(limit ? { limitUsd: usd(limit) } : {}),
+        pooled,
+    };
+}
+// Date.parse also accepts loose numbers as local dates and normalizes impossible days.
+const DASHBOARD_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+function isoMs(value) {
+    if (typeof value !== "string" || !DASHBOARD_TIMESTAMP.test(value))
+        return undefined;
+    const parsed = Date.parse(value);
+    if (!Number.isFinite(parsed) || parsed <= 0)
+        return undefined;
+    const day = value.slice(0, 10);
+    return new Date(day).toISOString().startsWith(day) ? parsed : undefined;
+}
+/**
+ * Completes a snapshot whose usage call reported no plan usage with the
+ * dashboard's `GET /api/usage-summary` answer, as CodexBar reads it: lanes and
+ * extra usage the RPC did not report, and on a monthly plan the summary's
+ * billing cycle, which the RPC can report empty for such an account.
+ */
+export function applyUsageSummary(snapshot, summary) {
+    const lanes = snapshot.lanes.length > 0 ? snapshot.lanes : summaryLanes(summary);
+    const extraEntry = snapshot.extra ?? summaryExtra(summary);
+    const start = isoMs(summary.billingCycleStart);
+    const end = isoMs(summary.billingCycleEnd);
+    const cycle = snapshot.period === "monthly" && start !== undefined && end !== undefined && end > start
+        ? { windowStart: start, resetsAt: end }
+        : {};
+    return { ...snapshot, ...cycle, lanes, ...(extraEntry ? { extra: extraEntry } : {}) };
 }
 /** The local calendar day of `at`, as `YYYY-MM-DD`. */
 export function localDay(at) {

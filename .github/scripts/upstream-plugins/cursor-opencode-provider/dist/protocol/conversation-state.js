@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { hasHostHistoryRewrite, queueConversationStateWrite, settleConversationStateWrites } from "../host-history-rewrite.js";
 import { processShared } from "../process-shared.js";
+import { resolveConversationCacheTtlMs } from "../shared.js";
 import { trace } from "../debug.js";
 import { restoreEarlySteers, serializeEarlySteers } from "../host-steer.js";
 import { restoreLostRequest, serializeLostRequest } from "../lost-request.js";
@@ -21,6 +22,20 @@ const snapshots = processShared("conversation-snapshot-generations.v1", () => ({
     next: 0,
     bySession: new Map(),
 }));
+const notesByGeneration = processShared("conversation-snapshot-notes.v1", () => new Map());
+function advanceSnapshot(record, unsaved, notes) {
+    notesByGeneration.delete(record.generation);
+    record.generation = ++snapshots.next;
+    record.unsaved = unsaved;
+    record.held.set(copyId, record.generation);
+    if (!notes?.hostNote && !notes?.runHostNote)
+        return;
+    const { conversationId, hostNote, runHostNote } = notes;
+    notesByGeneration.set(record.generation, { conversationId, hostNote, runHostNote, updatedAt: Date.now() });
+    if (notesByGeneration.size > MAX_ACTIVE_CONVERSATION_BINDINGS) {
+        notesByGeneration.delete(notesByGeneration.keys().next().value);
+    }
+}
 const snapshotKey = (cacheDir, sessionKey) => JSON.stringify([path.resolve(cacheDir), sessionKey]);
 function snapshotRecord(key, sessionKey) {
     let record = snapshots.bySession.get(key);
@@ -43,6 +58,7 @@ function pruneSnapshotRecords(keep) {
             return;
         if (record.unsaved && spareFailed-- <= 0)
             continue;
+        notesByGeneration.delete(record.generation);
         snapshots.bySession.delete(key);
     }
 }
@@ -61,21 +77,17 @@ function queuedWrite(key, otherCopiesOnly) {
     return false;
 }
 /** Count a write from when it is requested; record whether it landed. A failed write leaves an older snapshot on disk. */
-async function trackedSnapshotWrite(cacheDir, sessionKey, write) {
+async function trackedSnapshotWrite(cacheDir, sessionKey, write, notes) {
     const record = snapshotRecord(snapshotKey(cacheDir, sessionKey), sessionKey);
     record.queued.set(copyId, (record.queued.get(copyId) ?? 0) + 1);
     try {
         if (!await write())
             return;
-        record.generation = ++snapshots.next;
-        record.unsaved = false;
-        record.held.set(copyId, record.generation);
+        advanceSnapshot(record, false, notes);
     }
     catch (error) {
         // The disk misses this state, but this copy's memory still holds it.
-        record.generation = ++snapshots.next;
-        record.unsaved = true;
-        record.held.set(copyId, record.generation);
+        advanceSnapshot(record, true, notes);
         throw error;
     }
     finally {
@@ -102,18 +114,24 @@ export function onCopyStateReplaced(reset) {
  * restored or adopted it, also without a snapshot) and that snapshot is now unreadable or gone, every copy behind
  * drops its checkpoint.
  */
-function replaceCopyState(key, generation, sessionKey, conversationId, newerElsewhere = false) {
+function replaceCopyState(key, generation, sessionKey, conversationId, newerElsewhere = false, loaded) {
     const record = snapshotRecord(key, sessionKey);
     const servedBefore = record.held.has(copyId);
     const heldElsewhere = [...record.held].some(([copy, held]) => copy !== copyId && held === record.generation);
     record.held.set(copyId, generation);
     forgetTurnProvenance(sessionKey);
+    // An outstanding writer can already have consumed these notes.
+    const notes = !record.queued.size && !loaded?.value && loaded?.status !== "expired"
+        ? notesByGeneration.get(generation) : undefined;
+    const fallback = notes?.conversationId === conversationId && Date.now() - notes.updatedAt <= resolveConversationCacheTtlMs()
+        ? notes : undefined;
     for (const reset of copyStateResets)
-        reset(sessionKey);
+        reset(sessionKey, fallback);
     if (servedBefore || newerElsewhere || heldElsewhere)
         clearCheckpoint(conversationId);
 }
 export function resetSnapshotGenerationsForTests() {
+    notesByGeneration.clear();
     snapshots.next = 0;
     snapshots.bySession.clear();
 }
@@ -198,7 +216,7 @@ export async function hydrateConversationState(cacheDir, sessionKey) {
     const replacing = heldGeneration(key) !== generation;
     if (replacing) {
         if (bound !== undefined)
-            replaceCopyState(key, generation, sessionKey, bound);
+            replaceCopyState(key, generation, sessionKey, bound, false, loaded);
         // No copy held a generation: state kept for a session this copy never ran (host notes before its first Run)
         // stays, but a checkpoint of the default conversation may lack turns another copy ran.
         else if (!loaded.value && snapshotRecord(key, sessionKey).held.size === 0) {
@@ -206,7 +224,7 @@ export async function hydrateConversationState(cacheDir, sessionKey) {
             snapshotRecord(key, sessionKey).held.set(copyId, generation);
         }
         else
-            replaceCopyState(key, generation, sessionKey, loaded.value?.conversationId ?? conversationId, true);
+            replaceCopyState(key, generation, sessionKey, loaded.value?.conversationId ?? conversationId, true, loaded);
     }
     const persisted = loaded.value;
     if (!persisted) {
@@ -287,7 +305,7 @@ export async function hydrateTurnProvenance(cacheDir, sessionKey) {
  * the latest checkpoint and still recognizes the step in progress.
  */
 export async function persistConversationState(cacheDir, input) {
-    await writeActiveConversationState(cacheDir, input.sessionKey, input.conversationId, async () => {
+    await writeActiveConversationState(cacheDir, input.sessionKey, input, async () => {
         await saveConversationState(cacheDir, input);
         return true;
     });
@@ -295,7 +313,8 @@ export async function persistConversationState(cacheDir, input) {
 /** Apply host-only changes in the write lane. False asks the caller to restore and retry. */
 export async function persistSettledToolReplay(cacheDir, sessionKey, conversationId, applyReplay) {
     let needsRestore = false;
-    await writeActiveConversationState(cacheDir, sessionKey, conversationId, async () => {
+    const notes = { conversationId };
+    await writeActiveConversationState(cacheDir, sessionKey, notes, async () => {
         // A different package copy may have finished a newer turn since the
         // replay loaded this session. Check before changing notes or provenance.
         if (!holdsLatestSnapshot(snapshotKey(cacheDir, sessionKey))) {
@@ -305,6 +324,7 @@ export async function persistSettledToolReplay(cacheDir, sessionKey, conversatio
         const update = applyReplay();
         if (!update)
             return false;
+        notes.hostNote = update.hostNote;
         // A replay may refer to an older tool step. Keep the current snapshot's
         // checkpoint, context and other fields instead of saving from that Run.
         const snapshot = await getPersistedConversation(cacheDir, sessionKey);
@@ -312,6 +332,7 @@ export async function persistSettledToolReplay(cacheDir, sessionKey, conversatio
         if (snapshot?.conversationId !== conversationId || provenance?.conversationId !== conversationId
             || !isActiveConversationBinding(sessionKey, conversationId))
             return false;
+        notes.runHostNote = snapshot.runHostNote;
         await persistConversation(cacheDir, {
             ...snapshot,
             hostNote: update.hostNote,
@@ -322,7 +343,8 @@ export async function persistSettledToolReplay(cacheDir, sessionKey, conversatio
     });
     return !needsRestore;
 }
-async function writeActiveConversationState(cacheDir, sessionKey, conversationId, write) {
+async function writeActiveConversationState(cacheDir, sessionKey, notes, write) {
+    const { conversationId } = notes;
     await trackedSnapshotWrite(cacheDir, sessionKey, () => queueConversationStateWrite(cacheDir, sessionKey, async () => {
         // A newer Run may have reset/superseded this conversation while its final
         // frame was still in flight. Never let that late TurnEnded resurrect it.
@@ -341,7 +363,7 @@ async function writeActiveConversationState(cacheDir, sessionKey, conversationId
                 String(discardError)));
             throw error;
         }
-    }));
+    }), notes);
 }
 async function saveConversationState(cacheDir, input) {
     const checkpoint = getCheckpoint(input.conversationId);

@@ -9,9 +9,21 @@
 import { localDay, usagePace } from "./usage-limits.js";
 const LOW_LEFT_PERCENT = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-/** CodexBar's compact counts: `615M` tokens, `1.2K` requests. */
-const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+let intlFormat;
+/** Created on first use: Desktop's bundle holds this module and must load without `Intl`. */
+function intlNumberFormat() {
+    if (!intlFormat) {
+        const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+        /** CodexBar's compact counts: `615M` tokens, `1.2K` requests. */
+        const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+        intlFormat = {
+            money: (value) => money.format(value),
+            compact: (value) => compact.format(value),
+            percent: (value) => value.toLocaleString(undefined, { maximumFractionDigits: 2 }),
+        };
+    }
+    return intlFormat;
+}
 /** CodexBar's compact countdown: `5d 2h`, `3h 20m`, `45m`. */
 export function formatCountdown(ms) {
     const totalMinutes = Math.max(0, Math.floor(ms / 60_000));
@@ -43,14 +55,11 @@ export function dailyShare(leftPercent, resetsAt, now) {
     const days = Math.round((resetDay - startOfDay(now)) / DAY_MS);
     return leftPercent / Math.max(1, days + (resetsAt > resetDay ? 1 : 0));
 }
-function percentNumber(value) {
-    return value.toLocaleString(undefined, { maximumFractionDigits: 2 });
-}
 function left(lane) {
     return Math.round(100 - lane.usedPercent);
 }
 function laneLabel(lane, snapshot) {
-    return lane.id === "total" && snapshot.period === "weekly" ? "Weekly" : lane.label;
+    return lane.id === "total" && lane.label === "Total" && snapshot.period === "weekly" ? "Weekly" : lane.label;
 }
 function laneTone(leftPercent) {
     if (leftPercent <= 0)
@@ -72,7 +81,7 @@ function paceLine(snapshot, lane, now) {
             : `Runs out in ${formatCountdown(pace.runsOutInMs)}`;
     return { text: `${stage} · ${outlook}`, tone: pace.lastsUntilReset ? "muted" : "warning" };
 }
-function card(snapshot, lane, now) {
+function card(snapshot, lane, now, format) {
     const leftPercent = left(lane);
     const details = [];
     const pace = paceLine(snapshot, lane, now);
@@ -81,7 +90,7 @@ function card(snapshot, lane, now) {
     // CodexBar shows the daily share on monthly windows only.
     const share = snapshot.period === "monthly" ? dailyShare(100 - lane.usedPercent, snapshot.resetsAt, now) : undefined;
     if (share !== undefined && leftPercent > 0) {
-        details.push({ text: `≈ ${percentNumber(share)}% / day to last until reset`, tone: "muted" });
+        details.push({ text: `≈ ${format.percent(share)}% / day to last until reset`, tone: "muted" });
     }
     return {
         title: `${laneLabel(lane, snapshot)} ${leftPercent}% left`,
@@ -91,31 +100,35 @@ function card(snapshot, lane, now) {
         details,
     };
 }
-/** Short lane names for one line: Cursor's own models, and third-party (API) models as `3P`. */
-const SHORT_LABEL = { total: "Total", cursor: "Cursor", thirdParty: "3P" };
+/**
+ * Short lane names for one line: Cursor's own models, and third-party (API)
+ * models as `3P`; the total keeps its card's name (`Total`, `Weekly`, or
+ * `Team` for a team's pooled allowance).
+ */
+const SHORT_LABEL = { cursor: "Cursor", thirdParty: "3P" };
 function laneSummary(snapshot) {
     if (snapshot.lanes.length === 0)
         return undefined;
     return snapshot.lanes
-        .map((lane) => `${lane.id === "total" && snapshot.period === "weekly" ? "Weekly" : SHORT_LABEL[lane.id]} ${left(lane)}%`)
+        .map((lane) => `${lane.id === "total" ? laneLabel(lane, snapshot) : SHORT_LABEL[lane.id]} ${left(lane)}%`)
         .join(" · ");
 }
 /** CodexBar's Cursor cost KPIs; today's cost only while the snapshot is from today. */
-function spendMetrics(spend, now) {
+function spendMetrics(spend, now, format) {
     if (!spend)
         return [];
-    const amount = (usd) => usd === undefined ? "—" : money.format(usd);
+    const amount = (usd) => usd === undefined ? "—" : format.money(usd);
     const window = `Last ${spend.days} days`;
     return [
-        ...(spend.meteredUsd === undefined ? [] : [{ label: "Cursor-metered", value: money.format(spend.meteredUsd), emphasis: true }]),
+        ...(spend.meteredUsd === undefined ? [] : [{ label: "Cursor-metered", value: format.money(spend.meteredUsd), emphasis: true }]),
         { label: "Today", value: amount(spend.today.day === localDay(now) ? spend.today.costUsd : undefined), emphasis: true },
         { label: `${window} Cost`, value: amount(spend.costUsd), emphasis: true },
-        { label: `${window} tokens`, value: compact.format(spend.tokens), emphasis: false },
-        { label: "Requests", value: compact.format(spend.requests), emphasis: false },
+        { label: `${window} tokens`, value: format.compact(spend.tokens), emphasis: false },
+        { label: "Requests", value: format.compact(spend.requests), emphasis: false },
     ];
 }
 /** The sidebar section's content, without its title. */
-export function usageView(state, now = Date.now()) {
+export function usageView(state, now = Date.now(), format = intlNumberFormat()) {
     const snapshot = state.snapshot;
     if (!snapshot) {
         if (!state.error)
@@ -127,10 +140,10 @@ export function usageView(state, now = Date.now()) {
     if (snapshot.lanes.length === 0)
         lines.push({ text: "No plan usage reported", tone: "muted" });
     if (snapshot.extra) {
-        const limit = snapshot.extra.limitUsd === undefined ? "" : ` / ${money.format(snapshot.extra.limitUsd)}`;
+        const limit = snapshot.extra.limitUsd === undefined ? "" : ` / ${format.money(snapshot.extra.limitUsd)}`;
         const reached = snapshot.extra.limitUsd !== undefined && snapshot.extra.usedUsd >= snapshot.extra.limitUsd;
         lines.push({
-            text: `Extra usage${snapshot.extra.pooled ? " (team)" : ""}: ${money.format(snapshot.extra.usedUsd)}${limit}`,
+            text: `Extra usage${snapshot.extra.pooled ? " (team)" : ""}: ${format.money(snapshot.extra.usedUsd)}${limit}`,
             tone: reached ? "danger" : "normal",
         });
     }
@@ -142,8 +155,8 @@ export function usageView(state, now = Date.now()) {
     const ordered = [...snapshot.lanes.filter((lane) => lane.id !== "total"), ...snapshot.lanes.filter((lane) => lane.id === "total")];
     const summary = laneSummary({ ...snapshot, lanes: ordered });
     return {
-        cards: ordered.map((lane) => card(snapshot, lane, now)),
-        metrics: spendMetrics(snapshot.spend, now),
+        cards: ordered.map((lane) => card(snapshot, lane, now, format)),
+        metrics: spendMetrics(snapshot.spend, now, format),
         lines,
         ...(snapshot.plan ? { plan: snapshot.plan.name } : {}),
         ...(summary ? { summary } : {}),

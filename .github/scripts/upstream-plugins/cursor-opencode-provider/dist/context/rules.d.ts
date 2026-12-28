@@ -1,8 +1,9 @@
 export type OpencodeJson = {
     instructions?: string[];
     permission?: unknown;
-    plugin?: string[];
-    plugins?: string[];
+    plugin?: unknown[];
+    plugins?: unknown[];
+    /** MCP servers by name, whichever form the file used (`mcpServers`). */
     mcp?: Record<string, unknown>;
 };
 /** Same truthy rule as OpenCode's Flag.OPENCODE_DISABLE_PROJECT_CONFIG. */

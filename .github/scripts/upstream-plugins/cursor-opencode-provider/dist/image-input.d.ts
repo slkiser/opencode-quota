@@ -37,6 +37,7 @@ export declare function extractCursorToolResultImages(parts: readonly unknown[],
     omittedCount: number;
 }>;
 export declare function extractCursorPromptImages(prompt: readonly unknown[], lastUser: Record<string, unknown> | undefined, options?: {
+    liveBatchStart?: number;
     seenHistoryHashes?: ReadonlySet<string>;
     signal?: AbortSignal;
     maxBytes?: number;

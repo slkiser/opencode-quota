@@ -1,3 +1,4 @@
+import { type NativeMediaOptions } from "../native-media.js";
 import { type ModelInfo } from "../models.js";
 import { type OpenCode2ModelCost } from "../pricing.js";
 import type { ConnectionInfo, ModelVariantInfo, ProviderEditor } from "./types.js";
@@ -65,7 +66,7 @@ export declare function shortVariantAliases(variants: readonly ModelVariantInfo[
 /** Translate one `modelsToConfig` entry into the 2.0 `Model.Info` shape. */
 export declare function modelConfigEntryToInfo(id: string, entry: Record<string, any>): CatalogModelInfo;
 /** Full model map for the in-memory provider inventory. */
-export declare function modelsToCatalogModelMap(models: ModelInfo[]): Record<string, CatalogModelInfo>;
+export declare function modelsToCatalogModelMap(models: ModelInfo[], media?: NativeMediaOptions): Record<string, CatalogModelInfo>;
 /**
  * Publish discovered Cursor models into the live provider inventory.
  *
@@ -73,4 +74,4 @@ export declare function modelsToCatalogModelMap(models: ModelInfo[]): Record<str
  * transform on first register), replace the definition with `editor.add`,
  * then `ctx.provider.reload()`.
  */
-export declare function applyCursorProviderInventory(editor: ProviderEditor, models: ModelInfo[], sourceConnection?: ConnectionInfo): void;
+export declare function applyCursorProviderInventory(editor: ProviderEditor, models: ModelInfo[], sourceConnection?: ConnectionInfo, media?: NativeMediaOptions): ReadonlyMap<string, string>;
