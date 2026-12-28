@@ -100,7 +100,7 @@ export default plugin.defineWindow((ctx) => {
       directory && targetServer(previous?.server) === serverKey && previous?.directory === directory
         ? previous
         : undefined;
-    const pendingSettings = sameFolder?.settings;
+    let pendingSettings = sameFolder?.snapshot ? surfaceSettings(sameFolder.snapshot) : undefined;
     const initial = session ? undefined : sameFolder?.snapshot;
     let pending = initial && {
       ...initial,
@@ -122,6 +122,7 @@ export default plugin.defineWindow((ctx) => {
         onSnapshot(snapshot) {
           if (!active()) return;
           pending = undefined;
+          pendingSettings = undefined;
           if (snapshot.settings) preferences.receive(snapshot.settings);
           if (sessionID && !sessions.Routed()?.parentId) toasts.notices(snapshot);
           syncScroll(surfaceSettings(snapshot, preferences.preview()).statusLine.autoScrollSeconds);
@@ -268,6 +269,7 @@ export default plugin.defineWindow((ctx) => {
       if (windowState.state !== "watching" && windowState.state !== "unavailable") return;
       if (windowState.key !== routeKey(session) || windowState.server !== target) return;
       if (windowState.state === "watching") windowState.stop();
+      surfaces.clearTitlePill();
       if (target === "local") {
         // Keep the existing local disconnect behaviour: hide the surfaces.
         windowState = { state: "offline" };
@@ -293,5 +295,6 @@ export default plugin.defineWindow((ctx) => {
   ];
   connect();
   const desktop = { ctx, layout, current };
-  contributions.push(...addSurfaces(desktop, side), registerSettings(desktop, settingsEditors));
+  const surfaces = addSurfaces(desktop, side);
+  contributions.push(...surfaces.items, registerSettings(desktop, settingsEditors));
 });

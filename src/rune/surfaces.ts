@@ -122,6 +122,10 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
   let windowWidth: number | undefined;
   let resize = 0;
   let lastTitlePill: RunePill | undefined;
+  function clearTitlePill() {
+    lastTitlePill = undefined;
+    return null;
+  }
   const dialog = ctx.AddDialog({
     id: "quota",
     title: en["window.title"],
@@ -143,18 +147,19 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
       );
     },
   });
-  return [
+  const items = [
     addPanel(desktop, side),
     ctx.AddTitlebarItem({
       id: "quota",
       run: open,
       show() {
         const screen = current();
-        if (!screen || screen.state === "error" || !screen.settings.collapsed.show) return null;
+        if (!screen) return null;
+        if (screen.state === "error" || !screen.settings.collapsed.show) return clearTitlePill();
         // Reuse the rendered pill verbatim so route changes do not retrigger Rune's attention ring.
         if (screen.state === "loading") return lastTitlePill ?? null;
         const groups = pickedGroups(screen.snapshot, screen.settings, "collapsed", Date.now());
-        if (!groups.length) return null;
+        if (!groups.length) return clearTitlePill();
         const text = groups
           .slice(0, 2)
           .map((group) => pillLabel(group, groups))
@@ -229,6 +234,7 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
     }),
     dialog,
   ];
+  return { items, clearTitlePill };
 }
 
 /** Turn listeners and visible toasts follow the route. The window remembers past announcements. */

@@ -359,9 +359,60 @@ describe("shipped Rune window in a restricted VM", () => {
       h.call("snapshot").fail("disconnected");
       await settle();
       expect(h.title.show()).toBeNull();
+      h.route({ ...first, id: "c" });
+      expect(h.title.show()).toBeNull();
       h.dispose();
     },
   );
+
+  it.each(["disabled", "empty", "offline"])(
+    "forgets the titlebar pill after it goes %s",
+    async (reason) => {
+      const h = host();
+      h.calls[0].finish(answer("Orchid"));
+      await settle();
+      expect(h.title.show()?.label).toContain("Orchid");
+      if (reason === "offline") {
+        h.connected.emit(false);
+        expect(h.title.show()).toBeNull();
+        h.connected.emit(true);
+      } else {
+        h.route({ ...first, id: "b" });
+        const next = answer("Pear", 2, { "collapsed.show": reason !== "disabled" });
+        if (reason === "empty") next.providers = [];
+        h.call("snapshot").finish({ ...next, sessionID: "b" });
+        await settle();
+        expect(h.title.show()).toBeNull();
+        h.route({ ...first, id: "c", directory: "/two" });
+      }
+      expect(h.title.show()).toBeNull();
+      h.dispose();
+    },
+  );
+
+  it("drops the previous session's pending settings once a remote snapshot arrives", async () => {
+    const session = { ...first, serverId: "ssh:remote" };
+    const h = host(session, session.serverId);
+    h.calls[0].finish(answer("Orchid", 1, { "sidebar.show": false }));
+    await settle();
+    h.route({ ...session, id: "b" });
+    expect(h.panel.enabled("b")).toBe(false);
+    h.call("snapshot").finish({ ...answer("Pear", 2), sessionID: "b" });
+    await settle();
+    expect(h.panel.enabled("b")).toBe(true);
+    h.connected.emit(false);
+    expect(h.panel.enabled("b")).toBe(true);
+    h.dispose();
+  });
+
+  it("uses saved settings while the next session loads after an unsaved preview", async () => {
+    const h = await studio();
+    keyed(h.page(), "sidebar.show").onChange!({ checked: false });
+    expect(h.panel.enabled(first.id)).toBe(false);
+    h.route({ ...first, id: "b" });
+    expect(h.panel.enabled("b")).toBe(true);
+    h.dispose();
+  });
 
   it("holds the titlebar but clears the previous session's composer model", async () => {
     const initial = {
