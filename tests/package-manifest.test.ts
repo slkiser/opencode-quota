@@ -192,7 +192,9 @@ describe("package manifest compatibility", () => {
       ["dependencies", "@opentelemetry/sdk-metrics", undefined],
       ["peerDependencies", "@opentelemetry/sdk-metrics", undefined],
       // One ordered repository gate, and a release-only alias on top of it.
-      ["scripts", "verify", VERIFY_COMMAND],
+      ["scripts", "verify", "node .github/scripts/verified-commit-receipt.mjs verify"],
+      ["scripts", "verify:full", VERIFY_COMMAND],
+      ["scripts", "verify:vm", "node .github/scripts/verified-commit-receipt.mjs vm"],
       ["scripts", "verify:platform", PLATFORM_COMMAND],
       ["scripts", "release:check", "pnpm verify && pnpm run verify:release-version"],
       ["scripts", "build:check", undefined],
@@ -228,7 +230,9 @@ describe("package manifest compatibility", () => {
     expect(viteConfig).toContain(
       '"*.{js,cjs,mjs,jsx,ts,tsx,json,jsonc,css}": "vp check --fix --no-error-on-unmatched-pattern",',
     );
-    expect(prePushHook).toBe("pnpm verify\n");
+    expect(prePushHook).toBe(
+      "node .github/scripts/verified-commit-receipt.mjs pre-push || pnpm verify\n",
+    );
     // Hardens dependency resolution against fresh-package supply-chain attacks.
     expect(vitePlus.version).toBe(pkg.devDependencies["vite-plus"]);
     const vite = vitePlus.dependencies?.vite;
