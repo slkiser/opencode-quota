@@ -21,7 +21,10 @@ export function createQuotaRpcEvents(location?: { directory: string }) {
   return {
     emit: async (name: string, data: unknown) => {
       for (const handler of listeners.get(name) ?? []) {
-        handler({ data: JSON.parse(JSON.stringify(data)), location });
+        handler({
+          data: JSON.parse(JSON.stringify(data)),
+          ...(location !== undefined ? { location: JSON.parse(JSON.stringify(location)) } : {}),
+        });
       }
     },
     on(name: string, handler: EventHandler, options?: { signal?: AbortSignal }) {

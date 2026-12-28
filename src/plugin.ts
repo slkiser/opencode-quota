@@ -575,12 +575,18 @@ export function createQuotaServerPlugin(
         stopSources();
         unsubscribeStore();
         publisher.dispose();
-        await store.dispose();
-        // Disposing drops queued snapshots, but an export may already be writing.
-        await publisher.idle();
-        unbindPricingProviders();
-        unbindCredentialSource();
-        liveSettings.dispose();
+        try {
+          try {
+            await store.dispose();
+          } finally {
+            // Disposing drops queued snapshots, but an export may already be writing.
+            await publisher.idle();
+          }
+        } finally {
+          unbindPricingProviders();
+          unbindCredentialSource();
+          liveSettings.dispose();
+        }
       };
     },
   });

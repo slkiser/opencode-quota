@@ -135,7 +135,19 @@ function expectNoCanary(...outputs: unknown[]): void {
   for (const canary of Object.values(CANARIES)) expect(text).not.toContain(canary);
 }
 
-let disposeHosts: (() => Promise<void>) | undefined;
+async function waitForEvent(event: Promise<void>, description: string) {
+  const timeout = Promise.withResolvers<void>();
+  const timer = setTimeout(() => {
+    timeout.reject(new Error(`Timed out after 10s waiting for ${description}`));
+  }, 10_000);
+  try {
+    await Promise.race([event, timeout.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const hostCleanups: Array<() => Promise<void>> = [];
 
 async function startHosts() {
   const { createQuotaServerPlugin } = await import("../src/plugin.js");
@@ -170,6 +182,20 @@ async function startHosts() {
     event: { subscribe: () => ({ async *[Symbol.asyncIterator]() {} }) },
     tool: { transform: vi.fn() },
   } as never);
+  let disposeTui: (() => void) | undefined;
+  let closing: Promise<void> | undefined;
+  async function closeHosts() {
+    try {
+      disposeTui?.();
+    } finally {
+      await (disposeServer as unknown as () => Promise<void>)?.();
+    }
+  }
+  const dispose = () => {
+    closing ??= closeHosts();
+    return closing;
+  };
+  hostCleanups.push(dispose);
   const [, handlers] = register.mock.calls[0] as unknown as [
     unknown,
     Parameters<typeof createQuotaRpcBridge>[0],
@@ -189,12 +215,7 @@ async function startHosts() {
   });
   stubJsx({ renderables: tui });
   const { default: tuiPlugin } = await import("../src/tui/index.tsx");
-  const disposeTui = tuiPlugin.setup(tui.context as never);
-  disposeHosts = async () => {
-    disposeHosts = undefined;
-    (disposeTui as () => void)();
-    await (disposeServer as unknown as () => Promise<void>)?.();
-  };
+  disposeTui = tuiPlugin.setup(tui.context as never) as () => void;
   return {
     ...tui,
     events,
@@ -209,7 +230,7 @@ async function startHosts() {
         .execute({ sessionID, prompt: { text } }),
     sessionCommand,
     posted,
-    dispose: disposeHosts,
+    dispose,
   };
 }
 
@@ -322,7 +343,7 @@ describe("v6 surfaces on the quota snapshot", () => {
 
   afterEach(async () => {
     // A failed assertion must not leave a server watching the next test's settings.
-    await disposeHosts?.();
+    for (const dispose of hostCleanups.splice(0).reverse()) await dispose();
     for (const [name, value] of Object.entries(savedEnv)) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
@@ -339,16 +360,25 @@ describe("v6 surfaces on the quota snapshot", () => {
     const stop = tui.events.on("changed", ({ data }) => {
       const { providers } = (data as { snapshot: QuotaSnapshot }).snapshot;
       const custom = providers.find((provider) => provider.providerId === "quota-providers");
-      if (custom?.rows.length && custom.error && providers.every((p) => p.checkedAtMs)) {
+      if (
+        providers.length === 3 &&
+        custom?.rows.length &&
+        custom.error &&
+        providers.every((p) => p.checkedAtMs)
+      ) {
         stop();
         ready.resolve();
       }
     });
     const initial = vi.spyOn(tui.handlers, "snapshot");
-    sidebar();
-    expect(initial).toHaveBeenCalledOnce();
-    await initial.mock.results[0].value;
-    await ready.promise;
+    try {
+      sidebar();
+      expect(initial).toHaveBeenCalledOnce();
+      await initial.mock.results[0].value;
+    } finally {
+      initial.mockRestore();
+    }
+    await waitForEvent(ready.promise, "all three providers to report results");
 
     // Sidebar: every provider and its rows, under a title that says the percents are what is
     // left; a row with a window is named by its length, one without by its label; an
@@ -402,7 +432,7 @@ describe("v6 surfaces on the quota snapshot", () => {
     const shown = Promise.withResolvers<void>();
     tui.toast.mockImplementationOnce(() => shown.resolve());
     tui.emit("session.execution.succeeded", { sessionID: "ses_1" });
-    await shown.promise;
+    await waitForEvent(shown.promise, "the session completion toast");
     expect(tui.toast).toHaveBeenCalledOnce();
     const toast = tui.toast.mock.calls[0]?.[0];
     expect(toast).toMatchObject({ variant: "info" });

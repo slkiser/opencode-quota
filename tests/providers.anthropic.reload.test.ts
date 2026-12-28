@@ -89,6 +89,7 @@ async function startInstance(minIntervalMs = MINUTE) {
   const { loadProviderSource } = await import("../src/core/provider-source.js");
   const { createQuotaStore } = await import("../src/core/store.js");
   const unbind = bindCredentialSource(createSqliteCredentialSource());
+  cleanups.push(unbind); // Already idempotent if dispose released the binding.
   const settings = defaultSettings();
   // No Claude CLI: only the OpenCode login counts.
   settings.providers.anthropic.binaryPath = join(world.configDir, "no-claude");
