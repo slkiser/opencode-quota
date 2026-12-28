@@ -9,26 +9,56 @@
  * `{ id, setup }`, importing no host plugin SDK.
  *
  * The `/cursor-usage` command (also in the palette) turns the display on and
- * off; it is on by default. The choice is durable TUI storage, shared live by
- * every running TUI. While off, the TUI renders nothing and calls nothing.
+ * off through the server's switch (`usage-ui.ts`), which every TUI and desktop
+ * window follows. While off, the TUI renders nothing.
  */
 import { createElement, spread } from "@opentui/solid";
-import { createMemo } from "solid-js";
+import { createMemo, createSignal } from "solid-js";
 import { cursorUsageRpc } from "../opencode2/usage-rpc.js";
 import { CURSOR_PROVIDER_ID } from "../shared.js";
 import { createUsageFeed } from "../usage-feed.js";
 import { usageStatusLine, usageView } from "../usage-format.js";
 /** Bar cells, inside the sidebar's 42 columns and its padding. */
 const BAR_WIDTH = 36;
+const CHANGED_EVENT = `rpc.${cursorUsageRpc.id}.changed`;
 export const USAGE_SETTINGS_KEY = "cursor.usage";
 const plugin = {
     id: "cursor.usage",
     setup(ctx) {
-        const [settings, updateSettings] = ctx.storage.store(USAGE_SETTINGS_KEY, { initial: { enabled: true, open: true } });
-        const enabled = () => settings.enabled !== false;
+        const [settings, updateSettings] = ctx.storage.store(USAGE_SETTINGS_KEY, { initial: { open: true } });
         const open = () => settings.open !== false;
         const client = ctx.client.rpc(cursorUsageRpc);
-        const { state, reached, now, load, resume, dispose } = createUsageFeed(() => client, enabled);
+        /** Dropped here even when the settings file cannot be written. */
+        const [oldHideDropped, setOldHideDropped] = createSignal(false);
+        const oldHide = () => settings.enabled === false && !oldHideDropped();
+        const dropOldHide = () => {
+            setOldHideDropped(true);
+            void updateSettings((draft) => { draft.enabled = true; })
+                .catch((error) => console.error("Failed to persist Cursor usage display state", error));
+        };
+        let asked = false;
+        const { state, reached, now, load, reconnected, changed, setEnabled, dispose } = createUsageFeed(client, (answer, fromSwitch) => {
+            if (!oldHide())
+                return;
+            // Either the server already reports hidden, or our `ifUnset` hand-over settled
+            // (preserving any explicit show already saved on the server if settings could
+            // not be written). Until then this TUI stays hidden, and the next start asks again.
+            if (answer.disabled || fromSwitch)
+                return dropOldHide();
+            if (asked)
+                return;
+            asked = true;
+            setEnabled(false, { ifUnset: true });
+        });
+        const disposeConnected = ctx.data.on("server.connected", reconnected);
+        const disposeChanged = ctx.data.on(CHANGED_EVENT, (event) => changed(event.data));
+        const enabled = () => !oldHide() && state().disabled !== true;
+        const toggle = () => {
+            const next = !enabled();
+            if (oldHide())
+                dropOldHide();
+            setEnabled(next);
+        };
         const isCursorSession = (sessionID) => sessionID !== undefined && ctx.data.session.get(sessionID)?.model?.providerID === CURSOR_PROVIDER_ID;
         const color = (tone) => {
             const text = ctx.theme.text;
@@ -171,13 +201,9 @@ const plugin = {
                 return createMemo(() => shown() ? textNode(() => line() ?? { text: "", tone: "muted" }) : null);
             },
         });
-        const toggle = () => {
-            void updateSettings((draft) => { draft.enabled = draft.enabled === false; }).then(() => {
-                if (enabled())
-                    resume();
-            });
-        };
         ctx.keymap.layer(() => ({
+            // The default mode, `base`, ends while the prompt completes a slash command or the palette is open.
+            mode: "global",
             commands: [
                 {
                     id: "cursor.usage.toggle",
@@ -198,6 +224,8 @@ const plugin = {
             ],
         }));
         return () => {
+            disposeConnected();
+            disposeChanged();
             dispose();
             disposeSidebar();
             disposeFooter();

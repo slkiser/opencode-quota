@@ -1,78 +1,40 @@
 /**
- * OpenCode 2.x desktop app entry (`./gui-experimental`): the Cursor account's
- * usage as a composer pill on a session using a Cursor model, the pill text
- * the TUI footer's lanes, and CodexBar's cards and cost grid in the pill's
- * popover. Data comes from the server plugin's `cursor.usage` RPC, like the TUI.
+ * OpenCode 2.6+ desktop app entry (`./gui-experimental`, Psychoscript
+ * `plugin.toml` + `init.js`, contract 1.22): the Cursor account's usage as a
+ * composer pill on a session using a Cursor model, the pill text the TUI
+ * footer's lanes, and CodexBar's cards and cost grid in the pill's popover.
+ * Data comes from the server plugin's `cursor.usage` RPC (`server-rpc`
+ * capability) and live `rpc.cursor.usage.changed` events.
  *
- * The app evaluates one prebuilt CommonJS file that may require only the
- * modules it provides, so `bun build` bundles this entry with the plain
- * formatters and keeps the host's `solid-js` external. It imports no host
- * plugin SDK: the default export is the plain definition `Plugin.define`
- * returns, and registries are named by the ids the app keys them by
- * (opencode `packages/plugin/src/gui/registries.ts`). The app's own switch in
- * Settings › Extensions › Plugins turns the display off.
+ * The desktop app evaluates one CommonJS bundle (`dist/gui-experimental/init.js`)
+ * that requires only the host's virtual `@opencode/plugin` and `@opencode/ui`
+ * modules. `/cursor-usage` flips the server's display switch (`usage-ui.ts`),
+ * which the TUI follows too; the app's own switch in Settings › Extensions ›
+ * Plugins unloads this plugin.
  */
-import { cursorUsageRpc } from "../opencode2/usage-rpc.js";
-import { type UsageClient } from "../usage-feed.js";
+import { type DesktopWindowContext } from "@opencode/plugin";
+import { type DesktopUiNode } from "@opencode/ui";
+import type { UsageState } from "../usage-cache.js";
 import { type UsageView } from "../usage-format.js";
-interface RegistryToken {
-    readonly kind: "registry";
-    readonly id: string;
-}
-/** The window registries this entry contributes to, by the ids the app's `Registry.define` gives them. */
-export declare const GUI_REGISTRY: {
-    readonly command: {
-        readonly kind: "registry";
-        readonly id: "command";
-    };
-    readonly composerPill: {
-        readonly kind: "registry";
-        readonly id: "composer-pill";
-    };
-    readonly style: {
-        readonly kind: "registry";
-        readonly id: "style";
-    };
+/** The server refreshes a watched snapshot after five minutes (`USAGE_REFRESH_MS`). */
+export declare const DESKTOP_USAGE_POLL_MS: number;
+/** Relative reset times and the pace move with the clock. */
+export declare const DESKTOP_USAGE_CLOCK_MS = 30000;
+/** Desktop waits ten minutes by default, and one hung call would hold back every poll. */
+export declare const DESKTOP_USAGE_TIMEOUT_S = 60;
+/**
+ * Unwraps the JSON body returned by `Server.RpcAsync("cursor.usage", "get", ...)`:
+ * OpenCode's HTTP RPC endpoint wraps the method return value under `{ output }`,
+ * and intermediate envelopes may nest it under `{ data: { output } }`.
+ */
+export declare function unwrapRpcUsageState(value: unknown): UsageState | undefined;
+/** Unwraps `event.data` from `Server.OnEvent("rpc.cursor.usage.changed")`. */
+export declare function unwrapEventUsageState(value: unknown): UsageState | undefined;
+/** The composer pill popover's content: header, lane cards, cost grid, and extra/status lines. */
+export declare function renderUsagePopover(view: UsageView, dir: "ltr" | "rtl", onRefresh: () => void): DesktopUiNode;
+export declare function setupDesktopUsage(ctx: DesktopWindowContext): void;
+declare const _default: {
+    readonly __half?: "window" | "app";
+    readonly __setup?: (ctx: DesktopWindowContext) => void;
 };
-type PillTone = "success" | "warning" | "danger";
-/** What a composer pill's `show` and `menu` receive: read fields where used, never destructured. */
-export interface PillInput {
-    readonly screen: {
-        readonly composer: {
-            readonly model: () => {
-                readonly providerID: string;
-            } | undefined;
-        };
-    };
-}
-export interface PillView {
-    readonly label: string;
-    readonly icon?: string;
-    readonly tone?: PillTone;
-    readonly title?: string;
-}
-export interface ComposerPill {
-    readonly id: string;
-    readonly show: (input: PillInput) => PillView | undefined;
-    readonly menu: (input: PillInput) => Node;
-}
-export interface GuiCommand {
-    readonly id: string;
-    readonly title: string;
-    readonly group?: string;
-    readonly run: () => void;
-}
-/** The window context this entry uses (opencode `packages/plugin/src/gui/context.ts`). */
-export interface GuiContext {
-    /** The client of the app's own server; a new object after that server restarts. */
-    readonly client: {
-        readonly rpc: (definition: typeof cursorUsageRpc) => UsageClient;
-    };
-    readonly add: (registry: RegistryToken, item: unknown) => () => void;
-}
-/** The popover's content: the TUI sidebar section, expanded. */
-export declare function usageNodes(view: UsageView): Node[];
-declare const plugin: {
-    setup(ctx: GuiContext): () => void;
-};
-export default plugin;
+export default _default;

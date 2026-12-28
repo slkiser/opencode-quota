@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
+import { replaceFileSync } from "./fs-replace.js";
 import { processShared } from "./process-shared.js";
 import { formatShellCompletionNote, hostNoteBody, isBackgroundResultHostNote } from "./protocol/host-notes.js";
 import { finalizeLostTerminal, readTerminalHeader } from "./runtime-files.js";
@@ -116,7 +117,7 @@ function saveClassicWatch(watch) {
     try {
         fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
         fs.writeFileSync(temporary, JSON.stringify(watch), { flag: "wx", mode: 0o600 });
-        fs.renameSync(temporary, file);
+        replaceFileSync(temporary, file);
     }
     catch {
         trace("shell-completion: could not save classic watch");

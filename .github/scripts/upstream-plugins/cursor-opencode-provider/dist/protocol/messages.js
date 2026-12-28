@@ -1514,8 +1514,32 @@ export function createMessageTypes() {
         { id: 4, name: "dimension", type: "SelectedImageDimension" },
         { id: 7, name: "mime_type", type: "string" },
     ], [{ name: "data_or_blob_id", fields: ["blob_id", "data", "blob_id_with_data"] }]);
+    // The CLI uses the same #1/#8/#9 oneof for all three attachment types.
+    // Only inline bytes are submitted. Upload references and signed URLs stay out.
+    addType(root, "SelectedDocument", [
+        { id: 1, name: "blob_id", type: "bytes" },
+        { id: 8, name: "data", type: "bytes" },
+        { id: 9, name: "blob_id_with_data", type: "SelectedImageBlobIdWithData" },
+        { id: 2, name: "uuid", type: "string" },
+        { id: 3, name: "filename", type: "string" },
+        { id: 4, name: "mime_type", type: "string" },
+        { id: 7, name: "path", type: "string" },
+    ], [{ name: "data_or_blob_id", fields: ["blob_id", "data", "blob_id_with_data"] }]);
+    addType(root, "SelectedVideo", [
+        { id: 1, name: "blob_id", type: "bytes" },
+        { id: 8, name: "data", type: "bytes" },
+        { id: 9, name: "blob_id_with_data", type: "SelectedImageBlobIdWithData" },
+        { id: 2, name: "uuid", type: "string" },
+        { id: 3, name: "path", type: "string" },
+        { id: 4, name: "fps", type: "float" },
+        { id: 7, name: "mime_type", type: "string" },
+        { id: 10, name: "filename", type: "string" },
+        { id: 12, name: "materialize_to_filesystem", type: "bool" },
+    ], [{ name: "data_or_blob_id", fields: ["blob_id", "data", "blob_id_with_data"] }]);
     addType(root, "SelectedContext", [
         { id: 1, name: "selected_images", type: "SelectedImage", repeated: true },
+        { id: 23, name: "selected_videos", type: "SelectedVideo", repeated: true },
+        { id: 25, name: "selected_documents", type: "SelectedDocument", repeated: true },
     ]);
     // agent.v1.AgentMode — the client's current mode, sent on every user message.
     root.add(new protobuf.Enum("AgentMode", {

@@ -155,15 +155,20 @@ export function resolveToolServerIdentity(opencodeName, defaultServer = "opencod
     }
     // Longest first handles configured ids where one is a prefix of another
     // (e.g. "git" and "git_hub"). OpenCode flattens with the sanitized id.
-    const servers = [...new Set([...knownMcpServers].map(sanitizeMcpServerId).filter(Boolean))]
+    // A server named like the default one keeps full tool ids: `mcpRealToolName`
+    // adds no prefix there, so a shortened name could not be resolved back.
+    const servers = [...new Set([...knownMcpServers].map(sanitizeMcpServerId))]
+        .filter((server) => server && server !== defaultServer)
         .sort((a, b) => b.length - a.length);
     for (const server of servers) {
         const prefix = `${server}_`;
         if (!opencodeName.startsWith(prefix) || opencodeName.length === prefix.length)
             continue;
+        const bare = opencodeName.slice(prefix.length);
         return {
             server,
-            toolName: opencodeName.slice(prefix.length),
+            // `mcpRealToolName` takes `slack_read` of server `slack` for a full id, so `slack_slack_read` keeps its own.
+            toolName: bare.startsWith(prefix) ? opencodeName : bare,
             opencodeName,
         };
     }
@@ -178,7 +183,7 @@ export function resolveToolServerIdentity(opencodeName, defaultServer = "opencod
  * Builtins and unknown plugin/custom tools are advertised under the synthetic
  * default server (`opencode`). Tools whose prefixes match configured MCP
  * servers keep those server ids (`github`, …). Composite `name` is
- * `<server>-<bareTool>`; local execution still uses the full OpenCode id
+ * `<server>-<toolName>`; local execution still uses the full OpenCode id
  * reconstructed in `mcpRealToolName`. Emit in advertised order — the epoch
  * catalog owns canonicalization; sorting here would insert on grow.
  */
@@ -243,7 +248,7 @@ const COLLISION_SAFE_ALIASES = new Set([
  * native UI-bound WebSearch/WebFetch interactions. Exact host tools win; a
  * flattened MCP suffix is accepted only when it identifies one unique tool.
  */
-export function buildCustomWebToolAliases(tools) {
+export function buildCustomWebToolAliases(tools, knownMcpServers = []) {
     const aliases = new Map();
     const ambiguous = new Map();
     const replacements = new Map();
@@ -265,6 +270,11 @@ export function buildCustomWebToolAliases(tools) {
             continue;
         }
         const original = candidates[0].name;
+        // A real tool called custom_websearch on the same server already owns
+        // that wire identity. Keep both host names in this case.
+        const { server } = resolveToolServerIdentity(original, "opencode", knownMcpServers);
+        if (server !== "opencode" && tools.some(tool => tool.name === `${server}_${rule.alias}`))
+            continue;
         aliases.set(rule.alias, original);
         replacements.set(original, rule.alias);
     }
@@ -277,10 +287,13 @@ export function buildCustomWebToolAliases(tools) {
         ambiguous,
     };
 }
-export function resolveCustomWebToolAlias(toolName, aliases) {
+export function resolveCustomWebToolAlias(toolName, aliases, hostNames) {
     const direct = aliases?.get(toolName);
     if (direct)
         return direct;
+    // A suffix alone must never redirect an exact MCP id to a different tool.
+    if (hostNames?.has(toolName))
+        return toolName;
     for (const [alias, original] of aliases ?? []) {
         if (toolName.endsWith(`_${alias}`))
             return original;
@@ -665,12 +678,27 @@ export function remapNativeSubagentForCatalog(parsed, advertisedToolNames, catal
 }
 /** Matches Cursor's own pre-write read threshold (`local-exec` 52428800). */
 const MAX_EDIT_SOURCE_BYTES = 50 * 1024 * 1024;
+/**
+ * Whether a file could be created at a path that does not exist: its nearest
+ * existing ancestor is a directory. Windows reports a path through a regular
+ * file as ENOENT, where POSIX reports ENOTDIR.
+ */
+function belowDirectory(absolutePath) {
+    for (let parent = path.dirname(absolutePath);; parent = path.dirname(parent)) {
+        const stat = fs.statSync(parent, { throwIfNoEntry: false });
+        if (stat)
+            return stat.isDirectory();
+        if (parent === path.dirname(parent))
+            return false;
+    }
+}
 export function cursorEditReadAnswer(absolutePath, workspaceRoot) {
     try {
-        fs.lstatSync(absolutePath);
+        if (!fs.lstatSync(absolutePath, { throwIfNoEntry: false }))
+            return belowDirectory(absolutePath) ? "empty" : "host";
     }
-    catch (error) {
-        return error.code === "ENOENT" ? "empty" : "host";
+    catch {
+        return "host";
     }
     // Do not bypass OpenCode's external-directory permission boundary.
     let relative;
@@ -819,20 +847,20 @@ export function appendTaskAttachments(parsed, attachments, workspaceRoot) {
     const paths = attachments.map((item) => `- ${JSON.stringify(resolveReadTargetPath(item, workspaceRoot))}`);
     parsed.args.prompt = `${prompt}\n\nAttached files (open them with your file tools):\n${paths.join("\n")}`;
 }
-/** Return the number of non-overlapping occurrences, stopping after ambiguity. */
+/** Overlapping anchors are ambiguous too: the host may replace the earlier one. */
 function replacementOccurrenceCount(source, needle) {
     if (!needle)
         return 0;
     const first = source.indexOf(needle);
     if (first === -1)
         return 0;
-    return source.indexOf(needle, first + needle.length) === -1 ? 1 : 2;
+    return source.indexOf(needle, first + 1) === -1 ? 1 : 2;
 }
 function previousLineStart(source, start) {
     if (start <= 0)
         return 0;
     const before = source[start - 1] === "\n" ? start - 2 : start - 1;
-    return source.lastIndexOf("\n", before) + 1;
+    return before < 0 ? 0 : source.lastIndexOf("\n", before) + 1;
 }
 function followingLineEnd(source, end) {
     if (end >= source.length)
@@ -845,7 +873,7 @@ function followingLineEnd(source, end) {
  * edit. Cursor's legacy edit executor computes a complete new file internally;
  * OpenCode's `edit` tool instead wants old/new substrings.
  */
-function planWholeFileEdit(source, target) {
+function planWholeFileEdit(source, target, matchSource = source) {
     if (!source || source === target)
         return undefined;
     let prefix = 0;
@@ -858,7 +886,6 @@ function planWholeFileEdit(source, target) {
         && source[source.length - suffix - 1] === target[target.length - suffix - 1])
         suffix++;
     const sourceChangeEnd = source.length - suffix;
-    const targetChangeEnd = target.length - suffix;
     let start = prefix === 0 ? 0 : source.lastIndexOf("\n", prefix - 1) + 1;
     let end = sourceChangeEnd >= source.length
         ? source.length
@@ -871,25 +898,40 @@ function planWholeFileEdit(source, target) {
         else
             end = followingLineEnd(source, end);
     }
-    const replacement = () => ({
-        oldString: source.slice(start, end),
-        newString: source.slice(start, prefix)
-            + target.slice(prefix, targetChangeEnd)
-            + source.slice(sourceChangeEnd, end),
-    });
-    let result = replacement();
-    while (replacementOccurrenceCount(source, result.oldString) !== 1) {
-        const priorStart = start;
-        const priorEnd = end;
-        if (start > 0)
-            start = previousLineStart(source, start);
-        if (end < source.length)
-            end = followingLineEnd(source, end);
-        if (start === priorStart && end === priorEnd)
+    const unique = (left, right) => {
+        const anchor = source.slice(left, right);
+        // OpenCode 2.x matches text edits in an LF view, even in mixed files.
+        const needle = matchSource === source ? anchor : anchor.replaceAll("\r\n", "\n");
+        return replacementOccurrenceCount(matchSource, needle) === 1;
+    };
+    // Probe exponentially more context on repetitive files, then narrow the
+    // last interval to the first unique line range. Build newString only once.
+    let step = 1;
+    let narrowing = false;
+    while (!unique(start, end)) {
+        let left = start;
+        let right = end;
+        for (let i = 0; i < step && (left > 0 || right < source.length); i++) {
+            if (left > 0)
+                left = previousLineStart(source, left);
+            if (right < source.length)
+                right = followingLineEnd(source, right);
+        }
+        if (left === start && right === end)
             return undefined;
-        result = replacement();
+        if (step > 1 && unique(left, right)) {
+            narrowing = true;
+        }
+        else {
+            start = left;
+            end = right;
+        }
+        step = narrowing ? Math.max(1, step / 2) : step * 2;
     }
-    return result;
+    return {
+        oldString: source.slice(start, end),
+        newString: target.slice(start, target.length - (source.length - end)),
+    };
 }
 /**
  * Host tool a Cursor edit announcement will become, using the same file facts
@@ -961,13 +1003,48 @@ export function remapCorrelatedEditWriteForCatalog(parsed, advertisedToolNames, 
         // also fall back to the original host permission path without guessing.
         return false;
     }
-    const replacement = planWholeFileEdit(source, content);
-    if (!replacement)
-        return false;
-    parsed.toolName = "edit";
     const filePathKey = typeof parsed.args.path === "string" && typeof parsed.args.filePath !== "string"
         ? "path"
         : "filePath";
+    const native = advertised.has("edit");
+    // Both native edit tools remove the UTF-8 BOM before matching and restore
+    // it on write. Including it in oldString can trigger a fuzzy match instead.
+    const hasBom = native && source.startsWith("\uFEFF");
+    if (hasBom)
+        source = source.slice(1);
+    const text = hasBom && content.startsWith("\uFEFF") ? content.slice(1) : content;
+    const classic = native ? filePathKey === "filePath" : hostPatchTool(advertised) === "apply_patch";
+    const crlf = (native || classic) && source.includes("\r\n");
+    const mixed = crlf && /(?<!\r)\n/.test(source);
+    // Compare in the source convention only for uniformly CRLF text edits.
+    // Keep explicit ending-only changes literal.
+    const target = native && crlf && !mixed && !/\r(?!\n)/.test(source) && !text.includes("\r")
+        ? text.replaceAll("\n", "\r\n")
+        : text;
+    const matchSource = mixed && !classic && source.replaceAll("\r", "") !== text.replaceAll("\r", "")
+        ? source.replaceAll("\r\n", "\n")
+        : source;
+    const replacement = planWholeFileEdit(source, target === source ? text : target, matchSource);
+    if (!replacement)
+        return false;
+    parsed.toolName = "edit";
+    // Classic edit and apply_patch convert LF in oldString to CRLF in a mixed file.
+    // Leave the LF and any unchanged suffix outside the match when possible.
+    if (mixed && classic && /(?<!\r)\n/.test(replacement.oldString)) {
+        const { oldString, newString } = replacement;
+        const firstLF = oldString.search(/(?<!\r)\n/);
+        const suffix = oldString.slice(firstLF);
+        const trimmed = oldString.slice(0, firstLF);
+        if (!newString.endsWith(suffix) || replacementOccurrenceCount(source, trimmed) !== 1) {
+            if (!native)
+                parsed.toolName = "apply_patch";
+            parsed.localError = "Cannot match this edit exactly with mixed line endings. Use a smaller targeted edit.";
+            parsed.args = {};
+            return true;
+        }
+        replacement.oldString = trimmed;
+        replacement.newString = newString.slice(0, -suffix.length);
+    }
     parsed.args = {
         [filePathKey]: filePath,
         oldString: replacement.oldString,
@@ -1220,7 +1297,7 @@ export function rejectPartialReadMutation(parsed) {
                     ? "Inspect the full line with a byte-preserving read method, then use a targeted edit or Update File patch."
                     : "Read the remaining file ranges, then use a targeted edit or Update File patch.");
 }
-export function parseExecServerMessage(msg, dialect = OPENCODE_1_TOOL_DIALECT) {
+export function parseExecServerMessage(msg, dialect = OPENCODE_1_TOOL_DIALECT, descriptors) {
     const id = msg.id;
     if (id === undefined)
         return undefined;
@@ -1320,8 +1397,19 @@ export function parseExecServerMessage(msg, dialect = OPENCODE_1_TOOL_DIALECT) {
         // tool name (Cursor's model may have shortened "opencode-read" → "read") and
         // decode the argument map back into JSON for opencode to execute.
         const m = msg.mcp_args ?? {};
+        const name = mcpCallToolName(m, descriptors);
+        if (!name)
+            return {
+                id, execId, toolName: "mcp", args: {}, resultField,
+                localError: "The combined MCP name is ambiguous or conflicts with its server. Supply provider_identifier and tool_name.",
+            };
         const rawArgs = decodeMcpArgs(m.args);
-        const mapped = mapCursorArgsToOpencode(mcpRealToolName(m), rawArgs, "mcp_args", dialect);
+        const mapped = mapCursorArgsToOpencode(name, rawArgs, "mcp_args", dialect);
+        // A direct host shell call that backgrounds itself needs its handle tracked
+        // so AwaitShell can resolve the numeric id the result reports. The command
+        // itself is forwarded unchanged: only the handle is recorded.
+        const backgroundShell = mapped.toolName === dialect.shellTool && mapped.args.background === true
+            && typeof mapped.args.command === "string";
         return {
             id,
             execId,
@@ -1330,7 +1418,13 @@ export function parseExecServerMessage(msg, dialect = OPENCODE_1_TOOL_DIALECT) {
             resultField,
             ...(mapped.toolName === "read"
                 ? { resultMetadata: readRequestResultMetadata(rawArgs, mapped.args) }
-                : {}),
+                : backgroundShell
+                    ? { resultMetadata: {
+                            mcp_shell: true,
+                            command: mapped.args.command,
+                            working_directory: typeof mapped.args.workdir === "string" ? mapped.args.workdir : "",
+                        } }
+                    : {}),
         };
     }
     if (execVariant === "pi_edit_args") {
@@ -1747,6 +1841,23 @@ function shellQuote(s) {
     return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 /**
+ * A dash can belong to either half of a combined name. Resolve the name
+ * exactly as advertised before falling back to legacy spellings. Never let
+ * catalog order or a permission change break a tie between two servers.
+ */
+export function mcpCallToolName(args, descriptors) {
+    if (!args.tool_name && args.name && descriptors) {
+        const matches = descriptors.filter(d => d.name === args.name && d.tool_name);
+        if (matches.length) {
+            const candidates = args.provider_identifier
+                ? matches.filter(d => d.provider_identifier === args.provider_identifier)
+                : matches;
+            return candidates.length === 1 ? mcpRealToolName(candidates[0]) : undefined;
+        }
+    }
+    return mcpRealToolName(args);
+}
+/**
  * Map Cursor McpArgs back to the OpenCode tool id.
  * Prefers provider_identifier + bare tool_name (github + create_pull_request
  * → github_create_pull_request). Builtins under the default server stay bare.
@@ -1769,7 +1880,7 @@ export function mcpRealToolName(mcpArgs, defaultServer = "opencode") {
         const server = name.slice(0, dash);
         const bare = name.slice(dash + 1);
         if (server && bare) {
-            if (server === defaultServer)
+            if (server === defaultServer || bare.startsWith(`${server}_`))
                 return bare;
             return `${server}_${bare}`;
         }

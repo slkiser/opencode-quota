@@ -92,6 +92,15 @@ export function parseEarlyRowToolCallId(toolCallId) {
         return undefined;
     return { sessionId: rest.slice(0, separator), execId: UNBOUND_EXEC_ID };
 }
+/**
+ * A closed row as text for another provider's request. Chat protocols have no
+ * hosted result, so the native pair fails or reaches them as an unanswered call.
+ * The line breaks keep it apart from adjacent text, which they concatenate.
+ */
+export function earlyRowHistoryText(row) {
+    const { id, name, input, result } = row;
+    return `\n[Cursor tool history] ${JSON.stringify({ id, name, input, result })}\n`;
+}
 /** Edit path from a `partial_tool_call`, once Cursor has included one. */
 export function cursorEditAnnouncement(partial) {
     if (!partial || typeof partial !== "object")

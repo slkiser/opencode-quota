@@ -1,11 +1,11 @@
-import { CURSOR_API_HOST, CURSOR_COMPACTION_LATEST_ANSWER_OPTION, CURSOR_COMPACTION_TOOL_RESULTS_OPTION, CURSOR_COMPACTION_OPTION, CURSOR_DROPPED_VARIANT_OPTION, CURSOR_HOST_AGENT_OPTION, CURSOR_PROVIDER_ID, CURSOR_SESSION_EDITS_DENIED_OPTION, CURSOR_SESSION_PERMISSIONS_UNAVAILABLE_OPTION, CURSOR_WEBSITE_HOST, } from "./shared.js";
+import { CURSOR_API_HOST, CURSOR_COMPACTION_LATEST_ANSWER_OPTION, CURSOR_COMPACTION_PENDING_OPTION, CURSOR_COMPACTION_TOOL_RESULTS_OPTION, CURSOR_COMPACTION_OPTION, CURSOR_DROPPED_VARIANT_OPTION, CURSOR_HOST_AGENT_OPTION, CURSOR_INTERRUPTED_CALLS_OPTION, CURSOR_LATEST_ANSWER_OPTION, CURSOR_PROVIDER_ID, CURSOR_SESSION_EDITS_DENIED_OPTION, CURSOR_SESSION_PERMISSIONS_UNAVAILABLE_OPTION, CURSOR_WEBSITE_HOST, } from "./shared.js";
 import { cursorApiBaseURL, cursorGetServerConfigTelemetryEnabled } from "./plugin-core.js";
 import { pollForTokens, exchangeApiKey, isExpiringSoon, generatePkceParams, generatePkceChallenge, buildLoginUrl, decodeJwtExpiryMs, isExchangeableApiKey } from "./auth.js";
 import { renewSessionIfDue, resolveApiKeyToken, } from "./auth-renewal.js";
 import { CursorAuthError } from "./errors.js";
 import { errorMessage, trace } from "./debug.js";
-import { normalizeClassicInterruptedResults } from "./classic-tool-results.js";
-import { readCache, discoverModels, isCacheFresh } from "./models.js";
+import { classicInterruptedCalls, normalizeClassicInterruptedResults, replayClassicCursorRows } from "./classic-tool-results.js";
+import { readCache, discoverModels, isCacheFresh, revalidateModelCache } from "./models.js";
 import { modelsToConfig } from "./model-config.js";
 import { loadClassicTools } from "./classic-tools.js";
 import { opencodeGlobalCacheDir } from "./context/paths.js";
@@ -14,8 +14,10 @@ import { resolveAgentUrl } from "./agent-url.js";
 import { captureCursorShellResult, cursorShellEnvForCall, cursorShellOriginalCommand, cursorShellTimeoutMs, prepareCursorShellArgs, releaseCursorShellEnv, sanitizeRegisteredCursorShellOutput, setCursorShellPath, resolveCursorShellPath, } from "./shell-timeout.js";
 import { applyHostPromptEvent, applyHostToolEvent, sessionActivity } from "./activity.js";
 import { dispatchHostEventBridge } from "./host-event-bridge.js";
+import { noteHostHistoryRewrite, settleHostHistoryRewrites } from "./host-history-rewrite.js";
 import { createPromptHostAgentModeSwitch, setHostAgentModeSwitch } from "./host-agent-mode.js";
 import { isHostPlanFileResolved, resolveHostPlanFile } from "./host-plan-file.js";
+import { SYSTEM_REMINDER_OPEN } from "./protocol/host-tail-note.js";
 import { loadSessionForPermissions, permissionsFromSession, sessionRulesDenyEdits } from "./protocol/session-edits.js";
 import { forgetShellCompletions, restoreClassicShellWatches, setShellCompletionIdleDeliver } from "./shell-completion.js";
 const MODULE_URL = new URL("./index.js", import.meta.url).href;
@@ -65,6 +67,43 @@ function stepToolResults(message) {
         }
         return [];
     });
+}
+/** Whether 1.19.6 `message-v2.ts` gives this assistant message to the model: not an empty one, nor a failed one unless aborted. */
+function isModelAnswer({ info, parts }) {
+    return Array.isArray(parts) && parts.some((part) => part?.type !== "step-start" && part?.type !== "reasoning")
+        && (!info?.error || info.error.name === "MessageAbortedError");
+}
+/** The user messages after the latest answer or finished summary, with the text 1.19.6 gives the model. */
+function pendingUserMessages(messages) {
+    const pending = [];
+    const attempted = new Set();
+    for (const message of [...messages].reverse()) {
+        const info = message?.info;
+        if (info?.role === "assistant") {
+            if (info.summary === true || info.mode === "compaction") {
+                if (info.finish && !info.error)
+                    break;
+                continue;
+            }
+            if (isModelAnswer(message))
+                break;
+            attempted.add(info.parentID);
+        }
+        else if (info?.role === "user" && Array.isArray(message.parts)) {
+            const texts = message.parts.filter((part) => part?.type === "text" && !part.ignored && typeof part.text === "string" && part.text);
+            // 1.19.6 `session/reminders.ts` stores its reminder on the latest user message. On one with
+            // no other text (an image) that is no request. Its build switch can go on after the closing tag.
+            if (texts.every((part) => part.synthetic && part.text.startsWith(SYSTEM_REMINDER_OPEN)))
+                continue;
+            const parts = texts.map((part) => part.text);
+            const asked = attempted.has(info.id);
+            pending.unshift({
+                text: parts.join("\n"), attempted: asked,
+                ...(asked && parts.length > 1 ? { parts } : {}),
+            });
+        }
+    }
+    return pending;
 }
 /**
  * Raw `crsr_` or `grok_` key behind an API-key login: under `metadata.apiKey` (saved at
@@ -171,9 +210,10 @@ export async function CursorPlugin(input) {
      * end the held turn before the summary. 1.19.6 `message-v2.ts` gives those to
      * the model as `output-available` (completed, or an interrupted error with
      * output) or `output-error`; the compaction prompt carries none of them.
+     * `pending`: the user messages no answer follows yet.
      */
     const compactionFacts = async (sessionID) => {
-        const unknown = { latestAnswer: "unknown", toolResults: [] };
+        const unknown = { latestAnswer: "unknown", toolResults: [], pending: [] };
         if (typeof sessionMessages !== "function")
             return unknown;
         try {
@@ -183,6 +223,7 @@ export async function CursorPlugin(input) {
                     : undefined;
             if (!list)
                 return unknown;
+            const pending = pendingUserMessages(list);
             let sawCursor = false;
             for (let index = list.length - 1; index >= 0; index--) {
                 const entry = list[index];
@@ -193,10 +234,10 @@ export async function CursorPlugin(input) {
                     // OpenCode creates the summary message before it calls this hook.
                     if (!info.finish || info.error)
                         continue;
-                    return { latestAnswer: info.providerID === CURSOR_PROVIDER_ID ? "cursor" : "other", toolResults: [] };
+                    return { latestAnswer: info.providerID === CURSOR_PROVIDER_ID ? "cursor" : "other", toolResults: [], pending };
                 }
                 if (info.providerID !== CURSOR_PROVIDER_ID)
-                    return { latestAnswer: "other", toolResults: [] };
+                    return { latestAnswer: "other", toolResults: [], pending };
                 const toolResults = stepToolResults(entry);
                 // A Cursor turn that failed without running tools may have left the checkpoint where it was.
                 // Its older step's results already reached Cursor; replaying them would invent a call.
@@ -204,13 +245,61 @@ export async function CursorPlugin(input) {
                     sawCursor = true;
                     continue;
                 }
-                return { latestAnswer: "cursor", toolResults: sawCursor ? [] : toolResults };
+                return { latestAnswer: "cursor", toolResults: sawCursor ? [] : toolResults, pending };
             }
-            return { latestAnswer: "cursor", toolResults: [] };
+            return { latestAnswer: "cursor", toolResults: [], pending };
         }
         catch {
             return unknown;
         }
+    };
+    /** Who wrote the last answer of each session's current prompt; its `chat.params` follows. */
+    const promptAnswers = new Map();
+    /** The Cursor calls OpenCode stopped in each session's current prompt, read before the prompt hides it. */
+    const promptInterruptedCalls = new Map();
+    const recordPromptAnswer = (messages) => {
+        const entries = messages;
+        const sessionID = entries.at(-1)?.info?.sessionID;
+        if (typeof sessionID !== "string")
+            return;
+        promptAnswers.delete(sessionID);
+        promptInterruptedCalls.delete(sessionID);
+        const interrupted = classicInterruptedCalls(messages);
+        if (interrupted.length > 0)
+            promptInterruptedCalls.set(sessionID, interrupted);
+        for (const entry of [...entries].reverse()) {
+            if (entry.info?.role !== "assistant" || !isModelAnswer(entry))
+                continue;
+            promptAnswers.set(sessionID, entry.info.providerID === CURSOR_PROVIDER_ID ? "cursor" : "other");
+            return;
+        }
+    };
+    /** Who wrote each session's finished compaction summary, until `session.compacted` commits it. */
+    const summaryProviders = new Map();
+    const recordSummaryProvider = (info) => {
+        const message = info;
+        if (message.role !== "assistant" || message.summary !== true || typeof message.sessionID !== "string")
+            return;
+        if (message.finish && !message.error && typeof message.providerID === "string") {
+            summaryProviders.set(message.sessionID, message.providerID);
+        }
+        else
+            summaryProviders.delete(message.sessionID);
+    };
+    /**
+     * Another model's summary replaced the history Cursor's conversation holds.
+     * The tail OpenCode 1.x keeps can still end on Cursor's own answer, so the
+     * next prompt cannot show it. The host publishes both events before the
+     * prompt that follows the summary.
+     */
+    const recordCompaction = (sessionID, eventID) => {
+        const provider = summaryProviders.get(sessionID);
+        summaryProviders.delete(sessionID);
+        if (!provider || provider === CURSOR_PROVIDER_ID || typeof eventID !== "string")
+            return;
+        void noteHostHistoryRewrite(opencodeGlobalCacheDir(), sessionID, eventID).catch((error) => {
+            trace(`host compaction: persistence failed: ${errorMessage(error)}`);
+        });
     };
     let lastPersistAttempt;
     async function persistAuth(body) {
@@ -329,22 +418,20 @@ export async function CursorPlugin(input) {
     }
     async function loadModels() {
         const cached = await readCache(cacheDir);
-        if (cached?.models.length && isCacheFresh(cached)) {
-            return modelsToConfig(cached.models);
-        }
         // Config runs before auth.loader and has no getAuth(); read the durable
-        // store (normally the same source getAuth() uses). Refresh missing, expired,
-        // or old-schema caches here so this process materializes the new model set.
+        // store (normally the same source getAuth() uses). The host publishes this
+        // returned list, so a still-fresh cache is rechecked here too. A failed
+        // check keeps the cached models.
         const auth = await authFromStore();
         if (auth) {
             const accessToken = await startupAccessToken(auth, authFromStore);
             if (accessToken) {
                 try {
-                    const models = await discoverModels(accessToken, cacheDir, { baseURL: apiBaseURL });
-                    return modelsToConfig(models);
+                    const snapshot = await revalidateModelCache(accessToken, cacheDir, { baseURL: apiBaseURL });
+                    return modelsToConfig(snapshot.models);
                 }
                 catch {
-                    // No usable cache and discovery failed — leave the list empty.
+                    // Keep the last good cache; an empty failure leaves the list empty.
                 }
             }
         }
@@ -364,6 +451,7 @@ export async function CursorPlugin(input) {
         },
         async dispose() {
             disposeShellCompletions?.();
+            await settleHostHistoryRewrites();
         },
         async event({ event }) {
             // The SDK's event union predates these prompt events; read them untyped.
@@ -379,9 +467,16 @@ export async function CursorPlugin(input) {
                     break;
                 case "session.deleted":
                     forgetShellCompletions(event.properties.info.id);
+                    summaryProviders.delete(event.properties.info.id);
+                    promptAnswers.delete(event.properties.info.id);
+                    promptInterruptedCalls.delete(event.properties.info.id);
                     sessionActivity.removeSession(event.properties.info.id);
                     break;
+                case "session.compacted":
+                    recordCompaction(event.properties.sessionID, event.id);
+                    break;
                 case "message.updated":
+                    recordSummaryProvider(event.properties.info);
                     sessionActivity.recordActivity(event.properties.info.sessionID);
                     break;
                 case "message.part.updated":
@@ -401,9 +496,10 @@ export async function CursorPlugin(input) {
             });
         },
         async "experimental.chat.messages.transform"(_hookInput, output) {
+            recordPromptAnswer(output.messages);
             // The classic host retains the original array and discards hook output.
             // Replace entries with request-only clones, preserving array identity.
-            const normalized = normalizeClassicInterruptedResults(output.messages);
+            const normalized = replayClassicCursorRows(normalizeClassicInterruptedResults(output.messages));
             for (let index = 0; index < output.messages.length; index++)
                 output.messages[index] = normalized[index];
         },
@@ -454,6 +550,16 @@ export async function CursorPlugin(input) {
             // Carry the canonical OpenCode id so an incompatible Cursor checkpoint
             // is rotated instead of resuming the prior agent's prompt.
             output.options[CURSOR_HOST_AGENT_OPTION] = hookInput.agent;
+            const latestAnswer = promptAnswers.get(hookInput.sessionID);
+            if (latestAnswer === undefined || hookInput.agent === "compaction")
+                delete output.options[CURSOR_LATEST_ANSWER_OPTION];
+            else
+                output.options[CURSOR_LATEST_ANSWER_OPTION] = latestAnswer;
+            const interrupted = promptInterruptedCalls.get(hookInput.sessionID);
+            if (interrupted === undefined || hookInput.agent === "compaction")
+                delete output.options[CURSOR_INTERRUPTED_CALLS_OPTION];
+            else
+                output.options[CURSOR_INTERRUPTED_CALLS_OPTION] = interrupted;
             const dropped = droppedVariant(hookInput);
             if (dropped === undefined)
                 delete output.options[CURSOR_DROPPED_VARIANT_OPTION];
@@ -493,6 +599,8 @@ export async function CursorPlugin(input) {
                 output.options[CURSOR_COMPACTION_OPTION] = true;
                 const facts = await compactionFacts(hookInput.sessionID);
                 output.options[CURSOR_COMPACTION_LATEST_ANSWER_OPTION] = facts.latestAnswer;
+                if (facts.pending.length > 0)
+                    output.options[CURSOR_COMPACTION_PENDING_OPTION] = facts.pending;
                 if (facts.toolResults.length > 0)
                     output.options[CURSOR_COMPACTION_TOOL_RESULTS_OPTION] = facts.toolResults;
             }
@@ -591,8 +699,9 @@ export async function CursorPlugin(input) {
                 // that renews a due session (or expiring API-key JWT) first.
                 const accessToken = auth ? await startupAccessToken(auth, readCurrent) : undefined;
                 if (accessToken) {
-                    // Skip when config already filled a fresh cache (avoids a second
-                    // AvailableModels round-trip + background refresh on cold start).
+                    // Skip when config already wrote a fresh cache (avoids a second
+                    // AvailableModels round-trip on startup). Config rechecks a fresh
+                    // cache itself, so this only covers a cache config could not refresh.
                     const cached = await readCache(cacheDir);
                     if (!cached || cached.models.length === 0 || !isCacheFresh(cached)) {
                         // Await so an empty/missing cache is written before the loader returns

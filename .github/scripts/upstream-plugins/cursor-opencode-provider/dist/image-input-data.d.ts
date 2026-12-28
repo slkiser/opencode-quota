@@ -5,6 +5,8 @@
  * Regenerate: bun run generate:images
  */
 export declare const CURSOR_IMAGE_INPUT: {
+    readonly "auto-smart": true;
+    readonly "aws-bedrock-ergo-1-0": true;
     readonly "claude-fable-5": true;
     readonly "claude-fable-5-1": true;
     readonly "claude-fable-5-2": true;
@@ -16,10 +18,12 @@ export declare const CURSOR_IMAGE_INPUT: {
     readonly "claude-opus-4-8": true;
     readonly "claude-opus-5": true;
     readonly "claude-opus-5-5": true;
+    readonly "claude-opus-5-6": true;
     readonly "claude-sonnet-4": true;
     readonly "claude-sonnet-4-6": true;
     readonly "claude-sonnet-5": true;
     readonly "claude-sonnet-5-5": true;
+    readonly "claude-sonnet-5-6": true;
     readonly "composer-2.5": true;
     readonly "deepseek-v41-flash-1017": true;
     readonly default: true;
@@ -32,6 +36,7 @@ export declare const CURSOR_IMAGE_INPUT: {
     readonly "gemini-4-carbon": true;
     readonly "gemini-4-hydrogen": true;
     readonly "gemini-4-neon": true;
+    readonly "gemini-helium": true;
     readonly "glm-5.2": true;
     readonly "glm-5p3": true;
     readonly "glm-5p3-flash": true;

@@ -1,0 +1,7 @@
+id = "cursor-usage"
+name = "Cursor Usage"
+version = "0.11.0"
+contract = "1.22"
+description = "Show Cursor plan allowance and recent spend for Cursor sessions"
+entry = "init.js"
+capabilities = ["server-rpc"]

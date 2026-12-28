@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import os from "node:os";
 import fs from "node:fs";
-import { execSync } from "node:child_process";
+import path from "node:path";
+import { runFileSync } from "../subprocess.js";
 // Device fingerprints MUST be stable across restarts: Cursor keys "device
 // identity" off the ids embedded in x-cursor-checksum, and treats every new
 // machineId as a separate device ("too many connections from different
@@ -13,6 +14,9 @@ import { execSync } from "node:child_process";
 // Source: cursor-agent-extracted — machineId = sha256(IOPlatformUUID) with a
 // MAC/hostname fallback; macMachineId = sha256(first non-zero MAC).
 let _cached;
+export function resetDeviceIdsForTests() {
+    _cached = undefined;
+}
 function sha256hex(s) {
     return crypto.createHash("sha256").update(s, "utf8").digest("hex");
 }
@@ -20,10 +24,8 @@ function sha256hex(s) {
 // normalised exactly as the CLI does.
 function readMacOSUUID() {
     try {
-        const out = execSync("ioreg -rd1 -c IOPlatformExpertDevice", {
-            timeout: 5000,
-        }).toString();
-        const after = out.split("IOPlatformUUID")[1];
+        const out = runFileSync("ioreg", ["-rd1", "-c", "IOPlatformExpertDevice"], 5000);
+        const after = out?.split("IOPlatformUUID")[1];
         if (!after)
             return undefined;
         return after
@@ -49,11 +51,15 @@ function readLinuxMachineId() {
     }
     return undefined;
 }
-// Windows: MachineGuid from the registry.
+// Windows: MachineGuid from the registry, read by the system's reg.exe
+// without cmd.exe. The parse keeps the type name (`REG_SZ<guid>`), as every
+// earlier release did: changing it would present a new device.
 function readWindowsMachineGuid() {
     try {
-        const out = execSync('reg query "HKLM\\SOFTWARE\\Microsoft\\Cryptography" /v MachineGuid', { timeout: 5000 }).toString();
-        const m = out.split("MachineGuid")[1];
+        const systemRoot = process.env.SystemRoot ?? process.env.windir;
+        const reg = systemRoot ? path.win32.join(systemRoot, "System32", "reg.exe") : "reg.exe";
+        const out = runFileSync(reg, ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid"], 5000);
+        const m = out?.split("MachineGuid")[1];
         if (!m)
             return undefined;
         const hex = m.replace(/=|\s+|"/gi, "");

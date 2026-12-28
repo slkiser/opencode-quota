@@ -11,9 +11,8 @@ import { resolveToolServerIdentity } from "../protocol/tools.js";
  * `SkillInstructions`) and announces catalog changes itself (OpenCode 2
  * `<system-update>`).
  *
- * OpenCode 2 still needs `exposeDirectMcpTools` so MCP tools leave Code Mode
- * and enter the AI SDK catalog; without that step they never reach this
- * advertisement path at all.
+ * With Code Mode, Cursor discovers the host's `execute` tool in its dynamic
+ * catalog. Only OpenCode can list the nested tools permitted for this request.
  */
 const MAX_MCP_SERVERS_IN_GUIDANCE = 8;
 /** Synthetic server builtins and unknown tools are advertised under (`toolsToMcpDescriptors`). */
@@ -51,8 +50,9 @@ export function listAdvertisedMcpServers(toolNames, knownMcpServers = []) {
 export function buildDynamicCatalogRoutingInstruction(options) {
     const names = [...options.toolNames];
     const hasSkill = names.includes("skill");
+    const hasExecute = names.includes("execute");
     const mcpServers = listAdvertisedMcpServers(names, options.knownMcpServers);
-    if (!hasSkill && mcpServers.length === 0)
+    if (!hasSkill && !hasExecute && mcpServers.length === 0)
         return undefined;
     const extras = [];
     if (hasSkill)
@@ -60,17 +60,30 @@ export function buildDynamicCatalogRoutingInstruction(options) {
     if (mcpServers.length > 0) {
         extras.push(`MCP servers such as ${listWithOverflow(mcpServers, MAX_MCP_SERVERS_IN_GUIDANCE)}`);
     }
-    const lines = [
-        `- OpenCode host tools that are not in Cursor's native top-level list (including ${extras.join(" and ")}) ` +
+    // Beside `execute`, only the servers listed here have tools to call directly.
+    const triggers = hasExecute
+        ? [hasSkill && "a skill matches", mcpServers.length > 0 && "project rules name one of these MCP servers"]
+        : ["a skill matches", "project rules name an MCP server"];
+    const lines = [];
+    if (extras.length) {
+        lines.push(`- OpenCode host tools that are not in Cursor's native top-level list (including ${extras.join(" and ")}) ` +
             "are reached through GetDynamicTools / CallDynamicTool (or the host's equivalent dynamic catalog). " +
-            "When a skill matches or project rules name an MCP server, discover and call those tools that way " +
+            `When ${triggers.filter(Boolean).join(" or ")}, ` +
+            "discover and call those tools that way " +
             "before Grep/Shell fallbacks. Do not narrate that they are unavailable. " +
             // Cursor's server answers lookups and calls in its own `cursor` namespace
             // (built-in tools such as GenerateImage) and rejects any other name there.
             `Host tools are in namespace \`${DEFAULT_TOOL_SERVER}\`` +
-            (mcpServers.length > 0 ? " and MCP tools in their server's namespace" : "") +
-            "; namespace `cursor` holds only those Cursor built-in tools that a turn does not supply directly.",
-    ];
+            (mcpServers.length > 0 ? ` and ${hasExecute ? "direct " : ""}MCP tools in their server's namespace` : "") +
+            "; namespace `cursor` holds only those Cursor built-in tools that a turn does not supply directly.");
+    }
+    if (hasExecute) {
+        lines.push("- For MCP tools in Code Mode, discover `execute` via GetDynamicTools, not each nested tool. " +
+            "When project rules or the task name an MCP server with no directly listed tools, look there " +
+            "before Grep/Shell fallbacks. When the host offers `search`, use CallDynamicTool, e.g. " +
+            '`{"namespace":"opencode","toolName":"execute","arguments":{"code":"return search(\'lookup\')"}}` ' +
+            "with your query, then call the matching path inside `execute`.");
+    }
     if (hasSkill) {
         // Mirror OpenCode 1 SystemPrompt.skills / OC2 SkillInstructions.render.
         lines.push("- Skills provide specialized instructions and workflows for specific tasks. " +

@@ -5,9 +5,15 @@
  *   client.rpc(cursorUsageRpc).get({})              → UsageState
  *   client.rpc(cursorUsageRpc).get({ refresh: true }) refetches unless the
  *     snapshot is under 30 s old
+ *   client.rpc(cursorUsageRpc).setEnabled({ enabled: false }) hides usage in
+ *     every TUI and desktop window, as `/cursor-usage` does; with
+ *     `ifUnset: true` only while no choice was ever saved on that server
  *   client.rpc(cursorUsageRpc).events.on("changed", (event) => event.data)
+ *     follows changes until the connection ends; the TUI's `ctx.data.on` with
+ *     `rpc.cursor.usage.changed` keeps going after a reconnect
  *
- * `UsageState` is `{ snapshot: CursorUsageSnapshot | null, error?, retryAt? }`.
+ * `UsageState` is `{ snapshot: CursorUsageSnapshot | null, error?, retryAt?, disabled? }`;
+ * `disabled: true` while usage is hidden, when nothing is fetched.
  */
 export declare const cursorUsageRpc: {
     readonly id: "cursor.usage";
@@ -31,6 +37,39 @@ export declare const cursorUsageRpc: {
                     readonly retryAt: {
                         readonly type: "number";
                     };
+                    readonly disabled: {
+                        readonly type: "boolean";
+                    };
+                };
+                readonly required: readonly ["snapshot"];
+            };
+        };
+        readonly setEnabled: {
+            readonly input: {
+                readonly type: "object";
+                readonly properties: {
+                    readonly enabled: {
+                        readonly type: "boolean";
+                    };
+                    readonly ifUnset: {
+                        readonly type: "boolean";
+                    };
+                };
+                readonly required: readonly ["enabled"];
+            };
+            readonly output: {
+                readonly type: "object";
+                readonly properties: {
+                    readonly snapshot: {};
+                    readonly error: {
+                        readonly type: "string";
+                    };
+                    readonly retryAt: {
+                        readonly type: "number";
+                    };
+                    readonly disabled: {
+                        readonly type: "boolean";
+                    };
                 };
                 readonly required: readonly ["snapshot"];
             };
@@ -47,6 +86,9 @@ export declare const cursorUsageRpc: {
                     };
                     readonly retryAt: {
                         readonly type: "number";
+                    };
+                    readonly disabled: {
+                        readonly type: "boolean";
                     };
                 };
                 readonly required: readonly ["snapshot"];

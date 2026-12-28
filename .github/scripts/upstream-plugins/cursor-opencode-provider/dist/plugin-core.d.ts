@@ -24,4 +24,6 @@ export declare function createSdk(options: CreateCursorOptions): CursorSdk;
 export declare function isCursorPackage(pkg: string, providerID: string): boolean;
 /** API base for auth, model discovery, and GetServerConfig. */
 export declare function cursorApiBaseURL(): string;
+/** Cursor's website: browser login and the dashboard's usage summary. */
+export declare function cursorWebsiteURL(): string;
 export declare function cursorGetServerConfigTelemetryEnabled(): boolean;

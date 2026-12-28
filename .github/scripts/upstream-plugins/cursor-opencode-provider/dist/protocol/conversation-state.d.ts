@@ -1,6 +1,12 @@
 import type { OpencodeToolDef } from "./tools.js";
+type SnapshotNotes = {
+    conversationId: string;
+    hostNote?: string;
+    runHostNote?: string;
+};
+type CopyStateReset = (sessionKey: string, fallback?: SnapshotNotes) => void;
 /** Per-session state this module copy keeps elsewhere, dropped when it accepts a newer state from disk. */
-export declare function onCopyStateReplaced(reset: (sessionKey: string) => void): void;
+export declare function onCopyStateReplaced(reset: CopyStateReset): void;
 export declare function resetSnapshotGenerationsForTests(): void;
 export declare function snapshotGenerationRecordsForTests(): number;
 /** Restore one OpenCode session before its conversation binding is resolved. */

@@ -52,6 +52,12 @@ export declare function resolveHostCacheDir(env?: HostPathEnv): string;
  */
 export declare function opencodeGlobalConfigDir(env?: HostPathEnv): string;
 /**
+ * `OPENCODE_CONFIG_DIR`. OpenCode 1.x reads its config after the global and
+ * project ones, 2.x instead of the global one. A host path bridge owns host
+ * paths, so with one installed the variable is not consulted.
+ */
+export declare function opencodeConfigDirOverride(env?: HostPathEnv): string | undefined;
+/**
  * Host global cache dir for Cursor project metadata + model/version caches.
  *
  * Precedence:

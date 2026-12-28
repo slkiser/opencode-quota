@@ -121,6 +121,11 @@ export type CursorSession = {
     sessionId: string;
     /** AgentRunRequest.run_id, for context injections bound to this Run. */
     runId?: string;
+    /** Bound to the user action, whose id survives resume Runs. */
+    videoTurn?: {
+        messageId: string;
+        hashes: readonly string[];
+    };
     /**
      * Cursor conversation_id for this Run — used to store/echo
      * conversation_checkpoint_update (CLI parity).
@@ -132,7 +137,7 @@ export type CursorSession = {
     resumeCheckpoint?: Uint8Array;
     /** History images `resumeCheckpoint` holds: the Run's own and those sent before it arrived. */
     resumeCheckpointImages?: string[];
-    /** An answered step's result was delivered; the next pump plays what Cursor queued meanwhile. */
+    /** Cursor has the reply (input copy or completed plan operation). The next pump drains its queued frames. */
     answeredContinuation?: boolean;
     /**
      * This Run sent a user message or tool result after its last checkpoint:
@@ -156,8 +161,13 @@ export type CursorSession = {
     injections?: RunInjection[];
     /** A delivered plan result refused execution; terminate this Run without continuing. */
     planReviewDeclined?: boolean;
-    /** The host completed the CreatePlan write during this turn. */
-    planSaved?: boolean;
+    /** Delivered CreatePlan write outcome, separate from approval to implement. */
+    planWrite?: {
+        saved: true;
+    } | {
+        saved: false;
+        reason?: string;
+    };
     /** Execs delivered by the host, promoted only on a terminal finish. */
     deliveredExecIds?: Set<number>;
     /** Fingerprints of host notes already handled beside this Run's tool results. */
@@ -223,6 +233,14 @@ export type CursorSession = {
         createPlanInTurn?: boolean;
         switchModeInTurn?: boolean;
     };
+    /**
+     * Non-mutating `session.generate` Run (OpenCode 2 `warming` / `/btw`):
+     * may read from the sticky conversation's checkpoint and blobs for prompt-cache
+     * continuity, but must never overwrite its stored checkpoint or blob store.
+     */
+    readOnlyConversation?: boolean;
+    /** An isolated title, summary or reduced-catalog helper. Replacements keep its isolation. */
+    sideRun?: boolean;
     /** OpenCode session whose own or descendant activity renews tool leases. */
     openCodeSessionId?: string;
     /** OpenCode session whose Stop cancels this Run, also for a helper isolated from it. */
@@ -247,6 +265,11 @@ export type CursorSession = {
     toolCatalog?: OpencodeToolDef[];
     /** Configured MCP server ids used to split flattened host tool names. */
     knownMcpServers?: string[];
+    /** The Run's plugin/plugins config entries, replayed on held-Run overlay growth. */
+    configuredPlugins?: {
+        plugin?: unknown[];
+        plugins?: unknown[];
+    };
     stream: BidiStream;
     frames: AsyncIterator<Frame>;
     /** An iterator read retained across an idle-guard timeout. */
@@ -389,6 +412,11 @@ export declare class SessionManager {
     private sessions;
     private byOpenCodeSessionId;
     private tombstones;
+    /**
+     * Helper Runs that asked for a host tool. Bounded by count and not by age: a
+     * host tool may run for hours, and its result must not reach the parent.
+     */
+    private sideRunIds;
     /** Early-row tool call id → the exec that bound it. Bounded like the tombstones. */
     private toolCallRoutes;
     private readonly now;
@@ -462,6 +490,10 @@ export declare class SessionManager {
         sessionId: string;
         execId: number;
     }): SettledToolTurn | undefined;
+    /** A delayed result must rebuild the helper that requested it, even after its stream closed. */
+    wasSideRun(result: {
+        sessionId: string;
+    }): boolean;
     /** Find the live session awaiting one of the given exec ids. */
     findByExecIds(sessionId: string, execIds: number[]): CursorSession | undefined;
     /** Mark an exec id as resolved (its result has been delivered). */
@@ -470,11 +502,9 @@ export declare class SessionManager {
     isPumpOwner(session: CursorSession, owner: symbol): boolean;
     endPump(session: CursorSession, owner: symbol): boolean;
     /**
-     * Cursor can finish its turn and close the Run cleanly while the host still
-     * runs steps whose replies Cursor already has (copies of input images, which
-     * Cursor never waits for). Its last frames are queued for the next pump, so
-     * keep the Run: the step's result then plays them instead of rebuilding a Run
-     * from host history, which would send the images again.
+     * Cursor can close the Run cleanly while the host finishes an input copy
+     * or clears a plan receipt after replying. Keep its final frames for the
+     * next pump so the host need not rebuild the Run and repeat the work.
      */
     private holdsOnlyAnsweredWork;
     private holdAfterCleanClose;
