@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { rowsFromProviderResult } from "../src/core/rows.js";
 import type { QuotaRow } from "../src/core/types.js";
 import { type CredentialRow, readCredentialRows } from "../src/lib/opencode-auth.js";
+import { providerSignal } from "../src/lib/provider-runner.js";
 import { quotaReportLines } from "../src/lib/quota-dialog-commands.js";
 import type { ProviderFetchResult } from "../src/providers/contract.js";
 import { openaiProvider } from "../src/providers/openai.js";
@@ -99,6 +100,20 @@ afterEach(() => {
 });
 
 describe("openai provider", () => {
+  it("does not start reading quota when login discovery outlives the refresh", async () => {
+    const logins = Promise.withResolvers<CredentialRow[]>();
+    readRows.mockReturnValueOnce(logins.promise);
+    const { http } = chatgptHttp();
+    const controller = new AbortController();
+    const result = providerSignal.run(controller.signal, () =>
+      openaiProvider.fetch(createProviderAvailabilityContext()),
+    );
+    controller.abort();
+    logins.resolve([oauthRow("late")]);
+    await expect(result).rejects.toBe(controller.signal.reason);
+    expect(http).not.toHaveBeenCalled();
+  });
+
   it.each([
     { plan: "x".repeat(80), expected: "x".repeat(80) },
     { plan: "x".repeat(81), expected: "x".repeat(80) },

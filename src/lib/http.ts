@@ -19,6 +19,7 @@ function timeoutMessage(timeoutMs: number): string {
 
 type FetchWithTimeoutOptions<T> = {
   request: Omit<RequestInit, "signal">;
+  signal?: AbortSignal;
   timeoutMs?: number;
   fetchFn?: typeof fetch;
   consume: (response: Response, timeoutSignal: AbortSignal) => Promise<T> | T;
@@ -38,15 +39,16 @@ export async function fetchWithTimeout<T>(
 ): Promise<T> {
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const controller = new AbortController();
-  let timedOut = false;
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, controller.signal])
+    : controller.signal;
   const timeoutErrorMessage = timeoutMessage(timeoutMs);
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  if (signal.aborted) throw new RequestTimeoutError(timeoutErrorMessage);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   const timeout = new Promise<never>((_resolve, reject) => {
-    timeoutId = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-      reject(new RequestTimeoutError(timeoutErrorMessage));
-    }, timeoutMs);
+    signal.addEventListener("abort", () => reject(new RequestTimeoutError(timeoutErrorMessage)), {
+      once: true,
+    });
   });
 
   try {
@@ -54,13 +56,13 @@ export async function fetchWithTimeout<T>(
       const fetchFn = options.fetchFn ?? globalThis.fetch;
       const response = await fetchFn(url, {
         ...options.request,
-        signal: controller.signal,
+        signal,
       });
-      return await options.consume(response, controller.signal);
+      return await options.consume(response, signal);
     })();
     return await Promise.race([transaction, timeout]);
   } catch (err) {
-    if (timedOut) {
+    if (signal.aborted) {
       throw new RequestTimeoutError(timeoutErrorMessage);
     }
     throw err;
@@ -101,6 +103,7 @@ export type JsonReply =
   | { ok: false; failure: RequestFailure };
 
 type RequestJsonOptions = {
+  signal?: AbortSignal;
   method?: "GET" | "POST";
   headers?: Record<string, string>;
   body?: string | URLSearchParams;
@@ -261,6 +264,7 @@ export async function requestJson(
         ...(options.redirect ? { redirect: options.redirect } : {}),
       },
       timeoutMs: options.timeoutMs,
+      signal: options.signal,
       consume: async (response) => {
         const received = { status: response.status, headers: response.headers };
         reply = { ok: response.ok, ...received };
