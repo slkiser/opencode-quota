@@ -3,7 +3,16 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import {
   sessionUsage,
@@ -38,17 +47,14 @@ const NOW = at(0, 12);
 /** The time zone `NOW` and the other times made at load are in; the DST tests switch away. */
 const LOCAL_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+let suiteRoot = "";
 let root = "";
 
-beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "opencode-quota-usage-"));
-  // OpenCode's database and the downloaded price list live under these roots.
-  vi.stubEnv("XDG_DATA_HOME", join(root, "data"));
-  vi.stubEnv("XDG_CACHE_HOME", join(root, "cache"));
-  vi.stubEnv("OPENCODE_DB", undefined);
+beforeAll(async () => {
+  suiteRoot = await mkdtemp(join(tmpdir(), "opencode-quota-usage-"));
   // A downloaded price list newer than the bundled one wins, so the test prices apply.
   const pricesFile = join(
-    root,
+    suiteRoot,
     "cache",
     "opencode",
     "opencode-quota",
@@ -69,8 +75,15 @@ beforeEach(async () => {
   );
 });
 
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+beforeEach(async () => {
+  root = await mkdtemp(join(suiteRoot, "case-"));
+  vi.stubEnv("XDG_DATA_HOME", join(root, "data"));
+  vi.stubEnv("XDG_CACHE_HOME", join(suiteRoot, "cache"));
+  vi.stubEnv("OPENCODE_DB", undefined);
+});
+
+afterAll(async () => {
+  await rm(suiteRoot, { recursive: true, force: true });
 });
 
 let messageCount = 0;
@@ -108,6 +121,18 @@ function writeHistory(
     .map((id) => ({ id, created: 0 }));
   rmSync(databasePath(), { force: true });
   writeSessionDatabase(databasePath(), { sessions: [...sessions, ...unlisted], messages });
+}
+
+/** Seed once on first use. Only readers opt in, so writers keep their own database. */
+function sharedHistory(seed: () => void) {
+  let dataHome: string | undefined;
+  return () => {
+    if (!dataHome) {
+      seed();
+      dataHome = join(root, "data");
+    }
+    vi.stubEnv("XDG_DATA_HOME", dataHome);
+  };
 }
 
 function sum(rows: UsageRow[], field: "costShare" | "tokenShare" | "tokens"): number {
@@ -168,8 +193,10 @@ describe("usage report ranges", () => {
     },
   ];
 
+  const useRangeHistory = sharedHistory(() => writeHistory(history()));
+
   it.each(cases)("$query.range counts the messages of its local days", async (item) => {
-    writeHistory(history());
+    useRangeHistory();
 
     const report = await usageReport(item.query, NOW);
 
@@ -440,6 +467,8 @@ describe("usage report sessions", () => {
     message({ sessionID: "ses_other", created: at(0, 11), tokens: { output: 8 } }),
   ];
 
+  const useSessionHistory = sharedHistory(() => writeHistory(history(), sessions));
+
   it.each<{ query: UsageQuery; tokens: number; requests: number; sessions: number }>([
     // A session counts with its subagent sessions, and theirs.
     {
@@ -464,7 +493,7 @@ describe("usage report sessions", () => {
     // Subagent sessions count as part of their top session.
     { query: { range: "today" }, tokens: 15, requests: 4, sessions: 2 },
   ])("$query.range $query.sessionID counts $sessions session(s)", async (item) => {
-    writeHistory(history(), sessions);
+    useSessionHistory();
 
     const report = await usageReport(item.query, NOW);
 
@@ -586,6 +615,9 @@ describe("usage report sessions", () => {
       return [...parent, ...copies, ...added];
     };
 
+    const useCopiesOnly = sharedHistory(() => writeHistory(forkHistory(false), forkSessions));
+    const useAddedWork = sharedHistory(() => writeHistory(forkHistory(true), forkSessions));
+
     it.each<{
       query: UsageQuery;
       forkAddsWork: boolean;
@@ -645,7 +677,8 @@ describe("usage report sessions", () => {
     ])(
       "counts a fork's copies only in its parent: $query.range $query.sessionID (fork adds work: $forkAddsWork)",
       async (item) => {
-        writeHistory(forkHistory(item.forkAddsWork), forkSessions);
+        if (item.forkAddsWork) useAddedWork();
+        else useCopiesOnly();
 
         const report = await usageReport(item.query, NOW);
 
@@ -698,6 +731,8 @@ describe("session usage (the sidebar's session line)", () => {
     ];
   };
 
+  const useForkHistory = sharedHistory(() => writeHistory(history(), sessions));
+
   it.each([
     {
       scope: "current" as const,
@@ -722,13 +757,13 @@ describe("session usage (the sidebar's session line)", () => {
       },
     },
   ])("counts $scope as the Usage tab counts", async ({ scope, tokens }) => {
-    writeHistory(history(), sessions);
+    useForkHistory();
 
     await expect(sessionUsage("ses_root", scope)).resolves.toEqual(tokens);
   });
 
   it("leaves out a fork's copies of its parent's messages", async () => {
-    writeHistory(history(), sessions);
+    useForkHistory();
 
     await expect(sessionUsage("ses_fork", "current")).resolves.toBeUndefined();
   });
@@ -742,7 +777,7 @@ describe("session usage (the sidebar's session line)", () => {
   });
 
   it("agrees with Usage's This session on the same database, with subagents", async () => {
-    writeHistory(history(), sessions);
+    useForkHistory();
 
     for (const sessionID of ["ses_root", "ses_fork", "ses_child"]) {
       const report = await usageReport({ range: "session", sessionID }, NOW);
@@ -1271,11 +1306,15 @@ describe("usage report reading", () => {
     expect(later.totals.tokens.processed).toBe(1 + 2);
   });
 
+  const useMidnightHistory = sharedHistory(() => {
+    writeHistory([message({ created: at(0, 8), tokens: { output: 1 } })]);
+  });
+
   it.each([
     { range: "today" as const, days: 1 },
     { range: "7d" as const, days: 7 },
   ])("starts a new $range report after local midnight", async ({ range, days }) => {
-    writeHistory([message({ created: at(0, 8), tokens: { output: 1 } })]);
+    useMidnightHistory();
 
     const before = await usageReport({ range }, at(0, 23, 59, 59));
     const after = await usageReport({ range }, at(1, 0, 0, 1));

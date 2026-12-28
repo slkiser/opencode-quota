@@ -160,12 +160,13 @@ function accounts(snapshot: QuotaSnapshot): Array<string | undefined> {
   return [...new Set(snapshot.providers[0]?.rows.map((row) => row.account))];
 }
 
-/** A store over the one provider, every other provider switched off. */
-function storeFor(providerId: string) {
+/** Share the fixed host, but give each login change its own store and identity cache. */
+function storeFactory(providerId: string) {
+  const providers = getProviders();
   const settings = defaultSettings();
   // No Claude CLI: only the OpenCode logins count.
   settings.providers.anthropic.binaryPath = join(world.configDir, "no-claude");
-  settings.providers.off = getProviders()
+  settings.providers.off = providers
     .map(({ id }) => (id === "quota-providers" ? "custom" : id))
     .filter((id) => id !== providerId);
   const loaded = {
@@ -178,19 +179,23 @@ function storeFor(providerId: string) {
   };
   // OpenCode lists the provider, as it does once one of its logins exists.
   const host = {
+    providers: () => providers,
     listProviderIds: async () => [providerId],
     workspaceRoot: world.configDir,
     locationDirectory: NO_PROJECT_DIRECTORY,
     settings: () => loaded,
   };
-  return createQuotaStore({
-    source: () => loadProviderSource(host),
-    file: join(world.configDir, "snapshot-v6.json"),
-    log: () => {},
-  });
+  return () =>
+    createQuotaStore({
+      source: () => loadProviderSource(host),
+      file: join(world.configDir, "snapshot-v6.json"),
+      log: () => {},
+    });
 }
 
 describe.each(VENDORS)("$providerId login list", (vendor) => {
+  const makeStore = storeFactory(vendor.providerId);
+
   /** The tokens of the requests made so far. */
   function recordTokens(): string[] {
     const tokens: string[] = [];
@@ -206,7 +211,7 @@ describe.each(VENDORS)("$providerId login list", (vendor) => {
   it("checks a login added after the last check at the next login change", async () => {
     const tokens = recordTokens();
     world.storeLogins([vendor.login("work", "token-work", 2)]);
-    const store = storeFor(vendor.providerId);
+    const store = makeStore();
 
     const first = await store.refresh({ reason: "manual" });
     expect(accounts(first)).toEqual([expect.stringContaining("work")]);
@@ -230,7 +235,7 @@ describe.each(VENDORS)("$providerId login list", (vendor) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const tokens = recordTokens();
     world.storeLogins([vendor.login("work", "token-a", 2), vendor.login("home", "token-b", 1)]);
-    const store = storeFor(vendor.providerId);
+    const store = makeStore();
     await store.refresh({ reason: "manual" });
     tokens.length = 0;
     // A minute on, past any reuse of a token's last reply but within the check interval.
@@ -254,7 +259,7 @@ it("checks again when a stored login is removed and a config key holds the same 
   fakeHttp(() => ({ balance_infos: [{ currency: "USD", total_balance: "1.00" }] }));
   apiKey("same-key");
   world.storeLogins([keyLogin("work", "deepseek", "same-key", { label: "work" })]);
-  const store = storeFor("deepseek");
+  const store = storeFactory("deepseek")();
   const fromLogin = await store.refresh({ reason: "manual" });
 
   world.storeLogins([]);
@@ -265,6 +270,7 @@ it("checks again when a stored login is removed and a config key holds the same 
   expect([accounts(fromLogin), accounts(fromConfig)]).toEqual([["work"], [undefined]]);
 });
 
+const makeGoStore = storeFactory("opencode-go");
 const POSIX_IDENTITY_STORAGE = process.platform !== "win32" && typeof process.getuid === "function";
 
 it.runIf(POSIX_IDENTITY_STORAGE).each([
@@ -303,7 +309,7 @@ it.runIf(POSIX_IDENTITY_STORAGE).each([
         ?.percentRemaining;
 
     world.storeLogins([consoleLogin("org_work", "token-work"), ...keyRows]);
-    const store = storeFor("opencode-go");
+    const store = makeGoStore();
     const work = await store.refresh({ reason: "manual" });
 
     // No login-change event: only the identity read at the next check sees the switch.
