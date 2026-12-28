@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 import { parse } from "yaml";
+import { BUILD_STAGES } from "../.github/scripts/build.mjs";
 
 interface WorkflowStep {
   id?: string;
@@ -114,12 +115,21 @@ describe("package manifest compatibility", () => {
   it("pins the runtime, toolchain, entrypoints and published files in package.json", () => {
     const pnpmMajor = String(pkg.packageManager).match(/^pnpm@(\d+)\.\d+\.\d+(?:[+-].*)?$/)?.[1];
     expect(Number(pnpmMajor)).toBeGreaterThanOrEqual(11);
-    expect(pkg.scripts?.build).toContain("node .github/scripts/clean-dist.mjs && tsc");
-    expect(pkg.scripts?.build).not.toContain("tsc -p src/gui");
+    expect(pkg.scripts?.build).toBe("node .github/scripts/build.mjs");
+    expect(BUILD_STAGES).toEqual([
+      [{ script: "clean-dist.mjs" }],
+      [
+        { executable: "tsc", args: [] },
+        { executable: "tsc", args: ["-p", "src/rune"] },
+      ],
+      [
+        [{ script: "prepare-tui-dist.mjs" }],
+        [{ script: "copy-data.mjs" }, { script: "build-jsonc.mjs" }, { script: "build-gui.mjs" }],
+      ],
+    ]);
+    expect(JSON.stringify(BUILD_STAGES)).not.toContain("src/gui");
     expect(tsconfig.exclude).not.toContain("src/gui");
     expect(tsconfig.compilerOptions.strict).toBe(true);
-    expect(pkg.scripts?.build).toContain("tsc -p src/rune");
-    expect(pkg.scripts?.build).toMatch(/&& node \.github\/scripts\/build-gui\.mjs$/);
     expect(pkg.pnpm?.strictPeerDependencies).not.toBe(false);
 
     const entry = (main: string) => ({
@@ -131,6 +141,9 @@ describe("package manifest compatibility", () => {
       ["engines", "opencode", undefined],
       ["devDependencies", "typescript", expect.stringMatching(/^7\.\d+\.\d+$/)],
       ["devDependencies", "yaml", "^2.9.1"],
+      ["devDependencies", "jsonc-parser", "^3.3.1"],
+      ["dependencies", "jsonc-parser", undefined],
+      ["devDependencies", "@babel/preset-typescript", undefined],
       ["peerDependencies", "@opencode/plugin", ">=2.0.28"],
       ["devDependencies", "@opencode/plugin", expect.stringMatching(/^2\.\d+\.\d+$/)],
       // OpenCode gives TUI plugins its own OpenTUI and Solid (#353). Optional peers keep npm
@@ -175,7 +188,7 @@ describe("package manifest compatibility", () => {
       ["devDependencies", "@opentelemetry/api", undefined],
       ["peerDependencies", "@opentelemetry/api", undefined],
       ["peerDependenciesMeta", "@opentelemetry/api", undefined],
-      ["devDependencies", "@opentelemetry/sdk-metrics", "2.12.2"],
+      ["devDependencies", "@opentelemetry/sdk-metrics", undefined],
       ["dependencies", "@opentelemetry/sdk-metrics", undefined],
       ["peerDependencies", "@opentelemetry/sdk-metrics", undefined],
       // One ordered repository gate, and a release-only alias on top of it.
@@ -314,7 +327,7 @@ describe("package manifest compatibility", () => {
         'assert.equal(pkg.dependencies?.["@opentelemetry/api"], "~1.9.1");',
         '["devDependencies", "optionalDependencies", "peerDependencies"]',
         'assert.equal(pkg.peerDependenciesMeta?.["@opentelemetry/api"], undefined);',
-        'rootPackage.devDependencies?.["@opentelemetry/sdk-metrics"]',
+        'const sdkMetricsVersion = "2.12.2";',
         '["install", "--omit=dev", `@opentelemetry/sdk-metrics@${sdkMetricsVersion}`]',
         "smoke-packed-real-otel.mjs",
         '"happy"',
@@ -452,11 +465,23 @@ describe("package manifest compatibility", () => {
     const windows = ciWorkflow.jobs["windows-verify"];
     expect(windows["runs-on"]).toBe("windows-latest");
     // Only the Linux job runs the v4 history check, which needs the full history.
-    expect(usesStep(quality, "actions/checkout@v7.0.1")?.with?.["fetch-depth"]).toBe(0);
-    expect(usesStep(windows, "actions/checkout@v7.0.1")).toBeDefined();
-    expect(usesStep(windows, "actions/checkout@v7.0.1")?.with).toBeUndefined();
+    expect(
+      usesStep(quality, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1")?.with?.[
+        "fetch-depth"
+      ],
+    ).toBe(0);
+    expect(
+      usesStep(windows, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"),
+    ).toBeDefined();
+    expect(
+      usesStep(windows, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1")?.with,
+    ).toBeUndefined();
     for (const job of [quality, windows]) {
-      expect(usesStep(job, "actions/setup-node@v7.2.0")?.with?.["node-version"]).toBe("24.x");
+      expect(
+        usesStep(job, "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce")?.with?.[
+          "node-version"
+        ],
+      ).toBe("24.x");
       expect(namedStep(job, "Install dependencies")).toEqual(
         expect.objectContaining({
           uses: SETUP_VP,
@@ -485,7 +510,7 @@ describe("package manifest compatibility", () => {
     expectSinglePack(quality);
     expect(namedStep(quality, "Upload exact npm artifact")).toEqual(
       expect.objectContaining({
-        uses: "actions/upload-artifact@v7",
+        uses: "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
         with: expect.objectContaining({
           name: "package-tarball",
           path: "package-artifacts/*",
@@ -496,10 +521,14 @@ describe("package manifest compatibility", () => {
 
     const smoke = ciWorkflow.jobs["runtime-smoke"];
     expect(smoke.needs).toBe("pnpm-quality");
-    expect(usesStep(smoke, "actions/checkout@v7.0.1")).toBeDefined();
-    expect(usesStep(smoke, "actions/setup-node@v7.2.0")?.with?.["node-version"]).toBe(
-      "${{ matrix.node-version }}",
-    );
+    expect(
+      usesStep(smoke, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"),
+    ).toBeDefined();
+    expect(
+      usesStep(smoke, "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce")?.with?.[
+        "node-version"
+      ],
+    ).toBe("${{ matrix.node-version }}");
     expect(smoke.strategy?.matrix?.["node-version"]).toEqual(["22.x", "24.x", "26.x"]);
     expect(namedStep(smoke, "Download exact npm artifact").with).toEqual({
       name: "package-tarball",
@@ -536,13 +565,16 @@ describe("package manifest compatibility", () => {
     const artifact = { name: "release-package", path: "package-artifacts" };
 
     const checkout = namedStep(releasePackage, "Checkout release tag");
-    expect(checkout.uses).toBe("actions/checkout@v7.0.1");
+    expect(checkout.uses).toBe("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1");
     expect(checkout.with).toEqual({
       ref: "${{ github.sha }}",
       "fetch-depth": 0,
       "fetch-tags": true,
     });
-    expect(usesStep(releasePackage, "actions/setup-node@v7.2.0")?.with?.["node-version"]).toBe(24);
+    expect(
+      usesStep(releasePackage, "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce")
+        ?.with?.["node-version"],
+    ).toBe(24);
     expectOrdered(releasePackage, [
       "Assert release ref, tag, and commit match",
       "Sync package version from release tag",
@@ -577,9 +609,11 @@ describe("package manifest compatibility", () => {
     });
 
     expect(smoke.needs).toBe("release-package");
-    expect(usesStep(smoke, "actions/setup-node@v7.2.0")?.with?.["node-version"]).toBe(
-      "${{ matrix.node-version }}",
-    );
+    expect(
+      usesStep(smoke, "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce")?.with?.[
+        "node-version"
+      ],
+    ).toBe("${{ matrix.node-version }}");
     expect(smoke.strategy?.matrix?.["node-version"]).toEqual(["22.x", "24.x", "26.x"]);
     expect(namedStep(smoke, "Download exact release artifact").with).toEqual(artifact);
     expect(
@@ -587,7 +621,9 @@ describe("package manifest compatibility", () => {
     ).toBe("node .github/scripts/smoke-packed-package.mjs package-artifacts");
 
     for (const job of [publish, publishWorkflow.jobs["point-next-at-stable"]]) {
-      expect(usesStep(job, "actions/setup-node@v7.2.0")?.with).toEqual({
+      expect(
+        usesStep(job, "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce")?.with,
+      ).toEqual({
         "node-version": 24,
         "registry-url": "https://registry.npmjs.org/",
         "package-manager-cache": false,
@@ -611,12 +647,19 @@ describe("package manifest compatibility", () => {
     }
 
     for (const job of [releasePackage, smoke, publish, backfill]) {
-      const checkouts = job.steps?.filter((step) => step.uses === "actions/checkout@v7.0.1") ?? [];
+      const checkouts =
+        job.steps?.filter(
+          (step) => step.uses === "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        ) ?? [];
       expect(checkouts.length).toBeGreaterThan(0);
       for (const step of checkouts) expect(step.with?.ref).toBe("${{ github.sha }}");
     }
 
-    expect(usesStep(backfill, "actions/setup-node@v7.2.0")?.with?.["node-version"]).toBe(24);
+    expect(
+      usesStep(backfill, "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce")?.with?.[
+        "node-version"
+      ],
+    ).toBe(24);
     expect(backfill.needs).toBe("publish");
     expect(backfill.permissions).toEqual({ contents: "write" });
     expect(namedStep(backfill, "Sync and verify version for repository backfill").run).toContain(

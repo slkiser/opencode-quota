@@ -168,6 +168,124 @@ describe("opencode storage multi-session reads", () => {
 
     expect(conn.all).not.toHaveBeenCalled();
   });
+
+  it("parses usage fields once and rejects non-object token metadata", async () => {
+    const fullTokens = { input: 2, output: 3, reasoning: 4, cache: { read: 5, write: 6 } };
+    const fields = (tokens: unknown) => JSON.stringify(["openai", "gpt-5", tokens, 20, "aborted"]);
+    const rows = [
+      fields(fullTokens),
+      fields({}),
+      ...[null, [], 3].map((cache) => fields({ input: 2, cache })),
+      ...[null, [], 3, "tokens"].map(fields),
+      "{malformed",
+      "{}",
+      null,
+    ].map((usage_fields, index) => ({
+      id: `msg_${index}`,
+      session_id: "ses_one",
+      time_created: index + 1,
+      role: "assistant",
+      usage_fields,
+    }));
+    const conn = {
+      get: vi.fn(() => ({ r: "assistant" })),
+      all: vi.fn((sql: string) => (sql.includes("LIMIT") ? rows : [])),
+      close: vi.fn(),
+    };
+    sqliteMocks.openOpenCodeSqliteReadOnly.mockResolvedValue(conn);
+
+    const { readUsageMessagePages } = await import("../src/lib/opencode-storage.js");
+    const pages = [];
+    for await (const page of readUsageMessagePages({ pageSize: 20 })) pages.push(...page);
+
+    expect(pages).toHaveLength(rows.length);
+    expect(pages[0]).toMatchObject({
+      providerID: "openai",
+      modelID: "gpt-5",
+      time: { completed: 20 },
+      errorType: "aborted",
+      hasUsageMetadata: true,
+      tokens: fullTokens,
+    });
+    expect(pages[1]).toMatchObject({ hasUsageMetadata: true, tokens: undefined });
+    for (const message of pages.slice(2, 5)) {
+      expect(message).toMatchObject({
+        hasUsageMetadata: true,
+        tokens: { input: 2, output: 0, cache: { read: 0, write: 0 } },
+      });
+    }
+    for (const message of pages.slice(5)) {
+      expect(message).toMatchObject({ hasUsageMetadata: false, tokens: undefined });
+    }
+    expect(conn.all.mock.calls[0]?.[0]).toContain("AS usage_fields");
+    expect(conn.all.mock.calls[0]?.[0]).not.toMatch(/SELECT[\s\S]*\bdata\b\s+FROM/);
+  });
+});
+
+describe("resolveSessionTree with preloaded indexes", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.resetModules();
+  });
+
+  it("does not hit SQLite when a preloaded index is empty", async () => {
+    const { SessionNotFoundError, resolveSessionTree } =
+      await import("../src/lib/opencode-storage.js");
+    const dbPath = "/tmp/preloaded-index.db";
+
+    await expect(resolveSessionTree("ses_missing", dbPath, {})).rejects.toMatchObject({
+      name: SessionNotFoundError.name,
+      checkedPath: dbPath,
+    });
+    expect(sqliteMocks.openOpenCodeSqliteReadOnly).not.toHaveBeenCalled();
+  });
+
+  it("keeps invalid session ID errors independent of a preloaded index", async () => {
+    const { resolveSessionTree } = await import("../src/lib/opencode-storage.js");
+
+    await expect(
+      resolveSessionTree("invalid", "/tmp/preloaded-index.db", {
+        invalid: { id: "invalid" },
+      }),
+    ).rejects.toMatchObject({
+      name: "SessionNotFoundError",
+      checkedPath: "(invalid session ID format)",
+    });
+    expect(sqliteMocks.openOpenCodeSqliteReadOnly).not.toHaveBeenCalled();
+  });
+
+  it("keeps exact depth-first ordering and terminates deep, wide, and cyclic trees", async () => {
+    const index: Record<string, { id: string; parentID?: string; time?: { created?: number } }> = {
+      ses_root: { id: "ses_root", parentID: "ses_cycle_c", time: { created: 0 } },
+    };
+    const expected = ["ses_root"];
+    let parentID = "ses_root";
+    for (let indexNumber = 0; indexNumber < 100; indexNumber += 1) {
+      const id = `ses_deep_${indexNumber}`;
+      index[id] = { id, parentID, time: { created: indexNumber + 1 } };
+      expected.push(id);
+      parentID = id;
+    }
+    for (let indexNumber = 0; indexNumber < 100; indexNumber += 1) {
+      const id = `ses_wide_${indexNumber}`;
+      index[id] = { id, parentID: "ses_root", time: { created: 200 - indexNumber } };
+    }
+    for (let indexNumber = 99; indexNumber >= 0; indexNumber -= 1) {
+      expected.push(`ses_wide_${indexNumber}`);
+    }
+    Object.assign(index, {
+      ses_cycle_a: { id: "ses_cycle_a", parentID: "ses_root", time: { created: 301 } },
+      ses_cycle_b: { id: "ses_cycle_b", parentID: "ses_cycle_a", time: { created: 302 } },
+      ses_cycle_c: { id: "ses_cycle_c", parentID: "ses_cycle_b", time: { created: 303 } },
+    });
+    expected.push("ses_cycle_a", "ses_cycle_b", "ses_cycle_c");
+
+    const { resolveSessionTree } = await import("../src/lib/opencode-storage.js");
+    await expect(resolveSessionTree("ses_root", "/tmp/preloaded-index.db", index)).resolves.toEqual(
+      expected,
+    );
+    expect(sqliteMocks.openOpenCodeSqliteReadOnly).not.toHaveBeenCalled();
+  });
 });
 
 describe("opencode storage forked session copies", () => {

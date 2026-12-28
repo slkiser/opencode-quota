@@ -44,13 +44,7 @@ function run(command, args, cwd, options = {}) {
 
 const artifact = await verifyReleaseArtifact(inputPath);
 const tarball = artifact.tarballPath;
-const rootPackage = JSON.parse(
-  await readFile(new URL("../../package.json", import.meta.url), "utf8"),
-);
-const sdkMetricsVersion = rootPackage.devDependencies?.["@opentelemetry/sdk-metrics"];
-if (!/^\d+\.\d+\.\d+$/.test(sdkMetricsVersion ?? "")) {
-  throw new Error("Expected an exact development-only @opentelemetry/sdk-metrics version.");
-}
+const sdkMetricsVersion = "2.12.2";
 const workdir = await mkdtemp(path.join(tmpdir(), "opencode-quota-package-smoke-"));
 
 try {
@@ -98,9 +92,12 @@ try {
     assert.equal(pkg.peerDependenciesMeta?.["@opentelemetry/api"], undefined);
     for (const dependencyType of ["dependencies", "optionalDependencies", "peerDependencies"]) {
       assert.equal(pkg[dependencyType]?.["@opentelemetry/sdk-metrics"], undefined);
+      assert.equal(pkg[dependencyType]?.["jsonc-parser"], undefined);
     }
 
     const packageRoot = path.resolve(path.dirname(fileURLToPath(rootExportUrl)), "..");
+    const jsonc = await import(pathToFileURL(path.join(packageRoot, "dist", "lib", "jsonc.js")));
+    assert.deepEqual(jsonc.parse('/* comment */ {"enabled":true}'), { enabled: true });
     const telemetry = await import(
       pathToFileURL(path.join(packageRoot, "dist", "lib", "quota-telemetry.js"))
     );
