@@ -1,10 +1,8 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import type { ProviderFetchResult } from "../providers/contract.js";
 import type { QuotaProvider, QuotaProviderContext } from "./entries.js";
+import { providerSignal } from "./http.js";
 
-/** The runner and shared CLI launcher inherit this check's deadline without copying or
- * mutating the shared context that cache policies use as an identity key. */
-export const providerSignal = new AsyncLocalStorage<AbortSignal>();
+export { providerSignal };
 
 /** Discover credentials once per fetch. A slow lookup must not start work after the deadline. */
 export function defineProvider<Found>({
