@@ -159,7 +159,7 @@ To write one yourself, add it to `providers.custom` in `settings.jsonc` ([where]
 </details>
 
 <details>
-<summary><strong>Recipes: Vercel AI Gateway, Moonshot, Poe</strong></summary>
+<summary><strong>Recipes: Vercel AI Gateway, Vercel Token Pass, Moonshot, Poe</strong></summary>
 
 Add the providers you use to `providers.custom` in `settings.jsonc`, then set the key variable (or use an API-key login saved in OpenCode):
 
@@ -218,7 +218,56 @@ Add the providers you use to `providers.custom` in `settings.jsonc`, then set th
 }
 ```
 
-- They follow the providers' docs and weren't tested with a real key: [Vercel AI Gateway credits](https://vercel.com/docs/ai-gateway/sdks-and-apis/rest-api#check-credit-balance), [Moonshot balance](https://platform.kimi.ai/docs/api/balance), [Poe usage API](https://creator.poe.com/docs/resources/usage-api).
+On Vercel Token Pass, use this provider instead of the `vercel-credits` one above (one custom provider can cover a provider id):
+
+```jsonc
+{
+  "providers": {
+    "custom": [
+      {
+        // Vercel Token Pass: shared monthly allowance and the 5-hour window, as percent used.
+        // The allowance covers different list-price usage by model; see the Token Pass docs.
+        "id": "vercel-token-pass",
+        "providerId": "vercel",
+        "label": "Vercel Token Pass",
+        "mode": "remote-api",
+        "url": "https://ai-gateway.vercel.sh/v1/credits",
+        "format": "json-v1",
+        "apiKeyEnv": "AI_GATEWAY_API_KEY",
+        "adapter": {
+          "mappings": [
+            {
+              "resultType": "quota",
+              "name": "Monthly",
+              "label": "Monthly:",
+              "resetTime": { "path": ["token_pass", "resets_at"], "encoding": "iso-8601" },
+              "metric": {
+                "type": "remaining-limit",
+                "remaining": { "path": ["token_pass", "remaining"] },
+                "limit": { "path": ["token_pass", "granted"] }
+              }
+            },
+            {
+              "resultType": "quota",
+              "name": "5-hour",
+              "label": "5-hour:",
+              "resetTime": { "path": ["token_pass", "window", "resets_at"], "encoding": "iso-8601" },
+              "metric": {
+                "type": "used-limit",
+                "used": { "path": ["token_pass", "window", "used"] },
+                "limit": { "path": ["token_pass", "window", "limit"] }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
+```
+
+- They follow the providers' docs; the Vercel Token Pass recipe was tested with a real key. [Token Pass](https://vercel.com/docs/ai-gateway/token-pass), [Vercel AI Gateway credits](https://vercel.com/docs/ai-gateway/sdks-and-apis/rest-api#check-credit-balance), [Moonshot balance](https://platform.kimi.ai/docs/api/balance), [Poe usage API](https://creator.poe.com/docs/resources/usage-api).
+- Vercel Token Pass: the percent is of the shared allowance across featured models. The list-price usage it covers depends on the model's tier multiplier, for example $100 for GLM 5.3 and $50 off-peak for DeepSeek V4.1 Flash on Token Pass ($5/month). Token Pass Plus has no 5-hour window, so that row is omitted when `window` is `null`.
 - Poe: a Poe sign-in made through OpenCode's OAuth can't be used here. Create a key at [poe.com/api/keys](https://poe.com/api/keys) and set `POE_API_KEY`.
 
 </details>
