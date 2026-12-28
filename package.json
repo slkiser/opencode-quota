@@ -54,7 +54,6 @@
     "test:watch": "vp test watch",
     "verify": "node .github/scripts/verified-commit-receipt.mjs verify",
     "verify:full": "pnpm run check && pnpm run verify:typescript-version && pnpm run verify:v4-history && pnpm run verify:platform",
-    "verify:vm": "node .github/scripts/verified-commit-receipt.mjs vm",
     "prepublishOnly": "pnpm run build",
     "prepare": "vp config --no-agent --hooks-dir .github/hooks"
   },

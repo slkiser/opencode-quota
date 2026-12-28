@@ -194,7 +194,6 @@ describe("package manifest compatibility", () => {
       // One ordered repository gate, and a release-only alias on top of it.
       ["scripts", "verify", "node .github/scripts/verified-commit-receipt.mjs verify"],
       ["scripts", "verify:full", VERIFY_COMMAND],
-      ["scripts", "verify:vm", "node .github/scripts/verified-commit-receipt.mjs vm"],
       ["scripts", "verify:platform", PLATFORM_COMMAND],
       ["scripts", "release:check", "pnpm verify && pnpm run verify:release-version"],
       ["scripts", "build:check", undefined],

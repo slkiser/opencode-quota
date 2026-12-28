@@ -30,7 +30,7 @@ function scriptsHash() {
 }
 
 function cleanFingerprint() {
-  if (git("status", "--porcelain", "--untracked-files=no")) return;
+  if (git("status", "--porcelain")) return;
   const [commit, tree] = git("rev-parse", "HEAD", "HEAD^{tree}").split("\n");
   return {
     commit,
@@ -64,7 +64,8 @@ function pushesOnlyHead(input, commit) {
 
 function verifiedPush() {
   const input = readFileSync(0, "utf8");
-  if (process.env.OPENCODE_QUOTA_FORCE_VERIFY) return false;
+  const force = process.env.OPENCODE_QUOTA_FORCE_VERIFY;
+  if (force && !/^(?:0|false)$/iu.test(force)) return false;
   const fingerprint = cleanFingerprint();
   if (!fingerprint || !pushesOnlyHead(input, fingerprint.commit)) return false;
   const receipt = JSON.parse(readFileSync(receiptPath(), "utf8"));
@@ -110,10 +111,6 @@ switch (process.argv[2]) {
   case "verify":
     verify("pnpm run verify:full");
     break;
-  case "vm":
-    // vmtest's Git directory stays on the VM. Bind its successful run to this host's clean checkout.
-    verify("vmtest -- pnpm verify");
-    break;
   case "pre-push":
     process.exitCode = 1;
     try {
@@ -126,5 +123,5 @@ switch (process.argv[2]) {
     }
     break;
   default:
-    throw new Error("Expected verify, vm or pre-push");
+    throw new Error("Expected verify or pre-push");
 }
