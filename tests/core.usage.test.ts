@@ -83,7 +83,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
-  await rm(suiteRoot, { recursive: true, force: true });
+  if (suiteRoot) await rm(suiteRoot, { recursive: true, force: true });
 });
 
 let messageCount = 0;
@@ -104,7 +104,9 @@ function message(
 }
 
 function databasePath(): string {
-  return join(root, "data", "opencode", "opencode.db");
+  const dataHome = join(root, "data");
+  if (process.env.XDG_DATA_HOME !== dataHome) throw new Error("Shared history is read-only");
+  return join(dataHome, "opencode", "opencode.db");
 }
 
 /**
@@ -125,13 +127,13 @@ function writeHistory(
 
 /** Seed once on first use. Only readers opt in, so writers keep their own database. */
 function sharedHistory(seed: () => void) {
-  let dataHome: string | undefined;
+  let sharedRoot: string | undefined;
   return () => {
-    if (!dataHome) {
+    if (!sharedRoot) {
       seed();
-      dataHome = join(root, "data");
+      sharedRoot = root;
     }
-    vi.stubEnv("XDG_DATA_HOME", dataHome);
+    vi.stubEnv("XDG_DATA_HOME", join(sharedRoot, "data"));
   };
 }
 
@@ -777,7 +779,8 @@ describe("session usage (the sidebar's session line)", () => {
   });
 
   it("agrees with Usage's This session on the same database, with subagents", async () => {
-    useForkHistory();
+    // Both readers cache by database path. Compare cold reads.
+    writeHistory(history(), sessions);
 
     for (const sessionID of ["ses_root", "ses_fork", "ses_child"]) {
       const report = await usageReport({ range: "session", sessionID }, NOW);
