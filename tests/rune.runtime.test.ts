@@ -340,7 +340,30 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("keeps titlebar and composer pills steady across same-folder session switches", async () => {
+  it("shows no titlebar pill before the first snapshot", () => {
+    const h = host();
+    expect(h.title.show()).toBeNull();
+    h.dispose();
+  });
+
+  it.each([null, { ...first, id: "b" }])(
+    "hides the titlebar pill when a same-folder load fails for %j",
+    async (route) => {
+      const h = host();
+      h.calls[0].finish(answer("Orchid"));
+      await settle();
+      const pill = h.title.show();
+      expect(pill?.label).toContain("Orchid");
+      h.route(route);
+      expect(h.title.show()).toEqual(pill);
+      h.call("snapshot").fail("disconnected");
+      await settle();
+      expect(h.title.show()).toBeNull();
+      h.dispose();
+    },
+  );
+
+  it("holds the titlebar but clears the previous session's composer model", async () => {
     const initial = {
       ...answer("Orchid", 1, { "words.onlyCurrentModel": true }),
       sessionID: first.id,
@@ -360,16 +383,16 @@ describe("shipped Rune window in a restricted VM", () => {
     await settle();
     const next = { sessionId: "b", directory: first.directory };
     const title = h.title.show()?.label;
-    const composer = h.composer.show(props)?.label;
+    const composer = h.composer.show(props);
     expect(title).toContain("Orchid");
     expect(title).not.toContain("GrokOther");
-    expect(composer).toBeDefined();
+    expect(composer?.label).toContain("74%");
     expect(JSON.stringify(h.render(props))).toContain("987K in");
 
     h.route({ ...first, id: next.sessionId });
     for (const _tick of [0, 1]) {
       expect(h.title.show()?.label).toBe(title);
-      expect(h.composer.show(next)?.label).toBe(composer);
+      expect(h.composer.show(next)).toBeNull();
       expect(h.panel.enabled(next.sessionId)).toBe(true);
       expect(JSON.stringify(h.render(next))).not.toContain("987K in");
       await settle();
@@ -377,6 +400,7 @@ describe("shipped Rune window in a restricted VM", () => {
 
     h.call("snapshot").finish({ ...answer("Pear", 2), sessionID: next.sessionId });
     await settle();
+    expect(h.composer.show(next)?.title).toContain("Pear");
     expect(h.title.show()?.label).toContain("Pear");
     expect(h.title.show()?.label).not.toContain("Orchid");
 
@@ -395,6 +419,7 @@ describe("shipped Rune window in a restricted VM", () => {
     h.calls[0].finish(answer("Orchid", 1, { "sidebar.show": false, "collapsed.show": true }));
     await settle();
     expect(h.panel.enabled(first.id)).toBe(false);
+    expect(h.title.show()?.label).toContain("Orchid");
 
     h.route({ ...first, id: "b" });
     expect(h.panel.enabled("b")).toBe(false);

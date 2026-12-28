@@ -150,20 +150,9 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
       run: open,
       show() {
         const screen = current();
-        if (!screen || !screen.settings.collapsed.show) return null;
-        if (!screen.snapshot) {
-          if (screen.state !== "loading") return null;
-          // Keep the last pill verbatim while a route loads: its icon never swaps, its fixed
-          // width never shifts neighbours, and an unchanged label/title does not retrigger
-          // Rune's attention ring on every switch.
-          return (
-            lastTitlePill ?? {
-              label: "…",
-              title: en["window.loading"] + " · " + en["window.title"],
-              icon: "window-analytics",
-            }
-          );
-        }
+        if (!screen || screen.state === "error" || !screen.settings.collapsed.show) return null;
+        // Reuse the rendered pill verbatim so route changes do not retrigger Rune's attention ring.
+        if (screen.state === "loading") return lastTitlePill ?? null;
         const groups = pickedGroups(screen.snapshot, screen.settings, "collapsed", Date.now());
         if (!groups.length) return null;
         const text = groups

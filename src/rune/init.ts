@@ -94,19 +94,20 @@ export default plugin.defineWindow((ctx) => {
       if (directory) scope = { server: serverKey, directory };
     }
     const { directory, sessionID } = scope;
-    // Keep the same server's folder snapshot up until the new watch answers, so
-    // session-to-session switches in one folder do not unmount titlebar or composer
-    // pills. Never bridge another server or folder, and never another session's tokens.
-    const initial =
+    // A new session can reuse the folder's display settings, but only Home
+    // can display the folder snapshot without knowing the session's model.
+    const sameFolder =
       directory && targetServer(previous?.server) === serverKey && previous?.directory === directory
-        ? previous.snapshot
+        ? previous
         : undefined;
+    const pendingSettings = sameFolder?.settings;
+    const initial = session ? undefined : sameFolder?.snapshot;
     let pending = initial && {
       ...initial,
       sessionID: undefined,
       sessionTokens: undefined,
-      currentModelProviderIds: session ? initial.currentModelProviderIds : undefined,
-      currentModelRowPrefixes: session ? initial.currentModelRowPrefixes : undefined,
+      currentModelProviderIds: undefined,
+      currentModelRowPrefixes: undefined,
     };
     let offline = false;
     const active = (): boolean => windowState === watch && routeKey(sessions.Routed()) === key;
@@ -177,12 +178,16 @@ export default plugin.defineWindow((ctx) => {
     function read(): Screen {
       const snapshot = offline ? undefined : (quota.snapshot(directory, sessionID) ?? pending);
       const failure = offline ? undefined : quota.failure(directory);
+      const preview = preferences.preview();
       const common = {
         ...scope,
         key,
         preferences,
         dialog: quotaDialog,
-        settings: surfaceSettings(snapshot, preferences.preview()),
+        settings:
+          !snapshot && !preview && pendingSettings
+            ? pendingSettings
+            : surfaceSettings(snapshot, preview),
         testToast(description: string, seconds: number) {
           if (active() && !offline) toasts.test(description, seconds);
         },
