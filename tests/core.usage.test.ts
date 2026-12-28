@@ -49,6 +49,7 @@ const LOCAL_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 let suiteRoot = "";
 let root = "";
+let usingSharedHistory = false;
 
 beforeAll(async () => {
   suiteRoot = await mkdtemp(join(tmpdir(), "opencode-quota-usage-"));
@@ -77,6 +78,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   root = await mkdtemp(join(suiteRoot, "case-"));
+  usingSharedHistory = false;
   vi.stubEnv("XDG_DATA_HOME", join(root, "data"));
   vi.stubEnv("XDG_CACHE_HOME", join(suiteRoot, "cache"));
   vi.stubEnv("OPENCODE_DB", undefined);
@@ -105,7 +107,8 @@ function message(
 
 function databasePath(): string {
   const dataHome = join(root, "data");
-  if (process.env.XDG_DATA_HOME !== dataHome) throw new Error("Shared history is read-only");
+  if (usingSharedHistory || process.env.XDG_DATA_HOME !== dataHome)
+    throw new Error("Shared history is read-only");
   return join(dataHome, "opencode", "opencode.db");
 }
 
@@ -134,6 +137,7 @@ function sharedHistory(seed: () => void) {
       sharedRoot = root;
     }
     vi.stubEnv("XDG_DATA_HOME", join(sharedRoot, "data"));
+    usingSharedHistory = true;
   };
 }
 
