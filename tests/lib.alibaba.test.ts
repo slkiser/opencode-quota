@@ -1502,6 +1502,14 @@ process.stdin.on("end", () => {
       const bin = await makeDir();
       const readySeen = path.join(bin, "ready.flag");
       const termSeen = path.join(bin, "term.flag");
+      const grandchildTerm = path.join(bin, "grandchild-term.flag");
+      // Only the grandchild knows when both signal handlers are installed.
+      const grandchild = `
+const fs = require("node:fs");
+process.on("SIGTERM", () => fs.writeFileSync(${JSON.stringify(grandchildTerm)}, "term"));
+fs.writeFileSync(${JSON.stringify(readySeen)}, "ready");
+setInterval(() => {}, 30000);
+`;
       const cwd = await makeDir();
       const timeoutMs = 1_000;
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -1517,11 +1525,10 @@ const { spawn } = require("node:child_process");
 process.on("SIGTERM", () => {
   fs.writeFileSync(${JSON.stringify(termSeen)}, "term");
 });
-spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 30000)"], {
+spawn(process.execPath, ["-e", ${JSON.stringify(grandchild)}], {
   detached: false,
   stdio: "ignore",
 });
-fs.writeFileSync(${JSON.stringify(readySeen)}, "ready");
 setInterval(() => {}, 30000);
 `,
             ],
@@ -1536,7 +1543,7 @@ setInterval(() => {}, 30000);
         vi.advanceTimersByTime(timeoutMs - 1);
         expect(kill).not.toHaveBeenCalled();
         vi.advanceTimersByTime(1);
-        await waitForFile(termSeen);
+        await Promise.all([waitForFile(termSeen), waitForFile(grandchildTerm)]);
         vi.advanceTimersByTime(KILL_GRACE_MS - 1);
         expect(kill.mock.calls).toEqual([[-pid, "SIGTERM"]]);
         vi.advanceTimersByTime(1);
@@ -1552,6 +1559,7 @@ setInterval(() => {}, 30000);
         expect(result.timedOut).toBe(true);
         expect(result.truncated).toBe(false);
         expect(await readFile(termSeen, "utf8")).toBe("term");
+        expect(await readFile(grandchildTerm, "utf8")).toBe("term");
       } finally {
         kill.mockRestore();
         vi.clearAllTimers();
