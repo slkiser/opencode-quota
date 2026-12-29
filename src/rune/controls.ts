@@ -63,7 +63,7 @@ export function createEditors(ctx: RuneContext, refresh: () => void) {
       change: (text: string) => void,
       invalid = false,
       placeholder?: string,
-      inline?: { width: number; submit(): void },
+      inline?: { width?: number | "full"; submit?: () => void },
     ) {
       return ui.field({
         key,

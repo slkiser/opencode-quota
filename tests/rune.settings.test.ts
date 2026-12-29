@@ -89,6 +89,46 @@ describe("Rune settings", () => {
     expect(keyed(h.page(key), key)).toBeDefined();
     h.dispose();
   });
+  it("filters providers by name or ID, keeps searched targets visible and leaves the draft alone", async () => {
+    const h = await loaded();
+    const search = h.control("providers.search").editor!;
+    expect(search.Text()).toBe("");
+    expect(JSON.stringify(h.page())).toContain("Filter by name or ID.");
+    search.type("google agy acp");
+    const google = h.page();
+    expect(nodes(google).some((node) => node.id === "provider.google-agy-acp")).toBe(true);
+    expect(nodes(google).some((node) => node.id === "provider.openai")).toBe(false);
+    expect(nodes(google).some((node) => node.id === "custom.sample")).toBe(false);
+    expect(nodes(google).find((node) => node.id === "providers.search")?.description).toMatch(
+      /^Showing 1 of \d+$/u,
+    );
+    expect(named(h.actions(), "Save").disabled).toBe(true);
+
+    search.type("openai");
+    const openai = h.page();
+    expect(nodes(openai).some((node) => node.id === "provider.openai")).toBe(true);
+    expect(nodes(openai).some((node) => node.id === "providers.openai.codexCliSource")).toBe(true);
+    expect(nodes(openai).some((node) => node.id === "provider.cursor")).toBe(false);
+
+    search.type("sample");
+    expect(nodes(h.page()).some((node) => node.id === "custom.sample")).toBe(true);
+    expect(nodes(h.page()).some((node) => node.id === "provider.openai")).toBe(false);
+
+    search.type("zzzz");
+    expect(nodes(h.page()).some((node) => node.id === "providers.search.empty")).toBe(true);
+    expect(nodes(h.page()).some((node) => node.id === "provider.openai")).toBe(false);
+
+    search.type("openai");
+    expect(nodes(h.page("provider.copilot")).some((node) => node.id === "provider.copilot")).toBe(
+      true,
+    );
+
+    search.type("");
+    expect(nodes(h.page()).some((node) => node.id === "provider.copilot")).toBe(true);
+    expect(nodes(h.page()).some((node) => node.id === "custom.sample")).toBe(true);
+    expect(h.control("providers.search").editor).toBe(search);
+    h.dispose();
+  });
   it("previews unsaved edits and restores them only after a confirmed discard", async () => {
     const h = await loaded();
     h.control("collapsed.show").onChange!({ checked: false });

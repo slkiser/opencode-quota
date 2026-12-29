@@ -39,6 +39,7 @@ export function createSettingsPageState(
   let request = 0;
   let studio = studioFor();
   let search: string | undefined;
+  let providerFilter = "";
   let preview: "active" | "suspended" = "active";
   const invalid = new Map<string, string>();
   const info: Record<"status" | "notices", Reading> = {
@@ -149,6 +150,12 @@ export function createSettingsPageState(
       if (target && search !== target) studio = reveal(studio, target);
       search = target;
       return studio;
+    },
+    providerFilter: () => providerFilter,
+    setProviderFilter(query: string) {
+      if (providerFilter === query) return;
+      providerFilter = query;
+      update();
     },
     navigate(next: StudioState) {
       if (!active()) return;

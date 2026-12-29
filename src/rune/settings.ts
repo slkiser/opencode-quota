@@ -16,6 +16,7 @@ import { isSettingsFilePath } from "../rpc.js";
 import { SETTINGS_SCHEMA, type ColorRole, type SettingRule } from "../settings/display.js";
 import type { Editors } from "./controls.js";
 import type { RuneNode, RuneEntry, RuneContribution, RuneView } from "./host-types.js";
+import { filterProviderKeys } from "./provider-filter.js";
 import type { SettingsState } from "./settings-state.js";
 import { customize } from "./studio.js";
 import type { Desktop, Screen } from "./surfaces.js";
@@ -208,11 +209,52 @@ function providerRows(
   const state = screen.preferences;
   const draft = state.draft()!;
   const saved = draft.saved()!;
-  const rows: RuneNode[] = [];
   const off = () => (draft.value(PROVIDERS_KEY) as string[] | undefined) ?? [];
+  function revealKey() {
+    if (!target) return undefined;
+    for (const provider of saved.providers) {
+      if (
+        target === "provider." + provider.id ||
+        (PROVIDER_KEYS[provider.id] ?? []).includes(target)
+      )
+        return "provider." + provider.id;
+    }
+    for (const entry of saved.custom) {
+      if (target === "custom." + entry.id) return "custom." + entry.id;
+    }
+    return undefined;
+  }
+  const query = state.providerFilter();
+  const filtered = filterProviderKeys(saved.providers, saved.custom, query, revealKey());
+  const visible = new Set(filtered.keys);
+  const rows: RuneNode[] = [
+    row(
+      "providers.search",
+      t("providers.search"),
+      query.trim()
+        ? t("providers.search.count", { shown: filtered.keys.length, total: filtered.total })
+        : t("providers.search.description"),
+      editors.field(
+        "providers.search",
+        t("providers.search"),
+        query,
+        (text) => state.setProviderFilter(text),
+        false,
+        t("providers.search.placeholder"),
+        { width: 220 },
+      ),
+    ),
+  ];
+  if (filtered.keys.length === 0) {
+    rows.push(
+      row("providers.search.empty", t("providers.search.empty"), t("providers.search.emptyHint")),
+    );
+    return rows;
+  }
   for (const provider of saved.providers) {
     const { id, label } = provider;
     const key = "provider." + id;
+    if (!visible.has(key)) continue;
     const found = screen.snapshot?.providers.find((p) => p.providerId === id);
     const enabled = isTicked(off(), id);
     const description =
@@ -239,6 +281,7 @@ function providerRows(
   for (const entry of saved.custom) {
     const { id, request, label } = entry;
     const key = "custom." + id;
+    if (!visible.has(key)) continue;
     const description = [
       draft.changedSinceReview(id) ? t("providers.custom.changed") : "",
       request
