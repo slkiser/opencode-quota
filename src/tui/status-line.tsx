@@ -20,7 +20,7 @@ import {
   statusLineWidth,
   statusMarkers,
 } from "../view/text.js";
-import { EDITING_NOTE, LineText, type SurfaceHost } from "./sidebar.js";
+import { EDITING_NOTE, LineText, LOADING_QUOTA, type SurfaceHost } from "./sidebar.js";
 import { roleColor } from "./theme.js";
 
 /**
@@ -67,9 +67,11 @@ export function StatusLine(props: {
   onCleanup(() => clearInterval(clock));
 
   const display = () => host.display();
+  const snapshot = () => host.quota.snapshot(props.sessionID);
+  const loading = () => !!props.sessionID && !snapshot();
   const input = (): StatusInput | undefined => {
-    const snapshot = host.quota.snapshot(props.sessionID);
-    return snapshot && statusLineInput(snapshot, display(), nowMs());
+    const value = snapshot();
+    return value && statusLineInput(value, display(), nowMs());
   };
   const quiet = () => host.editing.studioSurface?.() === "statusLine";
   const big = () => display().statusLine.detail === "one";
@@ -92,11 +94,15 @@ export function StatusLine(props: {
   const basis = () => {
     if (quiet()) return columnsOf(EDITING_NOTE) + 1;
     const current = input();
-    if (!current || current.groups.length === 0) return 0;
+    const wanted = current?.groups.length
+      ? narrowest(current)
+      : loading()
+        ? columnsOf(LOADING_QUOTA)
+        : 0;
+    if (!wanted) return 0;
     // One spare column, like `room` below.
-    const wanted = narrowest(current) + 1;
     return statusLineBasis(
-      wanted,
+      wanted + 1,
       rowWidth() || (props.terminalWidth?.() ?? 0),
       display().statusLine.width,
     );
@@ -205,6 +211,11 @@ export function StatusLine(props: {
             </Show>
           </>
         )}
+      </Show>
+      <Show when={!quiet() && loading()}>
+        <text fg={host.theme().text.muted} selectable={false} wrapMode="none">
+          {LOADING_QUOTA}
+        </text>
       </Show>
       <Show when={quiet()}>
         <text fg={host.theme().text.muted} selectable={false} wrapMode="none">
