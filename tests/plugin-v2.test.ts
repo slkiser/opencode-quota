@@ -356,6 +356,9 @@ describe("V2 server plugin", () => {
     expect(subscribe.mock.calls[0]?.[0].types).toEqual([
       "credential.updated",
       "credential.switched",
+      "config.updated",
+      "integration.updated",
+      "provider.updated",
       "session.model.selected",
     ]);
 

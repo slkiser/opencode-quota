@@ -10,6 +10,7 @@ import { Plugin } from "@opencode/plugin";
 import { quotaAgentTools } from "./agent-tools.js";
 import { snapshotFilePath } from "./core/persist.js";
 import {
+  createCachedProviderSource,
   customRowPrefix,
   loadProviderSource,
   loadServerSettings,
@@ -174,8 +175,9 @@ export function createQuotaServerPlugin(
         settings: liveSettings.current,
         providers: options.providers,
       };
+      const cachedSource = createCachedProviderSource(sourceHost);
       const store = createQuotaStore({
-        source: (model) => loadProviderSource(sourceHost, model),
+        source: cachedSource.load,
         sessionModel: (sessionID) => sessionModel(sessionID),
         file: snapshotFilePath(),
       });
@@ -183,6 +185,7 @@ export function createQuotaServerPlugin(
       // model change, but count session tokens separately when answering each window.
       const turnRefreshes = new Map<string, Promise<QuotaSnapshot>>();
       const refresh = (options: QuotaRpcRefreshInput) => {
+        if (options.reason === "manual") cachedSource.invalidate();
         if (options.reason !== "turn") return store.refresh(options);
         // The store filters providers by membership. Omitted means all, [] means none.
         const ids = options.providerIds ? [...new Set(options.providerIds)].sort() : undefined;
@@ -359,6 +362,7 @@ export function createQuotaServerPlugin(
       // from them at once, then the new rows as more `changed` events. A check made with another
       // time limit, interval or price list is out of date, so every provider is checked again.
       const settingsWatch = await liveSettings.follow(async (change) => {
+        cachedSource.invalidate();
         turnRefreshes.clear();
         store.settingsChanged({ recheck: change.recheck });
         if (change.oldCommands) {
@@ -541,23 +545,41 @@ export function createQuotaServerPlugin(
       // A login added, changed or switched in OpenCode drops cached logins and failed-login
       // entries, so the next read asks OpenCode again, and makes the store check who each
       // provider is signed in as. If the subscription fails, cached logins stay until they
-      // expire; the log says why. Model selections update the session's quota scope too.
+      // expire; the log says why. Catalog changes make the next read rediscover availability.
+      // Model selections use the new model's checks and update the session's quota scope.
       // The cleanup's abort ends the subscription silently. OpenCode before 2.2 ignores `types`
       // and sends every event, so the loop still checks each event's type.
       const credentialEvents = new AbortController();
       void (async () => {
         for await (const event of ctx.event.subscribe({
-          types: ["credential.updated", "credential.switched", "session.model.selected"],
+          types: [
+            "credential.updated",
+            "credential.switched",
+            "config.updated",
+            "integration.updated",
+            "provider.updated",
+            "session.model.selected",
+          ],
           signal: credentialEvents.signal,
         })) {
-          if (event.type === "credential.updated" || event.type === "credential.switched") {
-            turnRefreshes.clear();
-            notifyCredentialsChanged();
-            store.invalidateIdentity();
-          }
-          if (event.type === "session.model.selected") {
-            turnRefreshes.clear();
-            store.sessionModelChanged(event.data.sessionID);
+          switch (event.type) {
+            case "credential.updated":
+            case "credential.switched":
+              cachedSource.invalidate();
+              turnRefreshes.clear();
+              notifyCredentialsChanged();
+              store.invalidateIdentity();
+              break;
+            case "config.updated":
+            case "integration.updated":
+            case "provider.updated":
+              cachedSource.invalidate();
+              turnRefreshes.clear();
+              break;
+            case "session.model.selected":
+              turnRefreshes.clear();
+              store.sessionModelChanged(event.data.sessionID);
+              break;
           }
         }
       })().catch((error) => {

@@ -1,7 +1,7 @@
 /**
  * The providers as the store needs them: which ones the server settings turn on and which of
  * those are available, how to ask each one, and who it is signed in as. Every read takes the
- * settings the host holds now, so a settings change applies to the next snapshot or refresh.
+ * settings the host holds now. The server can reuse a recent round of availability checks.
  */
 import { createHmac, randomBytes } from "node:crypto";
 import type {
@@ -324,9 +324,73 @@ export function loadProviderSource(
   return withOpenCodeConfigReadScope(() => readProviderSource(host, model));
 }
 
+const AVAILABILITY_TTL_MS = 30_000;
+const MAX_AVAILABILITY_MODELS = 32;
+
+function checkAvailability(providers: QuotaProvider[], ctx: QuotaProviderContext) {
+  return Promise.all(
+    providers.map(async (provider) => {
+      try {
+        return await provider.isAvailable(ctx);
+      } catch {
+        return undefined;
+      }
+    }),
+  );
+}
+
+function availabilityReader() {
+  const cache = new Map<
+    string,
+    {
+      providers: QuotaProvider[];
+      expires: number;
+      pending: ReturnType<typeof checkAvailability>;
+    }
+  >();
+
+  return (providers: QuotaProvider[], ctx: QuotaProviderContext) => {
+    const key = JSON.stringify([ctx.config.currentProviderID, ctx.config.currentModel]);
+    const now = performance.now();
+    const previous = cache.get(key);
+    if (
+      previous &&
+      now < previous.expires &&
+      providers.length === previous.providers.length &&
+      providers.every((provider, index) => provider === previous.providers[index])
+    )
+      return previous.pending;
+
+    // Measure from the start so a hung check cannot block new callers indefinitely.
+    const pending = checkAvailability(providers, ctx).then((result) => {
+      // An error still means unavailable for this read, but the next read can retry it.
+      if (result.includes(undefined) && cache.get(key)?.pending === pending) cache.delete(key);
+      return result;
+    });
+    cache.delete(key);
+    cache.set(key, { providers, expires: now + AVAILABILITY_TTL_MS, pending });
+    if (cache.size > MAX_AVAILABILITY_MODELS) cache.delete(cache.keys().next().value!);
+    return pending;
+  };
+}
+
+/** Reuse availability checks within one server Location. Some providers check the selected model. */
+export function createCachedProviderSource(host: ProviderSourceHost) {
+  let available = availabilityReader();
+  return {
+    load: (model?: SessionModel) =>
+      withOpenCodeConfigReadScope(() => readProviderSource(host, model, available)),
+    invalidate() {
+      // Even an older source read still waiting for its scopes keeps the old cache.
+      available = availabilityReader();
+    },
+  };
+}
+
 async function readProviderSource(
   host: ProviderSourceHost,
   model?: SessionModel,
+  available = checkAvailability,
 ): Promise<StoreSource> {
   const loaded = host.settings();
   const providers = registeredProviders(host);
@@ -343,15 +407,7 @@ async function readProviderSource(
   const scoped = scopes.filter((scope) => scope !== undefined);
   const { enabledProviders } = ctx.config;
   const enabled = providers.filter((provider) => enabledProviders.includes(provider.id));
-  const available = await Promise.all(
-    enabled.map(async (provider) => {
-      try {
-        return await provider.isAvailable(ctx);
-      } catch {
-        return false;
-      }
-    }),
-  );
+  const availability = await available(enabled, ctx);
   const { config } = ctx;
   const availableProviderIds = config.quotaProviders?.length
     ? await openCodeProviderIds(ctx)
@@ -368,7 +424,7 @@ async function readProviderSource(
   return {
     ...(scoped.length ? { scope: JSON.stringify(scoped) } : {}),
     providers: enabled
-      .filter((_, index) => available[index])
+      .filter((_, index) => availability[index])
       .flatMap((provider) =>
         provider.id === QUOTA_PROVIDERS_AGGREGATE_ID && separateCustomChecks
           ? customDefinitions.map((definition) =>
