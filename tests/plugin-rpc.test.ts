@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { QuotaSnapshot } from "../src/core/types.js";
 import type { UsageReport } from "../src/core/usage.js";
 import type { QuotaProviderContext } from "../src/lib/entries.js";
+import type { QuotaRetryEvent } from "../src/lib/quota-retry-wait.js";
 import { answer, NOT_SET_UP, percentRow } from "./helpers/fake-answers.js";
 import { useOpencodeFolders } from "./helpers/opencode-folders.js";
 import {
@@ -506,6 +507,43 @@ describe("server quota RPC", () => {
     copilot.isAvailable.mockResolvedValue(false);
     const output = await call("refresh", { reason: "manual", sessionID: "second" });
     expect(output).toMatchObject({ snapshot: { providers: [] } });
+    expect(copilot.isAvailable).toHaveBeenCalledTimes(2);
+  });
+
+  it("rediscovers a provider from the retry hook after a cached unavailable result", async () => {
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    const copilot = provider(
+      "copilot",
+      vi.fn().mockResolvedValue(
+        answer({
+          name: "Copilot",
+          rows: [
+            percentRow("allowance", "Premium requests", 0, {
+              window: "month",
+              resetsAt: new Date(now + 120_000).toISOString(),
+            }),
+          ],
+        }),
+      ),
+      { matchesCurrentModel: () => true },
+    );
+    copilot.isAvailable.mockResolvedValueOnce(false);
+    mocks.getProviders.mockReturnValue([copilot]);
+    const model = { providerID: "github-copilot", id: "test-model" };
+    const { call, hooks } = await setupServer({
+      sessionGet: vi.fn().mockResolvedValue({ model }),
+    });
+    const snapshot = () => call("snapshot", { sessionID: "first" });
+    await expect(snapshot()).resolves.toMatchObject({ snapshot: { providers: [] } });
+    await expect(snapshot()).resolves.toMatchObject({ snapshot: { providers: [] } });
+    expect(copilot.isAvailable).toHaveBeenCalledOnce();
+
+    type RetryEvent = QuotaRetryEvent & { decision?: { retry: boolean; delay: number } };
+    const onRetry = hooks.get("retry") as (event: RetryEvent) => Promise<void>;
+    const event: RetryEvent = { model, error: { type: "provider.rate-limit" } };
+    await onRetry(event);
+    expect(event.decision).toEqual({ retry: true, delay: 180_000 });
     expect(copilot.isAvailable).toHaveBeenCalledTimes(2);
   });
 

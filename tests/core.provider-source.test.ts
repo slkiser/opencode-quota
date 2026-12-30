@@ -122,6 +122,76 @@ describe("server provider availability", () => {
     expect(isAvailable).toHaveBeenCalledTimes(2);
   });
 
+  it("starts the TTL when availability checks finish", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    const started = Promise.withResolvers<void>();
+    const blocked = Promise.withResolvers<boolean>();
+    const isAvailable = vi.fn(async () => {
+      started.resolve();
+      return blocked.promise;
+    });
+    const source = createCachedProviderSource(
+      hostFor({ ...fakeProvider("copilot", async () => answer()), isAvailable }),
+    );
+    try {
+      const first = source.load();
+      await started.promise;
+      vi.advanceTimersByTime(10_000);
+      blocked.resolve(true);
+      await first;
+      vi.advanceTimersByTime(29_999);
+      await source.load();
+      expect(isAvailable).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(1);
+      await source.load();
+      expect(isAvailable).toHaveBeenCalledTimes(2);
+    } finally {
+      blocked.resolve(false);
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts a new check on the next snapshot after a provider read times out", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const started = Promise.withResolvers<void>();
+    const blocked = Promise.withResolvers<boolean>();
+    const isAvailable = vi
+      .fn()
+      .mockResolvedValue(true)
+      .mockImplementationOnce(() => {
+        started.resolve();
+        return blocked.promise;
+      });
+    const source = createCachedProviderSource(
+      hostFor({ ...fakeProvider("copilot", async () => answer()), isAvailable }),
+    );
+    const store = createQuotaStore({
+      source: source.load,
+      file: null,
+      timeouts: { readMs: 100, fetchMs: 100 },
+    });
+    try {
+      const first = expect(store.snapshot({ refresh: false })).rejects.toThrow(
+        "reading the quota providers timed out",
+      );
+      await started.promise;
+      await vi.advanceTimersByTimeAsync(100);
+      await first;
+
+      const next = store.snapshot({ refresh: false });
+      await expect(next).resolves.toMatchObject({ providers: [{ providerId: "copilot" }] });
+      blocked.resolve(false);
+      await expect(store.snapshot({ refresh: false })).resolves.toMatchObject({
+        providers: [{ providerId: "copilot" }],
+      });
+      expect(isAvailable).toHaveBeenCalledTimes(2);
+    } finally {
+      blocked.resolve(false);
+      vi.useRealTimers();
+      await store.dispose();
+    }
+  });
+
   it("keeps a read that started before invalidation out of the new cache", async () => {
     const waiting = Promise.withResolvers<string>();
     const scopeStarted = Promise.withResolvers<void>();

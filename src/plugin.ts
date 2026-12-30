@@ -185,7 +185,6 @@ export function createQuotaServerPlugin(
       // model change, but count session tokens separately when answering each window.
       const turnRefreshes = new Map<string, Promise<QuotaSnapshot>>();
       const refresh = (options: QuotaRpcRefreshInput) => {
-        if (options.reason === "manual") cachedSource.invalidate();
         if (options.reason !== "turn") return store.refresh(options);
         // The store filters providers by membership. Omitted means all, [] means none.
         const ids = options.providerIds ? [...new Set(options.providerIds)].sort() : undefined;

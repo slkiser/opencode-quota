@@ -33,7 +33,13 @@ import type { LoadedSettings, Settings } from "../settings/index.js";
 import { offProviderId } from "../settings/schema.js";
 import { rowsFromProviderResult } from "./rows.js";
 import { matchesQuotaProviderCurrentSelection } from "./selection.js";
-import type { CheckForExport, ProviderIdentity, StoreProvider, StoreSource } from "./store.js";
+import type {
+  CheckForExport,
+  ProviderIdentity,
+  StoreProvider,
+  StoreSource,
+  StoreSourceRead,
+} from "./store.js";
 import type { SessionModel } from "./types.js";
 
 export type ProviderSourceHost = {
@@ -340,37 +346,55 @@ function checkAvailability(providers: QuotaProvider[], ctx: QuotaProviderContext
 }
 
 function availabilityReader() {
-  const cache = new Map<
-    string,
-    {
-      providers: QuotaProvider[];
-      expires: number;
-      pending: ReturnType<typeof checkAvailability>;
-    }
-  >();
+  type Availability = ReturnType<typeof checkAvailability>;
+  type Entry = {
+    providers: QuotaProvider[];
+    expires?: number;
+    result: Availability;
+  };
+  const cache = new Map<string, Entry>();
 
-  return (providers: QuotaProvider[], ctx: QuotaProviderContext) => {
+  function remove(key: string, result: Availability) {
+    if (cache.get(key)?.result === result) cache.delete(key);
+  }
+
+  return (providers: QuotaProvider[], ctx: QuotaProviderContext, read?: StoreSourceRead) => {
+    const signal = read?.signal;
+    // This read may have timed out while resolving provider scopes.
+    signal?.throwIfAborted();
     const key = JSON.stringify([ctx.config.currentProviderID, ctx.config.currentModel]);
-    const now = performance.now();
     const previous = cache.get(key);
+    let entry: Entry;
     if (
+      !read?.freshAvailability &&
       previous &&
-      now < previous.expires &&
+      (previous.expires === undefined || performance.now() < previous.expires) &&
       providers.length === previous.providers.length &&
       providers.every((provider, index) => provider === previous.providers[index])
-    )
-      return previous.pending;
+    ) {
+      entry = previous;
+    } else {
+      const next: Entry = {
+        providers,
+        result: checkAvailability(providers, ctx).then((result) => {
+          // A failed check is unavailable for this read; let the next read try again.
+          if (result.includes(undefined)) remove(key, next.result);
+          else next.expires = performance.now() + AVAILABILITY_TTL_MS;
+          return result;
+        }),
+      };
+      cache.delete(key);
+      cache.set(key, next);
+      if (cache.size > MAX_AVAILABILITY_MODELS) cache.delete(cache.keys().next().value!);
+      entry = next;
+    }
 
-    // Measure from the start so a hung check cannot block new callers indefinitely.
-    const pending = checkAvailability(providers, ctx).then((result) => {
-      // An error still means unavailable for this read, but the next read can retry it.
-      if (result.includes(undefined) && cache.get(key)?.pending === pending) cache.delete(key);
-      return result;
-    });
-    cache.delete(key);
-    cache.set(key, { providers, expires: now + AVAILABILITY_TTL_MS, pending });
-    if (cache.size > MAX_AVAILABILITY_MODELS) cache.delete(cache.keys().next().value!);
-    return pending;
+    const { result, expires } = entry;
+    if (expires !== undefined || !signal) return result;
+    // A caller whose read timed out should not leave the next caller waiting on the same check.
+    const stopSharing = () => remove(key, result);
+    signal.addEventListener("abort", stopSharing, { once: true });
+    return result.finally(() => signal.removeEventListener("abort", stopSharing));
   };
 }
 
@@ -378,8 +402,12 @@ function availabilityReader() {
 export function createCachedProviderSource(host: ProviderSourceHost) {
   let available = availabilityReader();
   return {
-    load: (model?: SessionModel) =>
-      withOpenCodeConfigReadScope(() => readProviderSource(host, model, available)),
+    load(model?: SessionModel, read?: StoreSourceRead) {
+      const checks = available;
+      return withOpenCodeConfigReadScope(() =>
+        readProviderSource(host, model, (providers, ctx) => checks(providers, ctx, read)),
+      );
+    },
     invalidate() {
       // Even an older source read still waiting for its scopes keeps the old cache.
       available = availabilityReader();
