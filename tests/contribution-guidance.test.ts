@@ -101,7 +101,7 @@ describe("contribution guidance", () => {
       /CLI or an agent.*exact `###`.*every required field.*category automatically/,
     );
     expect(issues).toMatch(/without a category.*needs info.*1 day.*Edit the description/);
-    expect(issues).toMatch(/categorized issues and non-draft PRs.*14 days.*7 more days.*21 days/);
+    expect(issues).toMatch(/categorized issues and non-draft PRs.*7 days.*7 more days.*14 days/);
     expect(issues).toContain("blocked: upstream");
     const linking = readMarkdownSection(contributing, /^Linking a PR$/);
     expect(linking).toMatch(/non-docs PR.*slkiser\/opencode-quota.*without.*needs info/);

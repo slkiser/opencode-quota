@@ -7,7 +7,7 @@ Thanks for contributing! Please read this before you open an issue or PR.
 - Choose a [bug, feature, or provider form](https://github.com/slkiser/opencode-quota/issues/new/choose). Name the problem you see in the title. Use at least 8 characters without a category prefix and at least 40 non-space characters of typed answers.
 - Filing through the CLI or an agent? Copy the exact `###` headings from one form, answer every required field and use the listed dropdown choices. The bot adds the matching category automatically.
 - An issue without a category or a complete form gets `needs info` and closes after 1 day. Edit the description to supply all required headings and answers or file a new issue through a form.
-- For incomplete categorized issues and non-draft PRs labeled `needs info`, a reminder comes after 14 days without activity. They close after 7 more days (21 days total). Items labeled `blocked: upstream` are exempt from automatic closure. Edit the description to supply the requested details so the bot can clear its labels.
+- For incomplete categorized issues and non-draft PRs labeled `needs info`, a reminder comes after 7 days without activity. They close after 7 more days (14 days total). Items labeled `blocked: upstream` are exempt from automatic closure. Edit the description to supply the requested details so the bot can clear its labels.
 
 ## Linking a PR
 
