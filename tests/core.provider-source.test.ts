@@ -122,6 +122,28 @@ describe("server provider availability", () => {
     expect(isAvailable).toHaveBeenCalledTimes(2);
   });
 
+  it("rediscovers the same model when its credential scope changes without an event", async () => {
+    let credentialScope = "first-login";
+    const isAvailable = vi.fn(async () => credentialScope === "first-login");
+    const source = createCachedProviderSource(
+      hostFor({
+        ...fakeProvider("copilot", async () => answer()),
+        cachePolicy: {
+          kind: "resolved-auth",
+          resolveScope: async () => credentialScope,
+          resolveIdentity: async () => null,
+        },
+        isAvailable,
+      }),
+    );
+    const model = { providerID: "github-copilot", id: "first" };
+    expect((await source.load(model)).providers).toHaveLength(1);
+    credentialScope = "other-login";
+    expect((await source.load(model)).providers).toEqual([]);
+    expect((await source.load(model)).providers).toEqual([]);
+    expect(isAvailable).toHaveBeenCalledTimes(2);
+  });
+
   it("starts the TTL when availability checks finish", async () => {
     vi.useFakeTimers({ toFake: ["performance"] });
     const started = Promise.withResolvers<void>();
@@ -189,6 +211,43 @@ describe("server provider availability", () => {
       blocked.resolve(false);
       vi.useRealTimers();
       await store.dispose();
+    }
+  });
+
+  it("shares a pending check until the last reader aborts", async () => {
+    const started = Promise.withResolvers<void>();
+    const blocked = Promise.withResolvers<boolean>();
+    const isAvailable = vi
+      .fn()
+      .mockResolvedValue(true)
+      .mockImplementationOnce(() => {
+        started.resolve();
+        return blocked.promise;
+      });
+    const source = createCachedProviderSource(
+      hostFor({ ...fakeProvider("copilot", async () => answer()), isAvailable }),
+    );
+    const first = new AbortController();
+    const second = new AbortController();
+    const third = new AbortController();
+    const requests = [source.load(undefined, { signal: first.signal, freshAvailability: false })];
+    try {
+      await started.promise;
+      requests.push(source.load(undefined, { signal: second.signal, freshAvailability: false }));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      first.abort();
+
+      requests.push(source.load(undefined, { signal: third.signal, freshAvailability: false }));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(isAvailable).toHaveBeenCalledOnce();
+
+      second.abort();
+      third.abort();
+      expect((await source.load()).providers).toHaveLength(1);
+      expect(isAvailable).toHaveBeenCalledTimes(2);
+    } finally {
+      blocked.resolve(false);
+      await Promise.allSettled(requests);
     }
   });
 

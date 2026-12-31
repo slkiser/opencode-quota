@@ -331,7 +331,7 @@ export function loadProviderSource(
 }
 
 const AVAILABILITY_TTL_MS = 30_000;
-const MAX_AVAILABILITY_MODELS = 32;
+const MAX_AVAILABILITY_ENTRIES = 32;
 
 function checkAvailability(providers: QuotaProvider[], ctx: QuotaProviderContext) {
   return Promise.all(
@@ -351,18 +351,24 @@ function availabilityReader() {
     providers: QuotaProvider[];
     expires?: number;
     result: Availability;
+    waiters: number;
   };
   const cache = new Map<string, Entry>();
 
-  function remove(key: string, result: Availability) {
-    if (cache.get(key)?.result === result) cache.delete(key);
+  function remove(key: string, entry: Entry) {
+    if (cache.get(key) === entry) cache.delete(key);
   }
 
-  return (providers: QuotaProvider[], ctx: QuotaProviderContext, read?: StoreSourceRead) => {
+  return (
+    providers: QuotaProvider[],
+    ctx: QuotaProviderContext,
+    scope: string | undefined,
+    read?: StoreSourceRead,
+  ) => {
     const signal = read?.signal;
     // This read may have timed out while resolving provider scopes.
     signal?.throwIfAborted();
-    const key = JSON.stringify([ctx.config.currentProviderID, ctx.config.currentModel]);
+    const key = JSON.stringify([ctx.config.currentProviderID, ctx.config.currentModel, scope]);
     const previous = cache.get(key);
     let entry: Entry;
     if (
@@ -376,36 +382,45 @@ function availabilityReader() {
     } else {
       const next: Entry = {
         providers,
+        waiters: 0,
         result: checkAvailability(providers, ctx).then((result) => {
           // A failed check is unavailable for this read; let the next read try again.
-          if (result.includes(undefined)) remove(key, next.result);
+          if (result.includes(undefined)) remove(key, next);
           else next.expires = performance.now() + AVAILABILITY_TTL_MS;
           return result;
         }),
       };
       cache.delete(key);
       cache.set(key, next);
-      if (cache.size > MAX_AVAILABILITY_MODELS) cache.delete(cache.keys().next().value!);
+      if (cache.size > MAX_AVAILABILITY_ENTRIES) cache.delete(cache.keys().next().value!);
       entry = next;
     }
 
     const { result, expires } = entry;
-    if (expires !== undefined || !signal) return result;
-    // A caller whose read timed out should not leave the next caller waiting on the same check.
-    const stopSharing = () => remove(key, result);
-    signal.addEventListener("abort", stopSharing, { once: true });
-    return result.finally(() => signal.removeEventListener("abort", stopSharing));
+    if (expires !== undefined) return result;
+    entry.waiters++;
+    // Keep sharing while another reader is waiting, but drop an abandoned unfinished check.
+    const stopSharing = () => {
+      if (--entry.waiters === 0 && entry.expires === undefined) remove(key, entry);
+    };
+    signal?.addEventListener("abort", stopSharing, { once: true });
+    return result.finally(() => {
+      signal?.removeEventListener("abort", stopSharing);
+      if (!signal?.aborted) entry.waiters--;
+    });
   };
 }
 
-/** Reuse availability checks within one server Location. Some providers check the selected model. */
+/** Reuse availability checks within one server Location, model and credential source. */
 export function createCachedProviderSource(host: ProviderSourceHost) {
   let available = availabilityReader();
   return {
     load(model?: SessionModel, read?: StoreSourceRead) {
       const checks = available;
       return withOpenCodeConfigReadScope(() =>
-        readProviderSource(host, model, (providers, ctx) => checks(providers, ctx, read)),
+        readProviderSource(host, model, (providers, ctx, scope) =>
+          checks(providers, ctx, scope, read),
+        ),
       );
     },
     invalidate() {
@@ -418,7 +433,11 @@ export function createCachedProviderSource(host: ProviderSourceHost) {
 async function readProviderSource(
   host: ProviderSourceHost,
   model?: SessionModel,
-  available = checkAvailability,
+  available: (
+    providers: QuotaProvider[],
+    ctx: QuotaProviderContext,
+    scope: string | undefined,
+  ) => ReturnType<typeof checkAvailability> = checkAvailability,
 ): Promise<StoreSource> {
   const loaded = host.settings();
   const providers = registeredProviders(host);
@@ -433,9 +452,10 @@ async function readProviderSource(
     }),
   );
   const scoped = scopes.filter((scope) => scope !== undefined);
+  const scope = scoped.length ? JSON.stringify(scoped) : undefined;
   const { enabledProviders } = ctx.config;
   const enabled = providers.filter((provider) => enabledProviders.includes(provider.id));
-  const availability = await available(enabled, ctx);
+  const availability = await available(enabled, ctx, scope);
   const { config } = ctx;
   const availableProviderIds = config.quotaProviders?.length
     ? await openCodeProviderIds(ctx)
@@ -450,7 +470,7 @@ async function readProviderSource(
   const { minIntervalMs } = loaded.settings.providers.checking;
   const external = await readExternalSources(loaded.settings.providers.off, host.onlyProviderId);
   return {
-    ...(scoped.length ? { scope: JSON.stringify(scoped) } : {}),
+    ...(scope === undefined ? {} : { scope }),
     providers: enabled
       .filter((_, index) => availability[index])
       .flatMap((provider) =>

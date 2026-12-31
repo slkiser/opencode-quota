@@ -492,22 +492,31 @@ describe("server quota RPC", () => {
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 
-  it("reuses provider checks across snapshots but discovers changes on a manual refresh", async () => {
+  it("shares checks across chats of one model and clears all models on manual refresh", async () => {
     const copilot = provider("copilot", vi.fn().mockResolvedValue(copilotAnswer(81)));
     mocks.getProviders.mockReturnValue([copilot]);
     const { call } = await setupServer({
-      sessionGet: vi.fn().mockResolvedValue({
-        model: { providerID: "github-copilot", id: "test-model" },
-      }),
+      sessionGet: vi.fn(async ({ sessionID }: { sessionID: string }) => ({
+        model: {
+          providerID: "github-copilot",
+          id: sessionID === "other" ? "other-model" : "test-model",
+        },
+      })),
     });
 
     await Promise.all(["first", "second"].map((sessionID) => call("snapshot", { sessionID })));
     expect(copilot.isAvailable).toHaveBeenCalledOnce();
+    await expect(call("snapshot", { sessionID: "other" })).resolves.toMatchObject({
+      snapshot: { providers: [{ providerId: "copilot" }] },
+    });
 
     copilot.isAvailable.mockResolvedValue(false);
     const output = await call("refresh", { reason: "manual", sessionID: "second" });
     expect(output).toMatchObject({ snapshot: { providers: [] } });
-    expect(copilot.isAvailable).toHaveBeenCalledTimes(2);
+    await expect(call("snapshot", { sessionID: "other" })).resolves.toMatchObject({
+      snapshot: { providers: [] },
+    });
+    expect(copilot.isAvailable).toHaveBeenCalledTimes(4);
   });
 
   it("rediscovers a provider from the retry hook after a cached unavailable result", async () => {
