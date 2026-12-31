@@ -104,6 +104,7 @@ export type GuiQuota = {
 type Folder = {
   quota: QuotaClient;
   failure: () => GuiQuotaFailure | undefined;
+  clearFailure(): void;
   watchers: number;
   /** While the folder runs: stops its quota client and its client check. */
   stop?: () => void;
@@ -160,6 +161,7 @@ export function createGuiQuota(createSignal: SignalFactory, host: GuiQuotaHost):
         (error) => setFailure(failureOf(error)),
       ),
       failure,
+      clearFailure: () => setFailure(undefined),
       watchers: 0,
     };
     folders.set(key, folder);
@@ -178,6 +180,7 @@ export function createGuiQuota(createSignal: SignalFactory, host: GuiQuotaHost):
 
   function start(folder: Folder): void {
     const client = host.client();
+    folder.clearFailure();
     const stopQuota = folder.quota.start();
     const check = setInterval(() => {
       if (host.client() === client) return;
