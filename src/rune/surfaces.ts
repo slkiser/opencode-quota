@@ -48,6 +48,7 @@ export type Desktop = {
   ctx: RuneContext;
   layout: RuneServices["Layout"];
   current(props?: RuneProps): Screen | undefined;
+  quotaSurface(props: RuneProps): Screen | undefined;
 };
 
 // Keep a selected window and its complete number in the capsule. The title
@@ -109,7 +110,7 @@ function pillLabel(group: PickedGroup, groups: PickedGroup[], composer = false) 
 }
 
 export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSideWidth>) {
-  const { ctx, current, layout } = desktop;
+  const { ctx, current, quotaSurface, layout } = desktop;
   const open = () => current()?.open();
   function settings() {
     const dialog = ctx.GetService("Dialog");
@@ -170,7 +171,7 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
     ctx.AddComposerPill({
       id: "quota",
       show(props) {
-        const screen = current(props);
+        const screen = quotaSurface(props);
         if (!screen?.sessionID || !screen.snapshot || !composerPillShows(screen.settings))
           return null;
         const group = currentModelPick(screen.snapshot, screen.settings, Date.now());
@@ -200,7 +201,7 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
           resize++;
           dialog.Refresh();
         }
-        const screen = current(props);
+        const screen = quotaSurface(props);
         if (!screen) return null;
         // The slot still observes panel changes when the strip itself returns null.
         const panelOnScreen = !!screen.sessionID && side.window(screen.sessionID, width);

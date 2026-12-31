@@ -1,7 +1,14 @@
 // The subset of Desktop's plugin contract 1.21 used by this window.
 export type RuneConnection = { Disconnect(): void };
 export type RuneSignal<T = void> = { Connect(callback: (value: T) => void): RuneConnection };
-export type RuneSession = { id: string; directory: string; serverId: string; parentId?: string };
+export type RuneSession = {
+  id: string;
+  directory: string;
+  serverId: string;
+  parentId?: string;
+  providerId?: string;
+  modelId?: string;
+};
 export type RuneEvent = {
   type: string;
   serverId: string;

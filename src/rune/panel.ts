@@ -244,7 +244,7 @@ export function rail(screen: Screen, toggle: () => void, edit?: PanelEditing) {
 }
 
 export function addPanel(desktop: Desktop, side: ReturnType<typeof createSideWidth>) {
-  const { ctx, layout, current } = desktop;
+  const { ctx, layout, current, quotaSurface } = desktop;
   // Rune silently declines compact mode for a split or shared side pane.
   // Keep a local rail until Rune confirms it, then follow native divider drags.
   let localRail: Screen["preferences"] | undefined;
@@ -252,11 +252,11 @@ export function addPanel(desktop: Desktop, side: ReturnType<typeof createSideWid
     id: "quota",
     title: en["panel.tab"],
     icon: "window-analytics",
-    enabled: (sessionId) => current({ sessionId })?.settings.sidebar.show === true,
+    enabled: (sessionId) => quotaSurface({ sessionId })?.settings.sidebar.show === true,
     // The same tab can return with identical render props after another tab held the pane.
     onFocus: () => panel.Refresh(),
     render(view, props) {
-      const screen = current(props);
+      const screen = quotaSurface(props);
       if (!screen?.sessionID || !screen.settings.sidebar.show) return null;
       const { settings, preferences, sessionID } = screen;
       if (props.compact || localRail !== preferences) localRail = undefined;
