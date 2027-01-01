@@ -18,6 +18,7 @@ const CONFIG_PROVIDER_IDS = Object.keys(QUOTA_PROVIDER_CATALOG).map((id) =>
  */
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { parse as parseJsonc } from "jsonc-parser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { QuotaSnapshot } from "../src/core/types.js";
@@ -387,21 +388,21 @@ describe("v6 surfaces on the quota snapshot", () => {
     // left; a row with a window is named by its length, one without by its label; an
     // over-quota row shows 0%. Each bar takes its level's theme color: plenty, getting low,
     // almost out.
-    // The RPC bridge still has to deliver the session tokens after the handler returns.
+    // The initial reply and later provider updates can reach the sidebar separately.
     const expanded = await waitForHost(() => {
       const tree = sidebar();
-      expect(words(tree)).toContain("Session 1.20K (300) in · 45 out");
+      expect(words(tree)).toEqual(
+        expect.arrayContaining([
+          "▼ Quota left",
+          "30d ████████████░░░░░░ 64% 2h 14m",
+          "Plan ███████████████░░░ 81%",
+          "5h ░░░░░░░░░░░░░░░░░░ 0% 2h 14m",
+          "Custom providers (Team) Provider e…",
+          "Session 1.20K (300) in · 45 out",
+        ]),
+      );
       return tree;
     });
-    expect(words(expanded)).toContain("30d ████████████░░░░░░ 64% 2h 14m");
-    expect(words(expanded)).toEqual(
-      expect.arrayContaining([
-        "▼ Quota left",
-        "Plan ███████████████░░░ 81%",
-        "5h ░░░░░░░░░░░░░░░░░░ 0% 2h 14m",
-        "Custom providers (Team) Provider e…",
-      ]),
-    );
     const barColor = (start: string) => {
       const text = findAll(expanded, (node) => node.type === "text").find((node) =>
         textLines(node)[0]?.trim().startsWith(start),
@@ -1035,9 +1036,16 @@ describe("v6 surfaces on the quota snapshot", () => {
       try {
         clickable(oldCommands(), "›").props.onMouseUp();
         await waitForHost(() => {
-          expect(reload.mock.settledResults[0]?.type).toBe("fulfilled");
+          const { settledResults } = reload.mock;
+          expect(settledResults.map((result) => result.type)).not.toContain("incomplete");
+          expect(settledResults.at(-1)).toMatchObject({
+            type: "fulfilled",
+            value: { values: { "system.oldCommands": expected === "on" } },
+          });
           expect(words(oldCommands())).toContain(expected);
         });
+        // Let the bridge deliver the reply and flipSwitch release its click guard.
+        await setImmediate();
       } finally {
         reload.mockRestore();
       }
