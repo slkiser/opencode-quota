@@ -390,11 +390,13 @@ async function resetExpiries(
   headers: Record<string, string>,
   secrets: (string | undefined)[],
   timeoutMs: number,
+  signal?: AbortSignal,
 ) {
   const reply = await requestJson("https://chatgpt.com/backend-api/wham/rate-limit-reset-credits", {
     headers,
     secrets,
     timeoutMs,
+    signal,
   });
   if (!reply.ok || !isRecord(reply.json) || !Array.isArray(reply.json.credits)) return [];
   const dates: string[] = [];
@@ -409,6 +411,7 @@ async function resetExpiries(
 
 export async function queryOpenAIQuota(options: {
   auth: OpenAIOAuthLogin;
+  signal?: AbortSignal;
   showResets?: boolean;
   requestTimeoutMs?: number;
   loginLabel?: string;
@@ -444,6 +447,7 @@ export async function queryOpenAIQuota(options: {
     headers,
     secrets,
     timeoutMs: options.requestTimeoutMs,
+    signal: options.signal,
   });
   if (!reply.ok) {
     const { failure } = reply;
@@ -460,7 +464,12 @@ export async function queryOpenAIQuota(options: {
     const result = parseUsageResponse(reply.json as OpenAIUsageResponse, options.showResets);
     const remaining = deadline - Date.now() - 100;
     if (result.success && result.resets?.count && remaining > 0) {
-      result.resets.expiries = await resetExpiries(headers, secrets, remaining).catch(() => []);
+      result.resets.expiries = await resetExpiries(
+        headers,
+        secrets,
+        remaining,
+        options.signal,
+      ).catch(() => []);
     }
     return result;
   } catch (err) {

@@ -293,13 +293,17 @@ export function cursorBilledRates(rawModelId: string | undefined, rates: CostBuc
   return { ...rates, cache_write: cacheWrite };
 }
 
-/** Ids may carry a provider prefix (`cursor/auto`); the last segment names the model. */
+/**
+ * Ids may carry a provider prefix (`cursor/auto`); the last segment names the model. A context
+ * size (`claude-opus-5-6@300k`) selects a window of the same model, so it is not part of the name.
+ */
 function cursorModelName(rawModelId: string): string {
   const trimmed = rawModelId.trim();
   const model = trimmed
     .slice(trimmed.lastIndexOf("/") + 1)
     .trim()
-    .toLowerCase();
+    .toLowerCase()
+    .replace(/@\d+[km]$/u, "");
   // Cursor's generated long-context Fast ids use the corresponding Fast price.
   if (model.startsWith("gpt-") || model.startsWith("claude-")) {
     return model.replace(/-1m-fast$/u, "-fast");

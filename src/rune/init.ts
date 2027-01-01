@@ -1,6 +1,12 @@
 import { createGuiQuota } from "../client/gui-bridge.js";
 import { en } from "../gui/i18n.js";
 import { surfaceSettings } from "../gui/surface-settings.js";
+import {
+  composerPillShows,
+  currentModelPick,
+  pickedGroups,
+  statusStripShows,
+} from "../gui/surfaces-model.js";
 import { isRecord } from "../lib/json-guards.js";
 import { createHostSignalFactory } from "../lib/signal.js";
 import { QUOTA_RPC_ID } from "../rpc.js";
@@ -12,19 +18,23 @@ import { createSessionCache, NAVIGATION_PREVIEW_MS } from "./session-cache.js";
 import { createSettingsPageState } from "./settings-state.js";
 import { registerSettings } from "./settings.js";
 import { createSideWidth } from "./side-width.js";
-import { addSurfaces, type Screen, createWindowToasts } from "./surfaces.js";
+import { addSurfaces, type IndicatorSurface, type Screen, createWindowToasts } from "./surfaces.js";
 
 const plugin: {
   defineWindow(setup: (ctx: RuneContext) => void): object;
 } = require("@opencode/plugin");
+
+type IndicatorSpace = { strip: boolean; composerPill: boolean };
+type RoutePreview = { sessionID: string; directory: string; space: IndicatorSpace };
+type PreviewSurface = IndicatorSurface | "panel";
 
 type WindowState =
   | { state: "offline" | "disposed" }
   | {
       state: "watching" | "unavailable";
       key: string;
-      server: string;
-      read(allowPreview?: boolean): Screen;
+      scope: Scope;
+      read(preview?: RoutePreview, surface?: PreviewSurface): Screen;
       stop(): void;
       offline(): void;
     };
@@ -81,34 +91,82 @@ export default plugin.defineWindow((ctx) => {
 
   const dialogEditors = createEditors(ctx, invalidate);
   const settingsEditors = createEditors(ctx, invalidate);
-  function current(props?: RuneProps, allowPreview = false) {
+  function indicatorSpace(screen: Screen): IndicatorSpace {
+    const { sessionID, settings, snapshot } = screen;
+    const now = Date.now();
+    return {
+      strip:
+        statusStripShows(settings, {
+          home: !sessionID,
+          panelOnScreen: !!sessionID && layout.PanelState("quota", sessionID) === "visible",
+        }) &&
+        (snapshot
+          ? pickedGroups(snapshot, settings, "statusLine", now).length > 0
+          : screen.state === "error" || screen.holdStrip === true),
+      composerPill:
+        composerPillShows(settings) &&
+        (screen.holdComposerPill === true ||
+          (snapshot !== undefined && currentModelPick(snapshot, settings, now) !== undefined)),
+    };
+  }
+
+  function current(props?: RuneProps, surface?: PreviewSurface) {
     if (windowState.state !== "watching" && windowState.state !== "unavailable") return;
     const session = sessions.Routed();
-    if (routeKey(session) !== windowState.key) return;
     if (props) {
       // Local slots may still call the window's own server "sidecar".
-      if (props.server !== undefined && targetServer(props.server) !== windowState.server) return;
+      if (props.server !== undefined && targetServer(props.server) !== windowState.scope.server)
+        return;
       if ((props.sessionId || undefined) !== session?.id) return;
       // Home and draft slots can name a selected project without a routed session.
       if (session && props.directory && props.directory !== session.directory) return;
     }
-    return windowState.read(allowPreview);
+    if (routeKey(session) === windowState.key) return windowState.read(undefined, surface);
+
+    // Rune can render the destination before it dispatches RoutedChanged. Keep the
+    // indicators in place and let the signal start the new watch outside rendering.
+    if (
+      !surface ||
+      surface === "panel" ||
+      !props?.sessionId ||
+      !session ||
+      windowState.state !== "watching" ||
+      windowState.scope.server !== targetServer(session.serverId)
+    )
+      return;
+    const previous = windowState.read();
+    if (!previous.sessionID) return;
+    return windowState.read({
+      sessionID: session.id,
+      directory: session.directory,
+      space: indicatorSpace(previous),
+    });
   }
 
-  // Give each route and connection its own watch lifetime, even between two sessions
-  // in one folder. A stopped client's pending promises can never publish to its successor.
+  function canHoldTitlePill(previous: Screen | undefined, serverKey: string) {
+    return (
+      previous?.server === serverKey &&
+      previous.state !== "error" &&
+      previous.settings.collapsed.show &&
+      (previous.state === "loading" ||
+        pickedGroups(previous.snapshot, previous.settings, "collapsed", Date.now()).length > 0)
+    );
+  }
+
+  // Give each route its own watch, even within a folder. A stopped client's pending
+  // replies cannot publish to the next watch.
   function connect(navigating = false) {
     if (windowState.state === "disposed") return;
     const session = sessions.Routed();
     const key = routeKey(session);
+    const old = windowState;
     const previous =
-      windowState.state === "watching" || windowState.state === "unavailable"
-        ? windowState.read()
-        : undefined;
+      old.state === "watching" || old.state === "unavailable" ? old.read() : undefined;
     const previousTab = previous && dialog.IsOpen("quota") ? previous.dialog.tab() : "limits";
-    if (windowState.state === "watching") windowState.stop();
+    if (old.state === "watching") old.stop();
     const serverKey = targetServer(session ? session.serverId : servers.Current());
     watchCacheEvents(serverKey);
+    if (!canHoldTitlePill(previous, serverKey)) surfaces.clearTitlePill();
     let scope: Scope = { server: serverKey };
     if (session && session.directory) {
       scope = { server: serverKey, directory: session.directory, sessionID: session.id };
@@ -123,6 +181,17 @@ export default plugin.defineWindow((ctx) => {
       if (directory) scope = { server: serverKey, directory };
     }
     const { directory, sessionID } = scope;
+    const chatTransition =
+      navigating &&
+      old.state === "watching" &&
+      sessionID &&
+      previous?.sessionID &&
+      old.scope.server === serverKey;
+    const heldSpace = chatTransition && previous ? indicatorSpace(previous) : undefined;
+    const pendingSettings =
+      previous?.server === serverKey && previous.directory === directory
+        ? previous.savedSettings
+        : undefined;
     const initial =
       !session &&
       directory &&
@@ -227,36 +296,69 @@ export default plugin.defineWindow((ctx) => {
       }
     }
 
-    function read(allowPreview = false): Screen {
+    function read(preview?: RoutePreview, surface?: PreviewSurface): Screen {
+      const shownSessionID = preview?.sessionID ?? sessionID;
       const live = offline ? undefined : (quota.snapshot(directory, sessionID) ?? pending);
-      const failure = offline ? undefined : quota.failure(directory);
-      const routed = sessions.Routed();
-      const preview =
-        allowPreview && !live && !offline && !failure && routed && Date.now() < previewUntil
+      // A folder event with no session doesn't confirm the new chat's model.
+      const liveSnapshot = preview || (heldSpace && !live?.sessionID) ? undefined : live;
+      const failure = offline || preview ? undefined : quota.failure(directory);
+      const now = Date.now();
+      const routed = surface && !preview && now < previewUntil ? sessions.Routed() : undefined;
+      const cached =
+        !liveSnapshot && !offline && !failure && routed
           ? sessionCache.preview(routed)?.snapshot
           : undefined;
-      const snapshot = live ?? preview;
+      const savedSettings =
+        !offline && (!preview || preview.directory === directory)
+          ? (live?.settings ?? (liveSnapshot ? undefined : (cached?.settings ?? pendingSettings)))
+          : undefined;
+      const settings = surfaceSettings(
+        { settings: savedSettings },
+        preview ? undefined : preferences.preview(),
+      );
+      const space = preview?.space ?? heldSpace;
+      // If the cache has no quota for a held indicator, keep its loading placeholder
+      // until the new session's snapshot confirms what to show.
+      const missesHeldIndicator =
+        cached &&
+        ((surface === "composer" &&
+          space?.composerPill &&
+          !currentModelPick(cached, settings, now)) ||
+          (surface === "strip" &&
+            space?.strip &&
+            pickedGroups(cached, settings, "statusLine", now).length === 0));
+      const snapshot = liveSnapshot ?? (missesHeldIndicator ? undefined : cached);
       const common = {
         ...scope,
         key,
+        directory: preview?.directory ?? directory,
+        sessionID: shownSessionID,
         preferences,
         dialog: quotaDialog,
-        settings: surfaceSettings(snapshot, preferences.preview()),
+        settings,
+        savedSettings,
+        holdComposerPill: space?.composerPill && !offline && !failure && !snapshot,
         testToast(description: string, seconds: number) {
           if (active() && !offline) toasts.test(description, seconds);
         },
-        page,
+        page: preview ? 0 : page,
         move,
         refresh,
         activity,
-        version: JSON.stringify([key, version, theme.Current().id, preview?.revision]),
+        version: JSON.stringify([
+          key,
+          shownSessionID,
+          version,
+          theme.Current().id,
+          snapshot === cached ? cached?.revision : undefined,
+        ]),
         open(tab?: "limits" | "cost" | "tokens") {
           if (!active()) return;
           quotaDialog.ask(tab === "cost" || tab === "tokens" ? tab : "limits");
           dialog.Open("quota");
         },
         paged(next: number) {
-          nextPage = next;
+          if (!preview) nextPage = next;
         },
       };
       if (offline) return { ...common, state: "error", snapshot, message: en["window.offline"] };
@@ -271,14 +373,20 @@ export default plugin.defineWindow((ctx) => {
               : en["window.error"].replace("{{message}}", failure.message),
         };
       if (snapshot) return { ...common, state: "ready", snapshot };
-      return { ...common, state: "loading", message: en["window.loading"] };
+      return {
+        ...common,
+        state: "loading",
+        message: en["window.loading"],
+        holdStrip: space?.strip,
+      };
     }
 
     let stopped = false;
+    let unwatch: (() => void) | undefined;
     const watch: WindowState = {
       state: "watching",
       key,
-      server: serverKey,
+      scope,
       read,
       offline() {
         offline = true;
@@ -287,7 +395,7 @@ export default plugin.defineWindow((ctx) => {
         if (stopped) return;
         stopped = true;
         side.cancel();
-        unwatch();
+        unwatch?.();
         stopTurns();
         toasts.clearActive();
         dialogEditors.detach();
@@ -297,7 +405,12 @@ export default plugin.defineWindow((ctx) => {
       },
     };
     windowState = watch;
-    const unwatch = quota.watch(directory, sessionID);
+    unwatch = quota.watch(directory, sessionID);
+    // A synchronous disconnect can stop the watch before registration returns.
+    if (stopped) {
+      unwatch();
+      return;
+    }
     if (previousTab !== "limits") quotaDialog.ask(previousTab);
     invalidate();
   }
@@ -306,6 +419,22 @@ export default plugin.defineWindow((ctx) => {
     if (windowState.state !== "watching" && windowState.state !== "unavailable") return;
     if (windowState.key !== routeKey(sessions.Routed())) connect(true);
   }
+
+  const desktop = {
+    ctx,
+    layout,
+    current,
+    indicators: (props: RuneProps, surface: IndicatorSurface) => current(props, surface),
+    quotaSurface: (props: RuneProps) => current(props, "panel"),
+    holdTitlePill() {
+      if (windowState.state !== "watching") return false;
+      const session = sessions.Routed();
+      const target = targetServer(session ? session.serverId : servers.Current());
+      return canHoldTitlePill(windowState.read(), target);
+    },
+  };
+  const surfaces = addSurfaces(desktop, side);
+  contributions.push(...surfaces.items, registerSettings(desktop, settingsEditors));
 
   const connections = [
     sessions.RoutedChanged.Connect(route),
@@ -322,9 +451,10 @@ export default plugin.defineWindow((ctx) => {
         return;
       }
       if (windowState.state !== "watching" && windowState.state !== "unavailable") return;
-      if (windowState.key !== routeKey(session) || windowState.server !== target) return;
+      if (windowState.key !== routeKey(session) || windowState.scope.server !== target) return;
       sessionCache.reset();
       if (windowState.state === "watching") windowState.stop();
+      surfaces.clearTitlePill();
       if (target === "local") {
         // Keep the existing local disconnect behaviour: hide the surfaces.
         windowState = { state: "offline" };
@@ -350,11 +480,4 @@ export default plugin.defineWindow((ctx) => {
     }),
   ];
   connect();
-  const desktop = {
-    ctx,
-    layout,
-    current,
-    quotaSurface: (props: RuneProps) => current(props, true),
-  };
-  contributions.push(...addSurfaces(desktop, side), registerSettings(desktop, settingsEditors));
 });

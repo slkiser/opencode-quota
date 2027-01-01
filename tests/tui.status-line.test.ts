@@ -142,7 +142,11 @@ describe("StatusLine", () => {
     revision: 1,
   };
 
-  async function render(above = false, width = 0) {
+  async function render(
+    above = false,
+    width = 0,
+    snapshot: () => QuotaSnapshot | undefined = () => SNAPSHOT,
+  ) {
     const settings = defaultSettings();
     settings.statusLine.width = width;
     const { StatusLine } = await import("../src/tui/status-line.tsx");
@@ -150,7 +154,7 @@ describe("StatusLine", () => {
       theme: () => THEME,
       display: () => settings,
       editing: { marked: () => undefined, measureSurface: vi.fn() },
-      quota: { watch: () => () => {}, snapshot: () => SNAPSHOT },
+      quota: { watch: () => () => {}, snapshot },
     } as unknown as SurfaceHost;
     const box = StatusLine({
       host,
@@ -183,6 +187,19 @@ describe("StatusLine", () => {
     expect(statusLineWidth(input, "numbers")).toBeGreaterThan(TERMINAL_WIDTH / 3);
     // Until OpenCode measures the row: a third of the terminal's width.
     expect(box.props.flexBasis).toBe(Math.floor(TERMINAL_WIDTH / 3));
+  });
+
+  it("keeps a visible status line until the destination chat's snapshot arrives", async () => {
+    const pending = await render(false, 0, () => undefined);
+    const ready = await render();
+    const loading = (box: Node) =>
+      findAll(
+        box,
+        (node) => "when" in node.props && textLines(node.props.children).includes("Loading quota…"),
+      )[0]?.props.when;
+    expect(loading(pending.box)).toBe(true);
+    expect(pending.box.props.flexBasis).toBe("Loading quota…".length + 1);
+    expect(loading(ready.box)).toBe(false);
   });
 
   it("shows the +N marker when no provider fits", async () => {

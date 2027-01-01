@@ -22,6 +22,7 @@ import {
   runAlibabaTokenPlanProcess,
   USAGE_SPAWN_KINDS,
 } from "../src/lib/alibaba.js";
+import { providerSignal } from "../src/lib/provider-runner.js";
 
 /** The Token Plan usage check as the provider runs it: the real spawn, then the real parser. */
 async function queryTokenPlanUsage(options: {
@@ -1496,9 +1497,9 @@ process.stdin.on("end", () => {
     expect(vi.mocked(spawn).mock.calls[0]?.[2]).toMatchObject({ windowsHide: true });
   });
 
-  it.runIf(process.platform !== "win32")(
-    "runner kills a POSIX child process group after the 250ms grace",
-    async () => {
+  it.runIf(process.platform !== "win32").each(["CLI", "store"])(
+    "runner kills a POSIX child process group after the 250ms grace on %s timeout",
+    async (deadline) => {
       const bin = await makeDir();
       const readySeen = path.join(bin, "ready.flag");
       const termSeen = path.join(bin, "term.flag");
@@ -1516,11 +1517,12 @@ setInterval(() => {}, 30000);
       const kill = vi.spyOn(process, "kill");
       let child: ChildProcess | undefined;
       try {
-        const running = runAlibabaTokenPlanProcess(
-          spawnRequest(process.execPath, {
-            args: [
-              "-e",
-              `const fs = require("node:fs");
+        const start = () =>
+          runAlibabaTokenPlanProcess(
+            spawnRequest(process.execPath, {
+              args: [
+                "-e",
+                `const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 process.on("SIGTERM", () => {
   fs.writeFileSync(${JSON.stringify(termSeen)}, "term");
@@ -1531,18 +1533,21 @@ spawn(process.execPath, ["-e", ${JSON.stringify(grandchild)}], {
 });
 setInterval(() => {}, 30000);
 `,
-            ],
-            timeoutMs,
-            cwd,
-          }),
-        );
+              ],
+              timeoutMs: deadline === "CLI" ? timeoutMs : 30_000,
+              cwd,
+            }),
+          );
+        const controller = new AbortController();
+        const running = deadline === "CLI" ? start() : providerSignal.run(controller.signal, start);
         child = vi.mocked(spawn).mock.results.at(-1)?.value;
         const pid = child?.pid;
         if (pid === undefined) throw new Error("Child process did not start");
         await waitForFile(readySeen);
         vi.advanceTimersByTime(timeoutMs - 1);
         expect(kill).not.toHaveBeenCalled();
-        vi.advanceTimersByTime(1);
+        if (deadline === "CLI") vi.advanceTimersByTime(1);
+        else controller.abort();
         await Promise.all([waitForFile(termSeen), waitForFile(grandchildTerm)]);
         vi.advanceTimersByTime(KILL_GRACE_MS - 1);
         expect(kill.mock.calls).toEqual([[-pid, "SIGTERM"]]);

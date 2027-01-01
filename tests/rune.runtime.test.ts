@@ -114,7 +114,11 @@ describe("shipped Rune window in a restricted VM", () => {
     h.call("snapshot").finish(cacheable("Previous check"));
     await settle();
     h.route(otherChat);
-    expect(h.composer.show({ ...props, sessionId: otherChat.id })).toBeNull();
+    expect(h.composer.show({ ...props, sessionId: otherChat.id })?.label).toBe("Quota…");
+    h.call("snapshot").finish({ ...answer("Other chat"), sessionID: otherChat.id, generation: 0 });
+    await settle();
+    const titlebar = h.title.show();
+    expect(titlebar?.label).toContain("Other chat");
     h.route(savedChat);
     const reply = h.call("snapshot");
     expect(reply.input).toEqual({ sessionID: savedChat.id });
@@ -122,13 +126,15 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(JSON.stringify(h.render())).not.toContain("1.20K");
     expect(JSON.stringify(h.strip())).toContain("Previous check");
     expect(h.composer.show(props)?.label).toContain("Previous check");
-    expect(h.title.show()).toBeNull();
+    expect(h.title.show()).toEqual(titlebar);
     expect(JSON.stringify(h.status())).not.toContain("Previous check");
     await vi.advanceTimersByTimeAsync(499);
     expect(JSON.stringify(h.render())).toContain("Previous check");
     await vi.advanceTimersByTimeAsync(1);
     expect(JSON.stringify(h.render())).toContain("Asking the server");
-    expect(h.composer.show(props)).toBeNull();
+    expect(h.composer.show(props)?.label).toBe("Quota…");
+    expect(JSON.stringify(h.strip())).toContain("Asking the server");
+    expect(h.title.show()).toEqual(titlebar);
     reply.finish({
       ...answer("Uncacheable live reply", 2),
       sessionID: savedChat.id,
@@ -156,7 +162,9 @@ describe("shipped Rune window in a restricted VM", () => {
     h.route(destination);
     const slot = { ...props, directory: destination.directory, server: destination.serverId };
     expect(JSON.stringify(h.render(slot))).toContain("Asking the server");
-    expect(h.composer.show(slot)).toBeNull();
+    if (destination.serverId === savedChat.serverId)
+      expect(h.composer.show(slot)?.label).toBe("Quota…");
+    else expect(h.composer.show(slot)).toBeNull();
     h.dispose();
   });
 
@@ -185,8 +193,34 @@ describe("shipped Rune window in a restricted VM", () => {
     h.route(savedChat);
     expect(h.composer.show(props)?.title).toContain("Before reset");
     await vi.advanceTimersByTimeAsync(200);
-    expect(h.composer.show(props)).toBeNull();
+    expect(h.composer.show(props)?.label).toBe("Quota…");
     expect(JSON.stringify(h.render())).toContain("Asking the server");
+    h.dispose();
+  });
+
+  it("holds the current-model indicators if the cached snapshot has no quota for them", async () => {
+    const h = host(savedChat);
+    const withoutModelQuota = cacheable("Other model's quota");
+    withoutModelQuota.settings!.values["words.onlyCurrentModel"] = true;
+    withoutModelQuota.currentModelProviderIds = [];
+    h.call("snapshot").finish(withoutModelQuota);
+    await settle();
+
+    h.route(otherChat);
+    h.call("snapshot").finish({ ...answer("Other chat"), sessionID: otherChat.id, generation: 0 });
+    await settle();
+    const height = h.strip({ ...props, sessionId: otherChat.id })?.h;
+    expect(height).toBeGreaterThan(0);
+
+    h.route(savedChat);
+    expect(JSON.stringify(h.render())).not.toContain("Asking the server");
+    expect(h.composer.show(props)?.label).toBe("Quota…");
+    expect(h.strip()?.h).toBe(height);
+    expect(JSON.stringify(h.strip())).toContain("Asking the server");
+    h.call("snapshot").finish({ ...withoutModelQuota, revision: 2 });
+    await settle();
+    expect(h.composer.show(props)).toBeNull();
+    expect(h.strip()).toBeNull();
     h.dispose();
   });
 
@@ -200,12 +234,12 @@ describe("shipped Rune window in a restricted VM", () => {
       eventLocation: { directory: "/one" },
     });
     h.route(savedChat);
-    expect(h.composer.show(props)).toBeNull();
+    expect(h.composer.show(props)?.label).toBe("Quota…");
     h.call("snapshot").finish(cacheable("Late old server", 10));
     await settle();
     h.route(otherChat);
     h.route(savedChat);
-    expect(h.composer.show(props)).toBeNull();
+    expect(h.composer.show(props)?.label).toBe("Quota…");
     h.dispose();
   });
 
@@ -219,18 +253,18 @@ describe("shipped Rune window in a restricted VM", () => {
       h.route(savedChat);
       expect(h.composer.show(props)?.title).toContain("First login");
       h.emit(event, {});
-      expect(h.composer.show(props)).toBeNull();
+      expect(h.composer.show(props)?.label).toBe("Quota…");
       h.call("snapshot").finish(cacheable("Old pending reply", 2));
       await settle();
       h.route(otherChat);
       h.route(savedChat);
-      expect(h.composer.show(props)).toBeNull();
+      expect(h.composer.show(props)?.label).toBe("Quota…");
       // A call started after the event can still reach the old generation.
       h.call("snapshot").finish(cacheable("Old store generation", 3));
       await settle();
       h.route(otherChat);
       h.route(savedChat);
-      expect(h.composer.show(props)).toBeNull();
+      expect(h.composer.show(props)?.label).toBe("Quota…");
       h.call("snapshot").finish(cacheable("New login", 4, 1));
       await settle();
       h.route(otherChat);
@@ -430,7 +464,12 @@ describe("shipped Rune window in a restricted VM", () => {
     h.calls[0].finish(answer("Local"));
     await settle();
     expect(JSON.stringify(h.strip(props))).toContain("Local");
-    h.route(remoteSession);
+    expect(h.title.show()?.label).toContain("Local");
+    h.route(remoteSession, () => {
+      expect(h.title.show()).toBeNull();
+      expect(h.strip(remoteProps)).toBeNull();
+      expect(h.composer.show(remoteProps)).toBeNull();
+    });
     expect(h.calls[1]).toMatchObject({
       method: "snapshot",
       input: { sessionID: "a" },
@@ -461,7 +500,9 @@ describe("shipped Rune window in a restricted VM", () => {
       expect(JSON.stringify(surface)).toContain("Remote");
       expect(JSON.stringify(surface)).not.toContain("Local");
     }
-    h.route(first);
+    h.route(first, () => {
+      expect(h.title.show()).toBeNull();
+    });
     expect(h.calls[2]).toMatchObject({
       method: "snapshot",
       input: { sessionID: "a" },
@@ -480,6 +521,208 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(h.title.show()?.label).toContain("Local again");
     h.dispose();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("shows no titlebar pill before the first snapshot", () => {
+    const h = host();
+    expect(h.title.show()).toBeNull();
+    h.dispose();
+  });
+
+  it.each([null, { ...first, id: "b" }])(
+    "hides the titlebar pill when a same-folder load fails for %j",
+    async (route) => {
+      const h = host();
+      h.calls[0].finish(answer("Orchid"));
+      await settle();
+      const pill = h.title.show();
+      expect(pill?.label).toContain("Orchid");
+      h.route(route, () => {
+        expect(h.title.show()).toBe(pill);
+      });
+      expect(h.title.show()).toEqual(pill);
+      h.call("snapshot").fail("disconnected");
+      await settle();
+      expect(h.title.show()).toBeNull();
+      h.route({ ...first, id: "c" });
+      expect(h.title.show()).toBeNull();
+      h.dispose();
+    },
+  );
+
+  it.each(["disabled", "empty", "offline"])(
+    "forgets the titlebar pill after it goes %s",
+    async (reason) => {
+      const h = host();
+      h.calls[0].finish(answer("Orchid"));
+      await settle();
+      expect(h.title.show()?.label).toContain("Orchid");
+      if (reason === "offline") {
+        h.connected.emit(false);
+        expect(h.title.show()).toBeNull();
+        h.connected.emit(true);
+      } else {
+        h.route({ ...first, id: "b" });
+        const next = answer("Pear", 2, { "collapsed.show": reason !== "disabled" });
+        if (reason === "empty") next.providers = [];
+        h.call("snapshot").finish({ ...next, sessionID: "b" });
+        await settle();
+        expect(h.title.show()).toBeNull();
+        h.route({ ...first, id: "c", directory: "/two" });
+      }
+      expect(h.title.show()).toBeNull();
+      h.dispose();
+    },
+  );
+
+  it.each(["error", "disabled", "empty"])(
+    "forgets the pill when leaving a %s screen before the titlebar renders",
+    async (reason) => {
+      const h = host();
+      h.calls[0].finish(answer("Orchid"));
+      await settle();
+      expect(h.title.show()?.label).toContain("Orchid");
+      h.route({ ...first, id: "b" });
+      if (reason === "error") h.call("snapshot").fail("disconnected");
+      else {
+        const next = answer("Pear", 2, { "collapsed.show": reason !== "disabled" });
+        if (reason === "empty") next.providers = [];
+        h.call("snapshot").finish({ ...next, sessionID: "b" });
+      }
+      await settle();
+      h.route({ ...first, id: "c", directory: "/two" });
+      expect(h.title.show()).toBeNull();
+      h.dispose();
+    },
+  );
+
+  it("drops the previous session's pending settings once a remote snapshot arrives", async () => {
+    const session = { ...first, serverId: "ssh:remote" };
+    const h = host(session, session.serverId);
+    h.calls[0].finish(answer("Orchid", 1, { "sidebar.show": false }));
+    await settle();
+    h.route({ ...session, id: "b" });
+    expect(h.panel.enabled("b")).toBe(false);
+    h.call("snapshot").finish({ ...answer("Pear", 2), sessionID: "b" });
+    await settle();
+    expect(h.panel.enabled("b")).toBe(true);
+    expect(h.title.show()?.label).toContain("Pear");
+    h.connected.emit(false);
+    expect(h.title.show()).toBeNull();
+    expect(h.panel.enabled("b")).toBe(true);
+    h.connected.emit(true);
+    expect(h.title.show()).toBeNull();
+    h.dispose();
+  });
+
+  it("uses saved settings while the next session loads after an unsaved preview", async () => {
+    const h = await studio();
+    keyed(h.page(), "sidebar.show").onChange!({ checked: false });
+    expect(h.panel.enabled(first.id)).toBe(false);
+    h.route({ ...first, id: "b" });
+    expect(h.panel.enabled("b")).toBe(true);
+    h.dispose();
+  });
+
+  it("holds the titlebar but clears the previous session's composer model", async () => {
+    const initial = {
+      ...answer("Orchid", 1, { "words.onlyCurrentModel": true }),
+      sessionID: first.id,
+      sessionTokens: { input: 987000, cachedInput: 0, output: 123000 },
+      currentModelProviderIds: ["openai"],
+    };
+    initial.providers.push(
+      providerSnapshot(
+        "xai",
+        "GrokOther",
+        [quotaRow("xai.week", { label: "Weekly", window: "week", percentRemaining: 50 })],
+        { checkedAtMs: Date.now() },
+      ),
+    );
+    const h = host();
+    h.calls[0].finish(initial);
+    await settle();
+    const next = { sessionId: "b", directory: first.directory };
+    const title = h.title.show();
+    const composer = h.composer.show(props);
+    expect(title?.label).toContain("Orchid");
+    expect(title?.label).not.toContain("GrokOther");
+    expect(composer?.label).toContain("74%");
+    expect(JSON.stringify(h.render(props))).toContain("987K in");
+
+    h.route({ ...first, id: next.sessionId }, () => {
+      expect(h.title.show()).toBe(title);
+    });
+    for (const _tick of [0, 1]) {
+      expect(h.title.show()).toEqual(title);
+      expect(h.composer.show(next)?.label).toBe("Quota…");
+      expect(h.panel.enabled(next.sessionId)).toBe(true);
+      expect(JSON.stringify(h.render(next))).not.toContain("987K in");
+      await settle();
+    }
+
+    h.call("snapshot").finish({ ...answer("Pear", 2), sessionID: next.sessionId });
+    await settle();
+    expect(h.composer.show(next)?.title).toContain("Pear");
+    expect(h.title.show()?.label).toContain("Pear");
+    expect(h.title.show()?.label).not.toContain("Orchid");
+
+    // A different folder holds the last pill unchanged until its own label arrives.
+    const pearPill = h.title.show();
+    h.route({ ...first, id: "c", directory: "/two" });
+    expect(h.title.show()).toEqual(pearPill);
+    h.call("snapshot").finish({ ...answer("Plum", 1), sessionID: "c" });
+    await settle();
+    expect(h.title.show()?.label).toContain("Plum");
+    h.dispose();
+  });
+
+  it("does not flip a disabled panel icon on from default settings between sessions", async () => {
+    const h = host();
+    h.calls[0].finish(answer("Orchid", 1, { "sidebar.show": false, "collapsed.show": true }));
+    await settle();
+    expect(h.panel.enabled(first.id)).toBe(false);
+    expect(h.title.show()?.label).toContain("Orchid");
+
+    h.route({ ...first, id: "b" });
+    expect(h.panel.enabled("b")).toBe(false);
+    expect(h.title.show()).not.toBeNull();
+    await settle();
+    expect(h.panel.enabled("b")).toBe(false);
+
+    h.call("snapshot").finish({
+      ...answer("Orchid", 2, { "sidebar.show": false }),
+      sessionID: "b",
+    });
+    await settle();
+    expect(h.panel.enabled("b")).toBe(false);
+    h.dispose();
+  });
+
+  it("keeps a warning icon while the next folder loads", async () => {
+    const h = host();
+    h.calls[0].finish({
+      ...answer("Tight", 1),
+      providers: [
+        providerSnapshot(
+          "openai",
+          "Tight",
+          [quotaRow("openai.week", { label: "Weekly", window: "week", percentRemaining: 4 })],
+          { checkedAtMs: Date.now() },
+        ),
+      ],
+    });
+    await settle();
+    const pill = h.title.show();
+    expect(pill?.icon).toBe("warning");
+
+    h.route({ ...first, id: "b", directory: "/two" });
+    expect(h.title.show()).toEqual(pill);
+    h.call("snapshot").finish({ ...answer("Plenty", 1), sessionID: "b" });
+    await settle();
+    expect(h.title.show()?.icon).toBe("window-analytics");
+    expect(h.title.show()?.label).toContain("Plenty");
+    h.dispose();
   });
 
   it("isolates the same folder path on two servers and ignores events from the other", async () => {
@@ -587,6 +830,128 @@ describe("shipped Rune window in a restricted VM", () => {
       h.dispose();
     },
   );
+
+  it("reserves indicator space without showing another chat's quota in the same folder", async () => {
+    const h = host();
+    const settings = { "sidebar.sessionTokens": true };
+    const tokenTotal = "1.20K in · 3.10K out";
+    h.calls[0].finish({ ...answer("Shared", 1, settings), sessionID: "a" });
+    await settle();
+    const height = h.strip(props)?.h;
+    expect(height).toBeGreaterThan(0);
+    expect(JSON.stringify(h.render(props))).toContain(tokenTotal);
+
+    const next = { ...props, sessionId: "b" };
+    const expectLoading = (slot: typeof props, previous: string) => {
+      const strip = h.strip(slot);
+      expect(strip?.h).toBe(height);
+      expect(JSON.stringify(strip)).toContain("Asking the server");
+      expect(JSON.stringify(strip)).not.toContain(previous);
+      expect(h.composer.show(slot)?.label).toBe("Quota…");
+    };
+    h.route({ ...first, id: "b" }, () => {
+      // Desktop can render the new route before polling the RoutedChanged signal.
+      expect(h.calls).toHaveLength(1);
+      expect(h.strip(props)).toBeNull();
+      expect(h.composer.show(props)).toBeNull();
+      expectLoading(next, "Shared");
+    });
+    expect(h.calls[1]).toMatchObject({
+      method: "snapshot",
+      input: { sessionID: "b" },
+      options: { server: "local", directory: "/one" },
+    });
+    expect(h.strip(props)).toBeNull();
+    expectLoading(next, "Shared");
+    expect(JSON.stringify(h.render(next))).not.toContain(tokenTotal);
+
+    h.emit(changed, {
+      snapshot: answer("Folder event", 2, settings),
+      eventLocation: { directory: "/one" },
+    });
+    await vi.advanceTimersByTimeAsync(650);
+    expectLoading(next, "Folder event");
+    expect(JSON.stringify(h.render(next))).not.toContain("Folder event");
+
+    h.calls[1].finish({ ...answer("Updated", 3, settings), sessionID: "b" });
+    await settle();
+    expect(JSON.stringify(h.strip(next))).toContain("Updated");
+    expect(h.composer.show(next)?.label).toContain("Updated");
+
+    h.route(first, () => expectLoading(props, "Updated"));
+    expectLoading(props, "Updated");
+    expect(h.calls[2].input).toEqual({ sessionID: "a" });
+    h.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps saved same-folder visibility settings only until the new snapshot arrives", async () => {
+    const h = host();
+    h.calls[0].finish(
+      answer("First", 1, { "sidebar.show": false, "statusLine.composerPill": false }),
+    );
+    await settle();
+
+    const next = { ...props, sessionId: "b" };
+    h.route({ ...first, id: "b" });
+    expect(h.panel.enabled("b")).toBe(false);
+    expect(h.composer.show(next)).toBeNull();
+    expect(JSON.stringify(h.strip(next))).toContain("Asking the server");
+    const snapshot = answer("Second", 2);
+    delete snapshot.settings;
+    h.calls[1].finish(snapshot);
+    await settle();
+    expect(h.panel.enabled("b")).toBe(true);
+    expect(h.composer.show(next)?.title).toContain("Second");
+    h.dispose();
+  });
+
+  it("removes the composer loading pill when the new chat has no quota for its model", async () => {
+    const h = host();
+    h.calls[0].finish(answer("Shared"));
+    await settle();
+    h.route({ ...first, id: "b" });
+    const next = { ...props, sessionId: "b" };
+    expect(h.composer.show(next)?.label).toBe("Quota…");
+
+    h.calls[1].finish({ ...answer("Shared", 2), currentModelProviderIds: undefined });
+    await settle();
+    expect(h.composer.show(next)).toBeNull();
+    expect(JSON.stringify(h.strip(next))).toContain("Shared");
+    h.dispose();
+  });
+
+  it("keeps the strip height and composer pill while a chat in another folder loads", async () => {
+    const h = host();
+    h.calls[0].finish({ ...answer("First folder"), sessionID: "a" });
+    await settle();
+    const height = h.strip(props)?.h;
+    expect(height).toBeGreaterThan(0);
+    const session = { ...first, id: "b", directory: "/two" };
+    const slot = { sessionId: session.id, directory: session.directory };
+    const checkLoading = () => {
+      const strip = h.strip(slot);
+      expect(strip?.h).toBe(height);
+      expect(JSON.stringify(strip)).toContain("Asking the server");
+      expect(JSON.stringify(strip)).not.toContain("First folder");
+      expect(h.composer.show(slot)?.label).toBe("Quota…");
+    };
+    h.route(session, checkLoading);
+    await vi.advanceTimersByTimeAsync(500);
+    checkLoading();
+    expect(h.calls[1]).toMatchObject({
+      method: "snapshot",
+      input: { sessionID: "b" },
+      options: { server: "local", directory: "/two" },
+    });
+
+    h.calls[1].finish({ ...answer("Second folder"), sessionID: "b" });
+    await settle();
+    expect(h.strip(slot)?.h).toBe(height);
+    expect(JSON.stringify(h.strip(slot))).toContain("Second folder");
+    expect(h.composer.show(slot)?.title).toContain("Second folder");
+    h.dispose();
+  });
 
   it("resets the revision on reconnect and ignores the old connection's failure", async () => {
     const h = host();
@@ -1073,8 +1438,9 @@ describe("shipped Rune window in a restricted VM", () => {
     app.call("snapshot").finish(answer("Updated local", 3));
     await settle();
     expect(named(app.page(), "Updated local")).toBeDefined();
+    const beforeTitlePill = app.title.show();
     app.route({ ...first, id: "next", directory: "/two" });
-    expect(app.title.show()).toBeNull();
+    expect(app.title.show()).toEqual(beforeTitlePill);
     expect(app.call("snapshot").options).toMatchObject({ directory: "/two" });
     app.dispose();
   });
@@ -1421,6 +1787,12 @@ async function loaded(snapshot: QuotaSnapshot) {
   h.calls[0].finish(snapshot);
   await settle();
   return h;
+}
+
+function cardRows(tree: Tree) {
+  return tree.children![1].children!.filter(
+    (node) => node.kind === "row" && node.align === "start",
+  );
 }
 
 describe("native Rune quota layouts", () => {
@@ -1788,11 +2160,44 @@ describe("native Rune quota layouts", () => {
     h.dispose();
   });
 
+  it.each([3, 4])("alternates %i Limits cards between independent stacks", async (count) => {
+    const snapshot = comparison();
+    for (const name of ["Poppy", "Rose"].slice(0, count - 2)) {
+      snapshot.providers.push(providerSnapshot(name, name, [quotaRow(name + ".week")]));
+    }
+    const h = await loaded(snapshot);
+    h.strip({ ...props, width: 1280 });
+    const rows = cardRows(h.status());
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    expect(row).toMatchObject({ kind: "row", w: "full", gap: 12, align: "start" });
+    expect(row.children).toHaveLength(2);
+    for (const stack of row.children!) {
+      expect(stack).toMatchObject({ kind: "col", w: 418, gap: 12, shrink: true, minW: 0 });
+    }
+    const headings = row.children!.map((stack) =>
+      stack.children!.map((card) => card.children![0].children![0].text),
+    );
+    expect(headings).toEqual([
+      ["OpenAI/Codex", "Poppy"],
+      count === 4 ? ["Orchid", "Rose"] : ["Orchid"],
+    ]);
+    h.dispose();
+  });
+
+  it("keeps a single Limits card full width even in a wide dialog", async () => {
+    const h = await loaded(answer("Orchid"));
+    h.strip({ ...props, width: 1280 });
+    const [row] = cardRows(h.status());
+    expect(row).toMatchObject({ kind: "row", children: [{ w: 848, pt: 12 }] });
+    expect(named(row, "Orchid")).toBeDefined();
+    h.dispose();
+  });
+
   it("fits two Limits cards or stacks them, with totals, checked ages, native dates, a key and refresh progress", async () => {
     const snapshot = comparison({ "colors.warningBelow": 44, "colors.lowBelow": 15 });
     const h = await loaded(snapshot);
     expect(h.dialog.size).toBe("x-large");
-    const cardRows = (tree: Tree) => nodes(tree).filter((node) => node.children?.[0]?.pt === 12);
     expect(cardRows(h.status())).toHaveLength(2);
     h.strip({ ...props, width: 1280 });
     const tree = h.status();
@@ -1802,10 +2207,9 @@ describe("native Rune quota layouts", () => {
     expect(tree.children![1].children![0]).toMatchObject({ w: "full", py: 8 });
     for (const text of ["Input 1.20K", "Cached 0", "Output 3.10K"])
       expect(named(tree, text)).toMatchObject({ tabular: true });
-    const rows = cardRows(tree);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].children).toHaveLength(2);
-    const card = rows[0].children![0];
+    const stacks = cardRows(tree)[0].children!;
+    expect(stacks).toMatchObject([{ kind: "col" }, { kind: "col" }]);
+    const card = stacks[0].children![0];
     expect(card).toMatchObject({
       w: 418,
       px: 14,
@@ -1823,7 +2227,7 @@ describe("native Rune quota layouts", () => {
     expect(nodes(card).some((node) => node.text?.includes("resets in 3h · monthDayTime"))).toBe(
       true,
     );
-    expect(named(rows[0].children![1], "no reset time")).toBeDefined();
+    expect(named(stacks[1], "no reset time")).toBeDefined();
     const [first, second] = tracks(card, 8);
     expect(first.w).toEqual(second.w);
     expect(first.children![1]).toMatchObject({
@@ -1843,7 +2247,11 @@ describe("native Rune quota layouts", () => {
         .join(" "),
     ).not.toMatch(/Cost|Tokens/u);
     h.strip({ ...props, width: 640 });
-    expect(cardRows(h.status())).toHaveLength(2);
+    const narrow = cardRows(h.status());
+    expect(narrow).toHaveLength(2);
+    expect(named(narrow[0], "OpenAI/Codex")).toBeDefined();
+    expect(named(narrow[1], "Orchid")).toBeDefined();
+    for (const row of narrow) expect(row.children).toMatchObject([{ kind: "col", pt: 12 }]);
     const refresh = named(tree, "Refresh");
     expect(refresh).toMatchObject({ size: "small", variant: "neutral", loading: false });
     refresh.onPress!();
@@ -1863,9 +2271,7 @@ it("refreshes the open dialog on every width transition even with the strip hidd
   for (const width of [1280, 640, 1280]) {
     expect(h.strip({ ...props, width })).toBeNull();
     expect(h.strip({ ...props, width })).toBeNull();
-    expect(nodes(h.status()).filter((node) => node.children?.[0]?.pt === 12)).toHaveLength(
-      width === 640 ? 2 : 1,
-    );
+    expect(cardRows(h.status())).toHaveLength(width === 640 ? 2 : 1);
   }
   expect(h.refreshDialog).toHaveBeenCalledTimes(3);
   h.dispose();

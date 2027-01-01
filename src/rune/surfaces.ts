@@ -17,7 +17,7 @@ import { listenForTurns } from "../tui/turn-events.js";
 import { columnsOf, sliceColumns, truncateColumns } from "../view/columns.js";
 import { toastSentences } from "../view/text.js";
 import type { QuotaDialog } from "./dialog.js";
-import type { RuneProps, RuneServices, RuneContext } from "./host-types.js";
+import type { RunePill, RuneProps, RuneServices, RuneContext } from "./host-types.js";
 import { addPanel } from "./panel.js";
 import { details } from "./rows.js";
 import { targetServer, type Scope, type localEvents } from "./rpc-transport.js";
@@ -29,6 +29,8 @@ export type Screen = Scope & {
   key: string;
   version: string;
   settings: SurfaceSettings;
+  savedSettings?: QuotaSnapshot["settings"];
+  holdComposerPill?: boolean;
   preferences: SettingsState;
   dialog: QuotaDialog;
   page: number;
@@ -39,16 +41,20 @@ export type Screen = Scope & {
   testToast(description: string, seconds: number): void;
   activity: "idle" | "refreshing";
 } & (
-    | { state: "loading"; message: string; snapshot?: undefined }
+    | { state: "loading"; message: string; snapshot?: undefined; holdStrip?: boolean }
     | { state: "error"; message: string; snapshot?: QuotaSnapshot }
     | { state: "ready"; message?: undefined; snapshot: QuotaSnapshot }
   );
+
+export type IndicatorSurface = "strip" | "composer";
 
 export type Desktop = {
   ctx: RuneContext;
   layout: RuneServices["Layout"];
   current(props?: RuneProps): Screen | undefined;
   quotaSurface(props: RuneProps): Screen | undefined;
+  indicators(props: RuneProps, surface: IndicatorSurface): Screen | undefined;
+  holdTitlePill(): boolean;
 };
 
 // Keep a selected window and its complete number in the capsule. The title
@@ -110,7 +116,7 @@ function pillLabel(group: PickedGroup, groups: PickedGroup[], composer = false) 
 }
 
 export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSideWidth>) {
-  const { ctx, current, quotaSurface, layout } = desktop;
+  const { ctx, current, indicators, layout } = desktop;
   const open = () => current()?.open();
   function settings() {
     const dialog = ctx.GetService("Dialog");
@@ -122,6 +128,11 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
   // measurement even when the quota strip itself is hidden.
   let windowWidth: number | undefined;
   let resize = 0;
+  let lastTitlePill: RunePill | undefined;
+  function clearTitlePill() {
+    lastTitlePill = undefined;
+    return null;
+  }
   const dialog = ctx.AddDialog({
     id: "quota",
     title: en["window.title"],
@@ -143,16 +154,20 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
       );
     },
   });
-  return [
+  const items = [
     addPanel(desktop, side),
     ctx.AddTitlebarItem({
       id: "quota",
       run: open,
       show() {
         const screen = current();
-        if (!screen?.snapshot || !screen.settings.collapsed.show) return null;
+        // Rune may render the new route before RoutedChanged starts its watch.
+        if (!screen) return desktop.holdTitlePill() ? (lastTitlePill ?? null) : null;
+        if (screen.state === "error" || !screen.settings.collapsed.show) return clearTitlePill();
+        // Reuse the rendered pill verbatim so route changes do not retrigger Rune's attention ring.
+        if (screen.state === "loading") return lastTitlePill ?? null;
         const groups = pickedGroups(screen.snapshot, screen.settings, "collapsed", Date.now());
-        if (!groups.length) return null;
+        if (!groups.length) return clearTitlePill();
         const text = groups
           .slice(0, 2)
           .map((group) => pillLabel(group, groups))
@@ -165,15 +180,22 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
             : text;
         const alert = groups.some((group) => group.error || group.row?.level === "low");
         const title = en["window.title"] + " · " + groups.map(details).join(" · ");
-        return { label, title, icon: alert ? "warning" : "window-analytics" };
+        lastTitlePill = { label, title, icon: alert ? "warning" : "window-analytics" };
+        return lastTitlePill;
       },
     }),
     ctx.AddComposerPill({
       id: "quota",
       show(props) {
-        const screen = quotaSurface(props);
-        if (!screen?.sessionID || !screen.snapshot || !composerPillShows(screen.settings))
-          return null;
+        const screen = indicators(props, "composer");
+        if (!screen?.sessionID || !composerPillShows(screen.settings)) return null;
+        if (screen.holdComposerPill)
+          return {
+            label: en["composer.loading"],
+            title: en["window.loading"],
+            icon: "status",
+          };
+        if (!screen.snapshot) return null;
         const group = currentModelPick(screen.snapshot, screen.settings, Date.now());
         return group
           ? {
@@ -201,7 +223,7 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
           resize++;
           dialog.Refresh();
         }
-        const screen = quotaSurface(props);
+        const screen = indicators(props, "strip");
         if (!screen) return null;
         // The slot still observes panel changes when the strip itself returns null.
         const panelOnScreen = !!screen.sessionID && side.window(screen.sessionID, width);
@@ -226,6 +248,7 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
     }),
     dialog,
   ];
+  return { items, clearTitlePill };
 }
 
 /** Turn listeners and visible toasts follow the route. The window remembers past announcements. */

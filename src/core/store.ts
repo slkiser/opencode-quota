@@ -44,6 +44,7 @@ import {
 } from "../lib/external-sources.js";
 import { LockBusyError, LockUnavailableError, withFileLock } from "../lib/file-lock.js";
 import { withOpenCodeConfigReadScope } from "../lib/opencode-config-files.js";
+import { providerSignal } from "../lib/provider-runner.js";
 import type {
   QuotaExportEntry,
   QuotaExportError,
@@ -177,8 +178,15 @@ type RefreshOptions = {
   onlyModelProviders?: boolean;
 };
 
+export type StoreSourceRead = {
+  /** Stops sharing an unfinished availability check when this source read fails. */
+  signal: AbortSignal;
+  /** Manual refreshes and retries after a quota error rediscover availability. */
+  freshAvailability: boolean;
+};
+
 type QuotaStoreDeps = {
-  source: (model?: SessionModel) => Promise<StoreSource>;
+  source: (model: SessionModel | undefined, read: StoreSourceRead) => Promise<StoreSource>;
   /** Reads a session's current model, including for background refreshes. */
   sessionModel?: (sessionID: string) => Promise<SessionModel>;
   /** The snapshot file; null keeps everything in memory. */
@@ -242,11 +250,22 @@ function resolvedKey(providerId: string, identity: ProviderIdentity): ResolvedKe
   };
 }
 
-/** `promise`, or a rejection with `message` once `ms` have passed. */
-export function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+/** Start provider work inside its own cancellation scope. Already-started host reads only race
+ * the timer, as does any provider that ignores cancellation. */
+export function withTimeout<T>(
+  work: Promise<T> | (() => Promise<T>),
+  ms: number,
+  message: string,
+): Promise<T> {
+  const controller = new AbortController();
+  const promise = typeof work === "function" ? providerSignal.run(controller.signal, work) : work;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), ms);
+    timer = setTimeout(() => {
+      // Settle the race first so an abort handler cannot replace the store's timeout error.
+      reject(new Error(message));
+      controller.abort();
+    }, ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
@@ -680,7 +699,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
       const message = `reading the ${provider.id} login timed out`;
       return resolvedKey(
         provider.id,
-        await withTimeout(provider.identity(), timeouts.readMs, message),
+        await withTimeout(() => provider.identity(), timeouts.readMs, message),
       );
     } catch {
       return resolvedKey(provider.id, { key: `unknown\u001f${scope}`, persist: false });
@@ -688,7 +707,11 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
   }
 
   /** Starts an operation: loads the file once, reads the providers and who each one is. */
-  async function prepare(model?: SessionModel, sessionID?: string): Promise<Operation> {
+  async function prepare(
+    model?: SessionModel,
+    sessionID?: string,
+    reason?: RefreshReason,
+  ): Promise<Operation> {
     const startedIn = generation;
     await load();
     if (sessionID && deps.sessionModel) {
@@ -698,8 +721,19 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
         "reading the session model timed out",
       );
     }
-    const message = "reading the quota providers timed out";
-    const source = await withTimeout(deps.source(model), timeouts.readMs, message);
+    const read = new AbortController();
+    const source = await withTimeout(
+      () =>
+        deps.source(model, {
+          signal: read.signal,
+          freshAvailability: reason === "manual" || reason === "retry",
+        }),
+      timeouts.readMs,
+      "reading the quota providers timed out",
+    ).catch((error: unknown) => {
+      read.abort(error);
+      throw error;
+    });
     const scope = source.scope === undefined ? "" : hashText(source.scope, 32);
     const keys = new Map<string, ResolvedKey>();
     await Promise.all(
@@ -925,7 +959,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     fetching.set(key, (fetching.get(key) ?? 0) + 1);
     try {
       const message = `Request timeout after ${Math.round(timeouts.fetchMs / 1000)}s`;
-      return await withTimeout(provider.fetch(reason), timeouts.fetchMs, message);
+      return await withTimeout(() => provider.fetch(reason), timeouts.fetchMs, message);
     } catch (error) {
       return { rows: [], error: classifyError(errorMessage(error), now()), debug: [] };
     } finally {
@@ -1140,12 +1174,13 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     model: SessionModel | undefined,
     sessionID: string | undefined,
     work: (operation: Operation) => Promise<T>,
-    fresh = false,
+    options: { fresh?: boolean; reason?: RefreshReason } = {},
   ): Promise<T> {
+    let { fresh = false } = options;
     for (;;) {
       const result = await withOpenCodeConfigReadScope(
         async () => {
-          const operation = await prepare(model, sessionID);
+          const operation = await prepare(model, sessionID, options.reason);
           if (!isCurrent(operation)) return undefined;
           return { value: await work(operation) };
         },
@@ -1199,7 +1234,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
                 options.model,
                 options.sessionID,
                 async (current) => buildSnapshot(current),
-                true,
+                { fresh: true },
               );
             }
           }
@@ -1211,19 +1246,24 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     refresh(options) {
       return start(() => {
         readSession(options.sessionID);
-        return withCurrentOperation(options.model, options.sessionID, async (operation) => {
-          await runRefresh(operation, { ...options, model: operation.model });
-          await flush();
-          // A login or settings change dropped what this pass fetched: the answer shows the
-          // providers and rows of now, and the new pass's rows follow as events.
-          if (isCurrent(operation)) return buildSnapshot(operation);
-          return withCurrentOperation(
-            options.model,
-            options.sessionID,
-            async (current) => buildSnapshot(current),
-            true,
-          );
-        });
+        return withCurrentOperation(
+          options.model,
+          options.sessionID,
+          async (operation) => {
+            await runRefresh(operation, { ...options, model: operation.model });
+            await flush();
+            // A login or settings change dropped what this pass fetched: the answer shows the
+            // providers and rows of now, and the new pass's rows follow as events.
+            if (isCurrent(operation)) return buildSnapshot(operation);
+            return withCurrentOperation(
+              options.model,
+              options.sessionID,
+              async (current) => buildSnapshot(current),
+              { fresh: true },
+            );
+          },
+          { reason: options.reason },
+        );
       });
     },
 

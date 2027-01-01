@@ -272,7 +272,10 @@ describe("quota store", () => {
 
     const reopened = await store.snapshot({ sessionID: "reopened", refresh: false });
     expect(sessionModel).toHaveBeenLastCalledWith("reopened");
-    expect(source).toHaveBeenLastCalledWith(model);
+    expect(source).toHaveBeenLastCalledWith(
+      model,
+      expect.objectContaining({ freshAvailability: false }),
+    );
     expect(reopened.sourceScope).not.toBe(before.sourceScope);
     expect(reopened.currentModelProviderIds).toEqual(["openai"]);
     expect(only(reopened).rows).toEqual([quotaRow("openai.allowance", { providerId: "openai" })]);
