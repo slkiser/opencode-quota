@@ -286,7 +286,9 @@ describe("shipped Rune window in a restricted VM", () => {
     h.calls[0].finish(answer("Local"));
     await settle();
     expect(JSON.stringify(h.strip(props))).toContain("Local");
+    expect(h.title.show()?.label).toContain("Local");
     h.route(remoteSession, () => {
+      expect(h.title.show()).toBeNull();
       expect(h.strip(remoteProps)).toBeNull();
       expect(h.composer.show(remoteProps)).toBeNull();
     });
@@ -320,7 +322,9 @@ describe("shipped Rune window in a restricted VM", () => {
       expect(JSON.stringify(surface)).toContain("Remote");
       expect(JSON.stringify(surface)).not.toContain("Local");
     }
-    h.route(first);
+    h.route(first, () => {
+      expect(h.title.show()).toBeNull();
+    });
     expect(h.calls[2]).toMatchObject({
       method: "snapshot",
       input: { sessionID: "a" },
@@ -339,6 +343,208 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(h.title.show()?.label).toContain("Local again");
     h.dispose();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("shows no titlebar pill before the first snapshot", () => {
+    const h = host();
+    expect(h.title.show()).toBeNull();
+    h.dispose();
+  });
+
+  it.each([null, { ...first, id: "b" }])(
+    "hides the titlebar pill when a same-folder load fails for %j",
+    async (route) => {
+      const h = host();
+      h.calls[0].finish(answer("Orchid"));
+      await settle();
+      const pill = h.title.show();
+      expect(pill?.label).toContain("Orchid");
+      h.route(route, () => {
+        expect(h.title.show()).toBe(pill);
+      });
+      expect(h.title.show()).toEqual(pill);
+      h.call("snapshot").fail("disconnected");
+      await settle();
+      expect(h.title.show()).toBeNull();
+      h.route({ ...first, id: "c" });
+      expect(h.title.show()).toBeNull();
+      h.dispose();
+    },
+  );
+
+  it.each(["disabled", "empty", "offline"])(
+    "forgets the titlebar pill after it goes %s",
+    async (reason) => {
+      const h = host();
+      h.calls[0].finish(answer("Orchid"));
+      await settle();
+      expect(h.title.show()?.label).toContain("Orchid");
+      if (reason === "offline") {
+        h.connected.emit(false);
+        expect(h.title.show()).toBeNull();
+        h.connected.emit(true);
+      } else {
+        h.route({ ...first, id: "b" });
+        const next = answer("Pear", 2, { "collapsed.show": reason !== "disabled" });
+        if (reason === "empty") next.providers = [];
+        h.call("snapshot").finish({ ...next, sessionID: "b" });
+        await settle();
+        expect(h.title.show()).toBeNull();
+        h.route({ ...first, id: "c", directory: "/two" });
+      }
+      expect(h.title.show()).toBeNull();
+      h.dispose();
+    },
+  );
+
+  it.each(["error", "disabled", "empty"])(
+    "forgets the pill when leaving a %s screen before the titlebar renders",
+    async (reason) => {
+      const h = host();
+      h.calls[0].finish(answer("Orchid"));
+      await settle();
+      expect(h.title.show()?.label).toContain("Orchid");
+      h.route({ ...first, id: "b" });
+      if (reason === "error") h.call("snapshot").fail("disconnected");
+      else {
+        const next = answer("Pear", 2, { "collapsed.show": reason !== "disabled" });
+        if (reason === "empty") next.providers = [];
+        h.call("snapshot").finish({ ...next, sessionID: "b" });
+      }
+      await settle();
+      h.route({ ...first, id: "c", directory: "/two" });
+      expect(h.title.show()).toBeNull();
+      h.dispose();
+    },
+  );
+
+  it("drops the previous session's pending settings once a remote snapshot arrives", async () => {
+    const session = { ...first, serverId: "ssh:remote" };
+    const h = host(session, session.serverId);
+    h.calls[0].finish(answer("Orchid", 1, { "sidebar.show": false }));
+    await settle();
+    h.route({ ...session, id: "b" });
+    expect(h.panel.enabled("b")).toBe(false);
+    h.call("snapshot").finish({ ...answer("Pear", 2), sessionID: "b" });
+    await settle();
+    expect(h.panel.enabled("b")).toBe(true);
+    expect(h.title.show()?.label).toContain("Pear");
+    h.connected.emit(false);
+    expect(h.title.show()).toBeNull();
+    expect(h.panel.enabled("b")).toBe(true);
+    h.connected.emit(true);
+    expect(h.title.show()).toBeNull();
+    h.dispose();
+  });
+
+  it("uses saved settings while the next session loads after an unsaved preview", async () => {
+    const h = await studio();
+    keyed(h.page(), "sidebar.show").onChange!({ checked: false });
+    expect(h.panel.enabled(first.id)).toBe(false);
+    h.route({ ...first, id: "b" });
+    expect(h.panel.enabled("b")).toBe(true);
+    h.dispose();
+  });
+
+  it("holds the titlebar but clears the previous session's composer model", async () => {
+    const initial = {
+      ...answer("Orchid", 1, { "words.onlyCurrentModel": true }),
+      sessionID: first.id,
+      sessionTokens: { input: 987000, cachedInput: 0, output: 123000 },
+      currentModelProviderIds: ["openai"],
+    };
+    initial.providers.push(
+      providerSnapshot(
+        "xai",
+        "GrokOther",
+        [quotaRow("xai.week", { label: "Weekly", window: "week", percentRemaining: 50 })],
+        { checkedAtMs: Date.now() },
+      ),
+    );
+    const h = host();
+    h.calls[0].finish(initial);
+    await settle();
+    const next = { sessionId: "b", directory: first.directory };
+    const title = h.title.show();
+    const composer = h.composer.show(props);
+    expect(title?.label).toContain("Orchid");
+    expect(title?.label).not.toContain("GrokOther");
+    expect(composer?.label).toContain("74%");
+    expect(JSON.stringify(h.render(props))).toContain("987K in");
+
+    h.route({ ...first, id: next.sessionId }, () => {
+      expect(h.title.show()).toBe(title);
+    });
+    for (const _tick of [0, 1]) {
+      expect(h.title.show()).toEqual(title);
+      expect(h.composer.show(next)?.label).toBe("Quota…");
+      expect(h.panel.enabled(next.sessionId)).toBe(true);
+      expect(JSON.stringify(h.render(next))).not.toContain("987K in");
+      await settle();
+    }
+
+    h.call("snapshot").finish({ ...answer("Pear", 2), sessionID: next.sessionId });
+    await settle();
+    expect(h.composer.show(next)?.title).toContain("Pear");
+    expect(h.title.show()?.label).toContain("Pear");
+    expect(h.title.show()?.label).not.toContain("Orchid");
+
+    // A different folder holds the last pill unchanged until its own label arrives.
+    const pearPill = h.title.show();
+    h.route({ ...first, id: "c", directory: "/two" });
+    expect(h.title.show()).toEqual(pearPill);
+    h.call("snapshot").finish({ ...answer("Plum", 1), sessionID: "c" });
+    await settle();
+    expect(h.title.show()?.label).toContain("Plum");
+    h.dispose();
+  });
+
+  it("does not flip a disabled panel icon on from default settings between sessions", async () => {
+    const h = host();
+    h.calls[0].finish(answer("Orchid", 1, { "sidebar.show": false, "collapsed.show": true }));
+    await settle();
+    expect(h.panel.enabled(first.id)).toBe(false);
+    expect(h.title.show()?.label).toContain("Orchid");
+
+    h.route({ ...first, id: "b" });
+    expect(h.panel.enabled("b")).toBe(false);
+    expect(h.title.show()).not.toBeNull();
+    await settle();
+    expect(h.panel.enabled("b")).toBe(false);
+
+    h.call("snapshot").finish({
+      ...answer("Orchid", 2, { "sidebar.show": false }),
+      sessionID: "b",
+    });
+    await settle();
+    expect(h.panel.enabled("b")).toBe(false);
+    h.dispose();
+  });
+
+  it("keeps a warning icon while the next folder loads", async () => {
+    const h = host();
+    h.calls[0].finish({
+      ...answer("Tight", 1),
+      providers: [
+        providerSnapshot(
+          "openai",
+          "Tight",
+          [quotaRow("openai.week", { label: "Weekly", window: "week", percentRemaining: 4 })],
+          { checkedAtMs: Date.now() },
+        ),
+      ],
+    });
+    await settle();
+    const pill = h.title.show();
+    expect(pill?.icon).toBe("warning");
+
+    h.route({ ...first, id: "b", directory: "/two" });
+    expect(h.title.show()).toEqual(pill);
+    h.call("snapshot").finish({ ...answer("Plenty", 1), sessionID: "b" });
+    await settle();
+    expect(h.title.show()?.icon).toBe("window-analytics");
+    expect(h.title.show()?.label).toContain("Plenty");
+    h.dispose();
   });
 
   it("isolates the same folder path on two servers and ignores events from the other", async () => {
@@ -1054,8 +1260,9 @@ describe("shipped Rune window in a restricted VM", () => {
     app.call("snapshot").finish(answer("Updated local", 3));
     await settle();
     expect(named(app.page(), "Updated local")).toBeDefined();
+    const beforeTitlePill = app.title.show();
     app.route({ ...first, id: "next", directory: "/two" });
-    expect(app.title.show()).toBeNull();
+    expect(app.title.show()).toEqual(beforeTitlePill);
     expect(app.call("snapshot").options).toMatchObject({ directory: "/two" });
     app.dispose();
   });

@@ -17,7 +17,7 @@ import { listenForTurns } from "../tui/turn-events.js";
 import { columnsOf, sliceColumns, truncateColumns } from "../view/columns.js";
 import { toastSentences } from "../view/text.js";
 import type { QuotaDialog } from "./dialog.js";
-import type { RuneProps, RuneServices, RuneContext } from "./host-types.js";
+import type { RunePill, RuneProps, RuneServices, RuneContext } from "./host-types.js";
 import { addPanel } from "./panel.js";
 import { details } from "./rows.js";
 import { targetServer, type Scope, type localEvents } from "./rpc-transport.js";
@@ -51,6 +51,7 @@ export type Desktop = {
   layout: RuneServices["Layout"];
   current(props?: RuneProps): Screen | undefined;
   indicators(props: RuneProps): Screen | undefined;
+  holdTitlePill(): boolean;
 };
 
 // Keep a selected window and its complete number in the capsule. The title
@@ -124,6 +125,11 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
   // measurement even when the quota strip itself is hidden.
   let windowWidth: number | undefined;
   let resize = 0;
+  let lastTitlePill: RunePill | undefined;
+  function clearTitlePill() {
+    lastTitlePill = undefined;
+    return null;
+  }
   const dialog = ctx.AddDialog({
     id: "quota",
     title: en["window.title"],
@@ -145,16 +151,20 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
       );
     },
   });
-  return [
+  const items = [
     addPanel(desktop, side),
     ctx.AddTitlebarItem({
       id: "quota",
       run: open,
       show() {
         const screen = current();
-        if (!screen?.snapshot || !screen.settings.collapsed.show) return null;
+        // Rune may render the new route before RoutedChanged starts its watch.
+        if (!screen) return desktop.holdTitlePill() ? (lastTitlePill ?? null) : null;
+        if (screen.state === "error" || !screen.settings.collapsed.show) return clearTitlePill();
+        // Reuse the rendered pill verbatim so route changes do not retrigger Rune's attention ring.
+        if (screen.state === "loading") return lastTitlePill ?? null;
         const groups = pickedGroups(screen.snapshot, screen.settings, "collapsed", Date.now());
-        if (!groups.length) return null;
+        if (!groups.length) return clearTitlePill();
         const text = groups
           .slice(0, 2)
           .map((group) => pillLabel(group, groups))
@@ -167,7 +177,8 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
             : text;
         const alert = groups.some((group) => group.error || group.row?.level === "low");
         const title = en["window.title"] + " · " + groups.map(details).join(" · ");
-        return { label, title, icon: alert ? "warning" : "window-analytics" };
+        lastTitlePill = { label, title, icon: alert ? "warning" : "window-analytics" };
+        return lastTitlePill;
       },
     }),
     ctx.AddComposerPill({
@@ -234,6 +245,7 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
     }),
     dialog,
   ];
+  return { items, clearTitlePill };
 }
 
 /** Turn listeners and visible toasts follow the route. The window remembers past announcements. */
