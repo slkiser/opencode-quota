@@ -125,6 +125,7 @@ export default plugin.defineWindow((ctx) => {
     const previousTab = previous && dialog.IsOpen("quota") ? previous.dialog.tab() : "limits";
     if (old.state === "watching") old.stop();
     const serverKey = targetServer(session ? session.serverId : servers.Current());
+    if (previous && previous.server !== serverKey) surfaces.clearTitlePill();
     let scope: Scope = { server: serverKey };
     if (session && session.directory) {
       scope = { server: serverKey, directory: session.directory, sessionID: session.id };

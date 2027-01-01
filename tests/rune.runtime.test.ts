@@ -286,8 +286,9 @@ describe("shipped Rune window in a restricted VM", () => {
     h.calls[0].finish(answer("Local"));
     await settle();
     expect(JSON.stringify(h.strip(props))).toContain("Local");
-    const localPill = h.title.show();
+    expect(h.title.show()?.label).toContain("Local");
     h.route(remoteSession, () => {
+      expect(h.title.show()).toBeNull();
       expect(h.strip(remoteProps)).toBeNull();
       expect(h.composer.show(remoteProps)).toBeNull();
     });
@@ -296,7 +297,7 @@ describe("shipped Rune window in a restricted VM", () => {
       input: { sessionID: "a" },
       options: { server: remote, directory: "/private", timeout: 60 },
     });
-    expect(h.title.show()).toEqual(localPill);
+    expect(h.title.show()).toBeNull();
     expect(h.composer.show(remoteProps)).toBeNull();
     expect(h.strip(remoteProps)).toBeNull();
     for (const surface of [h.render(remoteProps), h.status()]) {
@@ -321,14 +322,13 @@ describe("shipped Rune window in a restricted VM", () => {
       expect(JSON.stringify(surface)).toContain("Remote");
       expect(JSON.stringify(surface)).not.toContain("Local");
     }
-    const remotePill = h.title.show();
     h.route(first);
     expect(h.calls[2]).toMatchObject({
       method: "snapshot",
       input: { sessionID: "a" },
       options: { server: "local", directory: "/one", timeout: 60 },
     });
-    expect(h.title.show()).toEqual(remotePill);
+    expect(h.title.show()).toBeNull();
     expect(h.composer.show(props)).toBeNull();
     expect(h.strip(props)).toBeNull();
     for (const surface of [h.render(props), h.status()]) {
@@ -436,16 +436,16 @@ describe("shipped Rune window in a restricted VM", () => {
     h.calls[0].finish(initial);
     await settle();
     const next = { sessionId: "b", directory: first.directory };
-    const title = h.title.show()?.label;
+    const title = h.title.show();
     const composer = h.composer.show(props);
-    expect(title).toContain("Orchid");
-    expect(title).not.toContain("GrokOther");
+    expect(title?.label).toContain("Orchid");
+    expect(title?.label).not.toContain("GrokOther");
     expect(composer?.label).toContain("74%");
     expect(JSON.stringify(h.render(props))).toContain("987K in");
 
     h.route({ ...first, id: next.sessionId });
     for (const _tick of [0, 1]) {
-      expect(h.title.show()?.label).toBe(title);
+      expect(h.title.show()).toEqual(title);
       expect(h.composer.show(next)?.label).toBe("Quota…");
       expect(h.panel.enabled(next.sessionId)).toBe(true);
       expect(JSON.stringify(h.render(next))).not.toContain("987K in");
