@@ -29,6 +29,8 @@ export type Screen = Scope & {
   key: string;
   version: string;
   settings: SurfaceSettings;
+  savedSettings?: QuotaSnapshot["settings"];
+  holdComposerPill?: boolean;
   preferences: SettingsState;
   dialog: QuotaDialog;
   page: number;
@@ -39,7 +41,7 @@ export type Screen = Scope & {
   testToast(description: string, seconds: number): void;
   activity: "idle" | "refreshing";
 } & (
-    | { state: "loading"; message: string; snapshot?: undefined }
+    | { state: "loading"; message: string; snapshot?: undefined; holdStrip?: boolean }
     | { state: "error"; message: string; snapshot?: QuotaSnapshot }
     | { state: "ready"; message?: undefined; snapshot: QuotaSnapshot }
   );
@@ -48,6 +50,7 @@ export type Desktop = {
   ctx: RuneContext;
   layout: RuneServices["Layout"];
   current(props?: RuneProps): Screen | undefined;
+  indicators(props: RuneProps): Screen | undefined;
 };
 
 // Keep a selected window and its complete number in the capsule. The title
@@ -109,7 +112,7 @@ function pillLabel(group: PickedGroup, groups: PickedGroup[], composer = false) 
 }
 
 export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSideWidth>) {
-  const { ctx, current, layout } = desktop;
+  const { ctx, current, indicators, layout } = desktop;
   const open = () => current()?.open();
   function settings() {
     const dialog = ctx.GetService("Dialog");
@@ -170,9 +173,15 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
     ctx.AddComposerPill({
       id: "quota",
       show(props) {
-        const screen = current(props);
-        if (!screen?.sessionID || !screen.snapshot || !composerPillShows(screen.settings))
-          return null;
+        const screen = indicators(props);
+        if (!screen?.sessionID || !composerPillShows(screen.settings)) return null;
+        if (screen.holdComposerPill)
+          return {
+            label: en["composer.loading"],
+            title: en["window.loading"],
+            icon: "status",
+          };
+        if (!screen.snapshot) return null;
         const group = currentModelPick(screen.snapshot, screen.settings, Date.now());
         return group
           ? {
@@ -200,7 +209,7 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
           resize++;
           dialog.Refresh();
         }
-        const screen = current(props);
+        const screen = indicators(props);
         if (!screen) return null;
         // The slot still observes panel changes when the strip itself returns null.
         const panelOnScreen = !!screen.sessionID && side.window(screen.sessionID, width);

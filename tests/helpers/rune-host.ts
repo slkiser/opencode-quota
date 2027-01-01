@@ -416,8 +416,9 @@ export function host(
     render: (input: RuneProps = props) => panel.render(view, input) as Tree | null,
     status: () => dialog.render(view) as Tree,
     strip: (input: RuneProps = props) => bottom.render(view, input) as Tree | null,
-    route(next: RuneSession | null) {
+    route(next: RuneSession | null, beforeSignal?: () => void) {
       session = next;
+      beforeSignal?.();
       routed.emit(next ?? undefined);
     },
     select(server: string | null, directory = composerDirectory) {
