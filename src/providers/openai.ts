@@ -6,7 +6,7 @@ import type { DebugDetail } from "../core/types.js";
 import { codePointLength, LABEL_MAX_CODE_POINTS } from "../core/validate.js";
 import { type CodexCliAuth, readCodexCliAuth } from "../lib/codex-cli-auth.js";
 import { sanitizeSingleLineDisplayText } from "../lib/display-sanitize.js";
-import type { QuotaProvider, QuotaProviderContext } from "../lib/entries.js";
+import type { QuotaProviderContext } from "../lib/entries.js";
 import {
   type OpenAILogin,
   isTokenSharingLogin,
@@ -18,6 +18,7 @@ import {
 } from "../lib/openai.js";
 import { isCanonicalProviderAvailable } from "../lib/provider-availability.js";
 import { modelProviderIncludesAny } from "../lib/provider-model-matching.js";
+import { defineProvider } from "../lib/provider-runner.js";
 import { resolveQuotaProviderSessionModelIdentity } from "../lib/quota-providers.js";
 import type { ResolvedAuthIdentity } from "../lib/resolved-auth-identity.js";
 import {
@@ -204,6 +205,7 @@ function quotaWindowRows(result: Extract<OpenAIResult, { success: true }>): Prov
  * sign-in (one its connection list does not show), so query that one.
  */
 async function fetchActiveLoginQuota(options: {
+  signal?: AbortSignal;
   requestTimeoutMs?: number;
   showResets?: boolean;
 }): Promise<{ attempted: boolean; accounts: AccountResult[] }> {
@@ -252,7 +254,7 @@ async function sharingCliIdentity(
   return openaiLoginsIdentity(sharingLogins, cli);
 }
 
-export const openaiProvider: QuotaProvider = {
+export const openaiProvider = defineProvider({
   id: "openai",
   cachePolicy: {
     kind: "resolved-auth",
@@ -284,16 +286,12 @@ export const openaiProvider: QuotaProvider = {
     return modelProviderIncludesAny(model, ["openai", "chatgpt", "codex"]);
   },
 
-  async fetch(ctx: QuotaProviderContext): Promise<ProviderFetchResult> {
+  async find(ctx) {
     const currentIntegrationId =
       ctx.config?.currentProviderID ??
       resolveQuotaProviderSessionModelIdentity({ currentModel: ctx.config?.currentModel ?? "" })
         ?.providerId;
     const logins = sortActiveLoginsFirst(await readOpenAILogins(), currentIntegrationId);
-    const options = {
-      requestTimeoutMs: ctx.config?.requestTimeoutMs,
-      showResets: ctx.config?.openaiResetCredits,
-    };
     const cli = await cliSource(ctx, logins);
     const expected = expectedIdentity.get(ctx);
     const identityChanged =
@@ -303,6 +301,15 @@ export const openaiProvider: QuotaProvider = {
         (expected.identity !== null
           ? expected.identity !== (await openaiLoginsIdentity(logins, cli))
           : expected.cliKey !== (await sharingCliIdentity(logins, cli))));
+    return { logins, cli, identityChanged };
+  },
+
+  async read(ctx, { logins, cli, identityChanged }, signal): Promise<ProviderFetchResult> {
+    const options = {
+      signal,
+      requestTimeoutMs: ctx.config?.requestTimeoutMs,
+      showResets: ctx.config?.openaiResetCredits,
+    };
     const sharing = logins.find(({ row }) => isTokenSharingLogin(row));
     const match = cli && sharing ? accountMatch(sharing, cli) : undefined;
     // A single unverified result belongs to the CLI alone. Never give it the OpenCode alias.
@@ -408,4 +415,4 @@ export const openaiProvider: QuotaProvider = {
     if (accounts.length > 0) return { attempted: true, accounts, debug };
     return { ...(await fetchActiveLoginQuota(options)), debug };
   },
-};
+});

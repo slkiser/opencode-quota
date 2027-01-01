@@ -3,6 +3,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import type path from "node:path";
+import { providerSignal } from "./provider-runner.js";
 
 export const SHELL_LAUNCHER_NAMES = new Set([
   "bash",
@@ -182,6 +183,8 @@ export async function runQuotaCli(
   request: CliSpawnRequest,
   finishOn: "json" | "exit",
 ): Promise<CliSpawnResult> {
+  const signal = providerSignal.getStore();
+  signal?.throwIfAborted();
   return await new Promise((resolve) => {
     let child: ChildProcess;
     try {
@@ -249,6 +252,7 @@ export async function runQuotaCli(
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
+      signal?.removeEventListener("abort", onTimeout);
       if (complete || timedOut || truncated) {
         // Drop the pipes and unref the dying child, so it cannot keep the parent's event loop alive.
         child.stdout?.destroy();
@@ -270,10 +274,12 @@ export async function runQuotaCli(
       });
     }
 
-    const timeout = setTimeout(() => {
+    function onTimeout(): void {
       timedOut = true;
       stop();
-    }, request.timeoutMs);
+    }
+    const timeout = setTimeout(onTimeout, request.timeoutMs);
+    signal?.addEventListener("abort", onTimeout, { once: true });
 
     /** A whole document in the pipe ends the wait without an exit code: `bl` up to 2.8.0 keeps the
      * process alive after answering while it flushes usage telemetry. The document is already

@@ -3,12 +3,16 @@
  * size cap, and says why it got none, with the caller's own secrets redacted.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { type ErrorFacts, RETRY_WAIT_MAX_MS } from "../core/errors.js";
 import { secretValuesRedactor } from "../core/redact.js";
 import type { QuotaErrorCode } from "../core/types.js";
 import { sanitizeDisplayText } from "./display-sanitize.js";
 
 export const REQUEST_TIMEOUT_MS = 5000;
+
+/** Shared cancellation scope for provider and refresh work. */
+export const providerSignal = new AsyncLocalStorage<AbortSignal>();
 
 /** Thrown by `fetchWithTimeout` at the deadline; its message never holds the URL. */
 class RequestTimeoutError extends Error {}
@@ -19,6 +23,7 @@ function timeoutMessage(timeoutMs: number): string {
 
 type FetchWithTimeoutOptions<T> = {
   request: Omit<RequestInit, "signal">;
+  signal?: AbortSignal;
   timeoutMs?: number;
   fetchFn?: typeof fetch;
   consume: (response: Response, timeoutSignal: AbortSignal) => Promise<T> | T;
@@ -38,15 +43,22 @@ export async function fetchWithTimeout<T>(
 ): Promise<T> {
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const controller = new AbortController();
-  let timedOut = false;
+  const signals = [options.signal, providerSignal.getStore(), controller.signal].filter(
+    (signal): signal is AbortSignal => signal !== undefined,
+  );
+  const uniqueSignals = [...new Set(signals)];
+  const signal = uniqueSignals.length === 1 ? uniqueSignals[0] : AbortSignal.any(uniqueSignals);
   const timeoutErrorMessage = timeoutMessage(timeoutMs);
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  if (signal.aborted) {
+    if (controller.signal.aborted) throw new RequestTimeoutError(timeoutErrorMessage);
+    throw signal.reason;
+  }
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const onAbort = () => rejectTimeout(signal.reason);
+  let rejectTimeout!: (error: unknown) => void;
   const timeout = new Promise<never>((_resolve, reject) => {
-    timeoutId = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-      reject(new RequestTimeoutError(timeoutErrorMessage));
-    }, timeoutMs);
+    rejectTimeout = reject;
+    signal.addEventListener("abort", onAbort, { once: true });
   });
 
   try {
@@ -54,18 +66,18 @@ export async function fetchWithTimeout<T>(
       const fetchFn = options.fetchFn ?? globalThis.fetch;
       const response = await fetchFn(url, {
         ...options.request,
-        signal: controller.signal,
+        signal,
       });
-      return await options.consume(response, controller.signal);
+      return await options.consume(response, signal);
     })();
     return await Promise.race([transaction, timeout]);
   } catch (err) {
-    if (timedOut) {
-      throw new RequestTimeoutError(timeoutErrorMessage);
-    }
+    if (controller.signal.aborted) throw new RequestTimeoutError(timeoutErrorMessage);
+    if (signal.aborted) throw signal.reason ?? err;
     throw err;
   } finally {
     clearTimeout(timeoutId);
+    signal.removeEventListener("abort", onAbort);
   }
 }
 
@@ -101,6 +113,7 @@ export type JsonReply =
   | { ok: false; failure: RequestFailure };
 
 type RequestJsonOptions = {
+  signal?: AbortSignal;
   method?: "GET" | "POST";
   headers?: Record<string, string>;
   body?: string | URLSearchParams;
@@ -261,6 +274,7 @@ export async function requestJson(
         ...(options.redirect ? { redirect: options.redirect } : {}),
       },
       timeoutMs: options.timeoutMs,
+      signal: options.signal,
       consume: async (response) => {
         const received = { status: response.status, headers: response.headers };
         reply = { ok: response.ok, ...received };
@@ -275,6 +289,7 @@ export async function requestJson(
       },
     });
   } catch (error) {
+    if (options.signal?.aborted || providerSignal.getStore()?.aborted) throw error;
     const received = reply ? { status: reply.status, headers: reply.headers } : {};
     if (reply && !reply.ok) return fail({ kind: "http", ...received, detail: "" });
     if (error instanceof TooLargeError) {

@@ -6,10 +6,11 @@
 import { isCanonicalAccountingDecimal } from "../lib/accounting-format.js";
 import { API_KEY_VENDORS, readVendorKeys } from "../lib/api-key-resolver.js";
 import { sanitizeDisplaySnippet, sanitizeDisplayText } from "../lib/display-sanitize.js";
-import type { QuotaProvider, QuotaProviderContext } from "../lib/entries.js";
+import type { QuotaProviderContext } from "../lib/entries.js";
 import { errorWords, failureFacts, requestJson } from "../lib/http.js";
 import { isRecord, nonEmptyString } from "../lib/json-guards.js";
 import { modelProviderIncludesAny } from "../lib/provider-model-matching.js";
+import { defineProvider } from "../lib/provider-runner.js";
 import type { QuotaError } from "../lib/types.js";
 import { vendorKeysPolicy } from "./cache-policies.js";
 import {
@@ -90,12 +91,14 @@ function parseDeepSeekBalance(payload: unknown): DeepSeekBalance {
 async function queryDeepSeekBalance(
   apiKey: string,
   requestTimeoutMs?: number,
+  signal?: AbortSignal,
 ): Promise<DeepSeekBalance | QuotaError> {
   const reply = await requestJson(DEEPSEEK_BALANCE_URL, {
     method: "GET",
     headers: { Authorization: `Bearer ${apiKey}`, "User-Agent": USER_AGENT },
     secrets: [apiKey],
     timeoutMs: requestTimeoutMs,
+    signal,
   });
   if (!reply.ok) {
     const { failure } = reply;
@@ -128,7 +131,7 @@ function deepseekAccounts(balance: DeepSeekBalance): AccountResult[] {
   ];
 }
 
-export const deepseekProvider: QuotaProvider = {
+export const deepseekProvider = defineProvider({
   id: "deepseek",
   cachePolicy: vendorKeysPolicy("deepseek"),
 
@@ -145,10 +148,12 @@ export const deepseekProvider: QuotaProvider = {
     return modelProviderIncludesAny(model, ["deepseek"]);
   },
 
-  async fetch(ctx: QuotaProviderContext): Promise<ProviderFetchResult> {
-    const keys = await readVendorKeys(SPEC, ctx.locationDirectory);
+  find: (ctx) => readVendorKeys(SPEC, ctx.locationDirectory),
+
+  async read(ctx, keys, signal): Promise<ProviderFetchResult> {
     const debug = vendorKeyDetails(SPEC, keys, ctx.locationDirectory);
-    const query = (apiKey: string) => queryDeepSeekBalance(apiKey, ctx.config?.requestTimeoutMs);
+    const query = (apiKey: string) =>
+      queryDeepSeekBalance(apiKey, ctx.config?.requestTimeoutMs, signal);
 
     if (keys.envOrConfig) {
       const result = await query(keys.envOrConfig.key);
@@ -175,4 +180,4 @@ export const deepseekProvider: QuotaProvider = {
     });
     return { attempted, accounts, debug };
   },
-};
+});
