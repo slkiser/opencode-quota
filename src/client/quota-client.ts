@@ -465,9 +465,11 @@ export function createQuotaClient(
     loading.set(key, call);
     // A call that outlives its time limit without settling (OpenCode has kept one open for an
     // hour) no longer holds the session's place: the next poll asks again. An answer it still
-    // brings is ordered like any other.
+    // brings is ordered like any other, but an error from it is stale.
+    let released = false;
     const release = setTimeout(() => {
       retryCancels.delete(cancelRelease);
+      released = true;
       if (loading.get(key) === call) loading.delete(key);
     }, RPC_TIMEOUT_MS);
     const cancelRelease = () => {
@@ -484,6 +486,7 @@ export function createQuotaClient(
         if (outcome.status === "ok") {
           apply(outcome.value.snapshot, outcome.directory, { id: sessionID, call, read });
         } else if (outcome.status === "error") {
+          if (released) return;
           if (host.client === client) onFailure(outcome.error);
           reportFailure(outcome.error);
         }
@@ -500,13 +503,25 @@ export function createQuotaClient(
     const at = mount;
     const client = host.client;
     loadingHomeLine = call;
+    let released = false;
+    const release = setTimeout(() => {
+      retryCancels.delete(cancelRelease);
+      released = true;
+      if (loadingHomeLine === call) loadingHomeLine = 0;
+    }, RPC_TIMEOUT_MS);
+    const cancelRelease = () => {
+      clearTimeout(release);
+      retryCancels.delete(cancelRelease);
+    };
+    retryCancels.add(cancelRelease);
     void runWithUnavailableRetry(at, (options) => client.rpc(QuotaRpc).notices({}, options))
       .then((outcome) => {
-        if (at !== mount) return;
+        if (at !== mount || released) return;
         if (outcome.status === "ok") setHomeLine(outcome.value.homeLine);
         else if (outcome.status === "error") reportFailure(outcome.error);
       })
       .finally(() => {
+        cancelRelease();
         if (loadingHomeLine === call) loadingHomeLine = 0;
       });
   }

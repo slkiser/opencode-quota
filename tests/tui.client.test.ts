@@ -178,6 +178,145 @@ describe("TUI quota client", () => {
     stop();
   });
 
+  it("ignores a late error from a call released after its time limit", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const onFailure = vi.fn();
+    const pending: Array<{
+      resolve: (value: { snapshot: QuotaSnapshot }) => void;
+      reject: (error: unknown) => void;
+    }> = [];
+    const rpc = {
+      snapshot: vi.fn(
+        () =>
+          new Promise<{ snapshot: QuotaSnapshot }>((resolve, reject) => {
+            pending.push({ resolve, reject });
+          }),
+      ),
+      refresh: vi.fn(),
+      notices: vi.fn(async () => ({ homeLine: "" })),
+      command: vi.fn(),
+      events: { on: vi.fn(() => () => {}) },
+    };
+    const host = {
+      location: { directory: process.cwd() },
+      data: {},
+      client: { rpc: () => rpc },
+    };
+    const client = createQuotaClient(host, undefined, onFailure);
+    const stop = client.start();
+    try {
+      client.watch("ses_1");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rpc.snapshot).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(rpc.snapshot).toHaveBeenCalledTimes(2);
+
+      pending[1]!.resolve({ snapshot: snapshot(2) });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.snapshot("ses_1")?.revision).toBe(2);
+
+      pending[0]!.reject(new Error("Transport: socket closed"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.snapshot("ses_1")?.revision).toBe(2);
+      expect(onFailure).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      stop();
+      warn.mockRestore();
+    }
+  });
+
+  it("asks again for Home notices after a call outlives its time limit and ignores its late error", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const onFailure = vi.fn();
+    const pending: Array<{
+      resolve: (value: { homeLine: string }) => void;
+      reject: (error: unknown) => void;
+    }> = [];
+    const rpc = {
+      snapshot: vi.fn(),
+      refresh: vi.fn(),
+      notices: vi.fn(
+        () =>
+          new Promise<{ homeLine: string }>((resolve, reject) => {
+            pending.push({ resolve, reject });
+          }),
+      ),
+      command: vi.fn(),
+      events: { on: vi.fn(() => () => {}) },
+    };
+    const host = {
+      location: { directory: process.cwd() },
+      data: {},
+      client: { rpc: () => rpc },
+    };
+    const client = createQuotaClient(host, undefined, onFailure);
+    const stop = client.start();
+    try {
+      client.watchHome();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rpc.notices).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(rpc.notices).toHaveBeenCalledTimes(2);
+
+      pending[1]!.resolve({ homeLine: "New notice" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.homeLine()).toBe("New notice");
+
+      pending[0]!.reject(new Error("Transport: socket closed"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.homeLine()).toBe("New notice");
+      expect(onFailure).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      stop();
+      warn.mockRestore();
+    }
+  });
+
+  it("ignores a late Home notice answer from a released call", async () => {
+    vi.useFakeTimers();
+    const pending: Array<(value: { homeLine: string }) => void> = [];
+    const rpc = {
+      snapshot: vi.fn(),
+      refresh: vi.fn(),
+      notices: vi.fn(
+        () =>
+          new Promise<{ homeLine: string }>((resolve) => {
+            pending.push(resolve);
+          }),
+      ),
+      command: vi.fn(),
+      events: { on: vi.fn(() => () => {}) },
+    };
+    const host = {
+      location: { directory: process.cwd() },
+      data: {},
+      client: { rpc: () => rpc },
+    };
+    const client = createQuotaClient(host);
+    const stop = client.start();
+    try {
+      client.watchHome();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(rpc.notices).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(rpc.notices).toHaveBeenCalledTimes(2);
+
+      pending[1]!({ homeLine: "New notice" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.homeLine()).toBe("New notice");
+
+      pending[0]!({ homeLine: "Old notice" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.homeLine()).toBe("New notice");
+    } finally {
+      stop();
+    }
+  });
+
   it("keeps a late answer with the folder named when its call started", async () => {
     const { client, host, answer } = fakeRpc();
     const folderA = host.location;
