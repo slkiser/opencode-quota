@@ -115,6 +115,7 @@ export const en = {
   "titlebar.more": "{{text}} +{{count}}",
   "titlebar.title": "Quota: {{text}}. Opens the usage window.",
   "composer.title": "Quota for the current model. Opens the usage window.",
+  "composer.loading": "Quota…",
   "strip.previous": "Previous providers",
   "strip.next": "More providers",
   "menu.sessionUsage": "Quota usage for this session",

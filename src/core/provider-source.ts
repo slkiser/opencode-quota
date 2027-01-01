@@ -1,7 +1,7 @@
 /**
  * The providers as the store needs them: which ones the server settings turn on and which of
  * those are available, how to ask each one, and who it is signed in as. Every read takes the
- * settings the host holds now, so a settings change applies to the next snapshot or refresh.
+ * settings the host holds now. The server can reuse a recent round of availability checks.
  */
 import { createHmac, randomBytes } from "node:crypto";
 import type {
@@ -33,7 +33,13 @@ import type { LoadedSettings, Settings } from "../settings/index.js";
 import { offProviderId } from "../settings/schema.js";
 import { rowsFromProviderResult } from "./rows.js";
 import { matchesQuotaProviderCurrentSelection } from "./selection.js";
-import type { CheckForExport, ProviderIdentity, StoreProvider, StoreSource } from "./store.js";
+import type {
+  CheckForExport,
+  ProviderIdentity,
+  StoreProvider,
+  StoreSource,
+  StoreSourceRead,
+} from "./store.js";
 import type { SessionModel } from "./types.js";
 
 export type ProviderSourceHost = {
@@ -324,9 +330,114 @@ export function loadProviderSource(
   return withOpenCodeConfigReadScope(() => readProviderSource(host, model));
 }
 
+const AVAILABILITY_TTL_MS = 30_000;
+const MAX_AVAILABILITY_ENTRIES = 32;
+
+function checkAvailability(providers: QuotaProvider[], ctx: QuotaProviderContext) {
+  return Promise.all(
+    providers.map(async (provider) => {
+      try {
+        return await provider.isAvailable(ctx);
+      } catch {
+        return undefined;
+      }
+    }),
+  );
+}
+
+function availabilityReader() {
+  type Availability = ReturnType<typeof checkAvailability>;
+  type Entry = {
+    providers: QuotaProvider[];
+    expires?: number;
+    result: Availability;
+    waiters: number;
+  };
+  const cache = new Map<string, Entry>();
+
+  function remove(key: string, entry: Entry) {
+    if (cache.get(key) === entry) cache.delete(key);
+  }
+
+  return (
+    providers: QuotaProvider[],
+    ctx: QuotaProviderContext,
+    scope: string | undefined,
+    read?: StoreSourceRead,
+  ) => {
+    const signal = read?.signal;
+    // This read may have timed out while resolving provider scopes.
+    signal?.throwIfAborted();
+    const key = JSON.stringify([ctx.config.currentProviderID, ctx.config.currentModel, scope]);
+    const previous = cache.get(key);
+    let entry: Entry;
+    if (
+      !read?.freshAvailability &&
+      previous &&
+      (previous.expires === undefined || performance.now() < previous.expires) &&
+      providers.length === previous.providers.length &&
+      providers.every((provider, index) => provider === previous.providers[index])
+    ) {
+      entry = previous;
+    } else {
+      const next: Entry = {
+        providers,
+        waiters: 0,
+        result: checkAvailability(providers, ctx).then((result) => {
+          // A failed check is unavailable for this read; let the next read try again.
+          if (result.includes(undefined)) remove(key, next);
+          else next.expires = performance.now() + AVAILABILITY_TTL_MS;
+          return result;
+        }),
+      };
+      cache.delete(key);
+      cache.set(key, next);
+      if (cache.size > MAX_AVAILABILITY_ENTRIES) cache.delete(cache.keys().next().value!);
+      entry = next;
+    }
+
+    const { result, expires } = entry;
+    if (expires !== undefined) return result;
+    entry.waiters++;
+    // Keep sharing while another reader is waiting, but drop an abandoned unfinished check.
+    const stopSharing = () => {
+      if (--entry.waiters === 0 && entry.expires === undefined) remove(key, entry);
+    };
+    signal?.addEventListener("abort", stopSharing, { once: true });
+    return result.finally(() => {
+      signal?.removeEventListener("abort", stopSharing);
+      if (!signal?.aborted) entry.waiters--;
+    });
+  };
+}
+
+/** Reuse availability checks within one server Location, model and credential source. */
+export function createCachedProviderSource(host: ProviderSourceHost) {
+  let available = availabilityReader();
+  return {
+    load(model?: SessionModel, read?: StoreSourceRead) {
+      const checks = available;
+      return withOpenCodeConfigReadScope(() =>
+        readProviderSource(host, model, (providers, ctx, scope) =>
+          checks(providers, ctx, scope, read),
+        ),
+      );
+    },
+    invalidate() {
+      // Even an older source read still waiting for its scopes keeps the old cache.
+      available = availabilityReader();
+    },
+  };
+}
+
 async function readProviderSource(
   host: ProviderSourceHost,
   model?: SessionModel,
+  available: (
+    providers: QuotaProvider[],
+    ctx: QuotaProviderContext,
+    scope: string | undefined,
+  ) => ReturnType<typeof checkAvailability> = checkAvailability,
 ): Promise<StoreSource> {
   const loaded = host.settings();
   const providers = registeredProviders(host);
@@ -341,17 +452,10 @@ async function readProviderSource(
     }),
   );
   const scoped = scopes.filter((scope) => scope !== undefined);
+  const scope = scoped.length ? JSON.stringify(scoped) : undefined;
   const { enabledProviders } = ctx.config;
   const enabled = providers.filter((provider) => enabledProviders.includes(provider.id));
-  const available = await Promise.all(
-    enabled.map(async (provider) => {
-      try {
-        return await provider.isAvailable(ctx);
-      } catch {
-        return false;
-      }
-    }),
-  );
+  const availability = await available(enabled, ctx, scope);
   const { config } = ctx;
   const availableProviderIds = config.quotaProviders?.length
     ? await openCodeProviderIds(ctx)
@@ -366,9 +470,9 @@ async function readProviderSource(
   const { minIntervalMs } = loaded.settings.providers.checking;
   const external = await readExternalSources(loaded.settings.providers.off, host.onlyProviderId);
   return {
-    ...(scoped.length ? { scope: JSON.stringify(scoped) } : {}),
+    ...(scope === undefined ? {} : { scope }),
     providers: enabled
-      .filter((_, index) => available[index])
+      .filter((_, index) => availability[index])
       .flatMap((provider) =>
         provider.id === QUOTA_PROVIDERS_AGGREGATE_ID && separateCustomChecks
           ? customDefinitions.map((definition) =>

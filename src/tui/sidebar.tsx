@@ -43,6 +43,7 @@ export type SurfaceHost = {
 };
 
 export const EDITING_NOTE = "Quota · editing in Customize";
+export const LOADING_QUOTA = "Loading quota…";
 
 /** Columns the panel uses until it knows its real width. */
 const DEFAULT_SIDEBAR_WIDTH = 36;
@@ -142,7 +143,7 @@ export function SidebarPanel(props: {
           </text>
           <Show
             when={snapshot()}
-            fallback={<text fg={host.theme().text.muted}>Loading quota…</text>}
+            fallback={<text fg={host.theme().text.muted}>{LOADING_QUOTA}</text>}
           >
             {panel().lines.map((line) => (
               <LineText line={line} host={host} marked={line.id !== "" && line.id === marked()} />

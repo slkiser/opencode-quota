@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { readSavedState } from "../src/core/persist.js";
-import { keyedLogins, loadProviderSource, providerContext } from "../src/core/provider-source.js";
+import {
+  createCachedProviderSource,
+  keyedLogins,
+  loadProviderSource,
+  providerContext,
+} from "../src/core/provider-source.js";
 import { createQuotaStore } from "../src/core/store.js";
 import type { QuotaProvider } from "../src/lib/entries.js";
 import { bindCredentialSource } from "../src/lib/opencode-auth.js";
@@ -76,6 +81,207 @@ function copilotPlan(login: string, percentRemaining: number) {
     rows: [percentRow("allowance", "Premium requests", percentRemaining, { window: "month" })],
   };
 }
+
+describe("server provider availability", () => {
+  it("shares only the same Location and model's checks until the read expires", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    try {
+      const isAvailable = vi.fn().mockResolvedValue(true);
+      const host = hostFor({ ...fakeProvider("copilot", async () => answer()), isAvailable });
+      const first = createCachedProviderSource(host);
+      const second = createCachedProviderSource({
+        ...host,
+        locationDirectory: join(runtime.root, "second"),
+      });
+      const model = { providerID: "github-copilot", id: "first" };
+      await Promise.all([first.load(model), first.load({ ...model })]);
+      vi.advanceTimersByTime(29_999);
+      await first.load(model);
+      expect(isAvailable).toHaveBeenCalledOnce();
+
+      await first.load({ ...model, id: "other" });
+      await second.load(model);
+      expect(isAvailable).toHaveBeenCalledTimes(3);
+
+      vi.advanceTimersByTime(1);
+      isAvailable.mockResolvedValue(false);
+      expect((await first.load(model)).providers).toEqual([]);
+      expect(isAvailable).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("can retry a failed availability check on the next read", async () => {
+    const isAvailable = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("not ready"))
+      .mockResolvedValue(true);
+    const source = createCachedProviderSource(
+      hostFor({ ...fakeProvider("copilot", async () => answer()), isAvailable }),
+    );
+    expect((await source.load()).providers).toEqual([]);
+    expect((await source.load()).providers.map(({ id }) => id)).toEqual(["copilot"]);
+    expect(isAvailable).toHaveBeenCalledTimes(2);
+  });
+
+  it("rediscovers the same model when its credential scope changes without an event", async () => {
+    let credentialScope = "first-login";
+    const isAvailable = vi.fn(async () => credentialScope === "first-login");
+    const source = createCachedProviderSource(
+      hostFor({
+        ...fakeProvider("copilot", async () => answer()),
+        cachePolicy: {
+          kind: "resolved-auth",
+          resolveScope: async () => credentialScope,
+          resolveIdentity: async () => null,
+        },
+        isAvailable,
+      }),
+    );
+    const model = { providerID: "github-copilot", id: "first" };
+    expect((await source.load(model)).providers).toHaveLength(1);
+    credentialScope = "other-login";
+    expect((await source.load(model)).providers).toEqual([]);
+    expect((await source.load(model)).providers).toEqual([]);
+    expect(isAvailable).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts the TTL when availability checks finish", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    const started = Promise.withResolvers<void>();
+    const blocked = Promise.withResolvers<boolean>();
+    const isAvailable = vi.fn(async () => {
+      started.resolve();
+      return blocked.promise;
+    });
+    const source = createCachedProviderSource(
+      hostFor({ ...fakeProvider("copilot", async () => answer()), isAvailable }),
+    );
+    try {
+      const first = source.load();
+      await started.promise;
+      vi.advanceTimersByTime(10_000);
+      blocked.resolve(true);
+      await first;
+      vi.advanceTimersByTime(29_999);
+      await source.load();
+      expect(isAvailable).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(1);
+      await source.load();
+      expect(isAvailable).toHaveBeenCalledTimes(2);
+    } finally {
+      blocked.resolve(false);
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts a new check on the next snapshot after a provider read times out", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const started = Promise.withResolvers<void>();
+    const blocked = Promise.withResolvers<boolean>();
+    const isAvailable = vi
+      .fn()
+      .mockResolvedValue(true)
+      .mockImplementationOnce(() => {
+        started.resolve();
+        return blocked.promise;
+      });
+    const source = createCachedProviderSource(
+      hostFor({ ...fakeProvider("copilot", async () => answer()), isAvailable }),
+    );
+    const store = createQuotaStore({
+      source: source.load,
+      file: null,
+      timeouts: { readMs: 100, fetchMs: 100 },
+    });
+    try {
+      const first = expect(store.snapshot({ refresh: false })).rejects.toThrow(
+        "reading the quota providers timed out",
+      );
+      await started.promise;
+      await vi.advanceTimersByTimeAsync(100);
+      await first;
+
+      const next = store.snapshot({ refresh: false });
+      await expect(next).resolves.toMatchObject({ providers: [{ providerId: "copilot" }] });
+      blocked.resolve(false);
+      await expect(store.snapshot({ refresh: false })).resolves.toMatchObject({
+        providers: [{ providerId: "copilot" }],
+      });
+      expect(isAvailable).toHaveBeenCalledTimes(2);
+    } finally {
+      blocked.resolve(false);
+      vi.useRealTimers();
+      await store.dispose();
+    }
+  });
+
+  it("shares a pending check until the last reader aborts", async () => {
+    const started = Promise.withResolvers<void>();
+    const blocked = Promise.withResolvers<boolean>();
+    const isAvailable = vi
+      .fn()
+      .mockResolvedValue(true)
+      .mockImplementationOnce(() => {
+        started.resolve();
+        return blocked.promise;
+      });
+    const source = createCachedProviderSource(
+      hostFor({ ...fakeProvider("copilot", async () => answer()), isAvailable }),
+    );
+    const first = new AbortController();
+    const second = new AbortController();
+    const third = new AbortController();
+    const requests = [source.load(undefined, { signal: first.signal, freshAvailability: false })];
+    try {
+      await started.promise;
+      requests.push(source.load(undefined, { signal: second.signal, freshAvailability: false }));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      first.abort();
+
+      requests.push(source.load(undefined, { signal: third.signal, freshAvailability: false }));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(isAvailable).toHaveBeenCalledOnce();
+
+      second.abort();
+      third.abort();
+      expect((await source.load()).providers).toHaveLength(1);
+      expect(isAvailable).toHaveBeenCalledTimes(2);
+    } finally {
+      blocked.resolve(false);
+      await Promise.allSettled(requests);
+    }
+  });
+
+  it("keeps a read that started before invalidation out of the new cache", async () => {
+    const waiting = Promise.withResolvers<string>();
+    const scopeStarted = Promise.withResolvers<void>();
+    const host = hostFor({
+      ...fakeProvider("copilot", async () => answer()),
+      cachePolicy: {
+        kind: "resolved-auth",
+        resolveIdentity: async () => null,
+        resolveScope: vi
+          .fn()
+          .mockImplementationOnce(() => {
+            scopeStarted.resolve();
+            return waiting.promise;
+          })
+          .mockResolvedValue("scope"),
+      },
+      isAvailable: async (ctx) => !ctx.config.openaiCodexCliSource,
+    });
+    const source = createCachedProviderSource(host);
+    const old = source.load();
+    await scopeStarted.promise;
+    host.settings().settings.providers.openai.codexCliSource = true;
+    source.invalidate();
+    waiting.resolve("scope");
+    expect((await old).providers).toHaveLength(1);
+    expect((await source.load()).providers).toEqual([]);
+  });
+});
 
 describe("provider source logins", () => {
   beforeEach(() => {
