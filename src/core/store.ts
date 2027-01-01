@@ -44,6 +44,7 @@ import {
 } from "../lib/external-sources.js";
 import { LockBusyError, LockUnavailableError, withFileLock } from "../lib/file-lock.js";
 import { withOpenCodeConfigReadScope } from "../lib/opencode-config-files.js";
+import { providerSignal } from "../lib/provider-runner.js";
 import type {
   QuotaExportEntry,
   QuotaExportError,
@@ -249,11 +250,22 @@ function resolvedKey(providerId: string, identity: ProviderIdentity): ResolvedKe
   };
 }
 
-/** `promise`, or a rejection with `message` once `ms` have passed. */
-export function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+/** Start provider work inside its own cancellation scope. Already-started host reads only race
+ * the timer, as does any provider that ignores cancellation. */
+export function withTimeout<T>(
+  work: Promise<T> | (() => Promise<T>),
+  ms: number,
+  message: string,
+): Promise<T> {
+  const controller = new AbortController();
+  const promise = typeof work === "function" ? providerSignal.run(controller.signal, work) : work;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), ms);
+    timer = setTimeout(() => {
+      // Settle the race first so an abort handler cannot replace the store's timeout error.
+      reject(new Error(message));
+      controller.abort();
+    }, ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
@@ -687,7 +699,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
       const message = `reading the ${provider.id} login timed out`;
       return resolvedKey(
         provider.id,
-        await withTimeout(provider.identity(), timeouts.readMs, message),
+        await withTimeout(() => provider.identity(), timeouts.readMs, message),
       );
     } catch {
       return resolvedKey(provider.id, { key: `unknown\u001f${scope}`, persist: false });
@@ -711,10 +723,11 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     }
     const read = new AbortController();
     const source = await withTimeout(
-      deps.source(model, {
-        signal: read.signal,
-        freshAvailability: reason === "manual" || reason === "retry",
-      }),
+      () =>
+        deps.source(model, {
+          signal: read.signal,
+          freshAvailability: reason === "manual" || reason === "retry",
+        }),
       timeouts.readMs,
       "reading the quota providers timed out",
     ).catch((error: unknown) => {
@@ -922,7 +935,7 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     fetching.set(key, (fetching.get(key) ?? 0) + 1);
     try {
       const message = `Request timeout after ${Math.round(timeouts.fetchMs / 1000)}s`;
-      return await withTimeout(provider.fetch(reason), timeouts.fetchMs, message);
+      return await withTimeout(() => provider.fetch(reason), timeouts.fetchMs, message);
     } catch (error) {
       return { rows: [], error: classifyError(errorMessage(error), now()), debug: [] };
     } finally {

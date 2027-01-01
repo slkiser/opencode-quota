@@ -12,6 +12,7 @@ import {
 } from "../src/core/provider-source.js";
 import { createQuotaStore } from "../src/core/store.js";
 import type { QuotaProvider } from "../src/lib/entries.js";
+import { bindCredentialSource } from "../src/lib/opencode-auth.js";
 import { buildQuotaExportFromSnapshot } from "../src/lib/quota-export.js";
 import {
   __resetResolvedAuthIdentityForTests,
@@ -20,10 +21,12 @@ import {
 } from "../src/lib/resolved-auth-identity.js";
 import * as windowsAcl from "../src/lib/windows-identity-acl.js";
 import type { ProviderFetchResult } from "../src/providers/contract.js";
+import { deepseekProvider } from "../src/providers/deepseek.js";
 import { minimaxChinaCodingPlanProvider } from "../src/providers/minimax-coding-plan.js";
 import { defaultSettings } from "../src/settings/index.js";
 import { answer, percentRow, quotaRow } from "./helpers/fake-answers.js";
 import { useOpencodeFolders } from "./helpers/opencode-folders.js";
+import { fakeHttp } from "./helpers/provider-fetch.js";
 
 const runtime = useOpencodeFolders();
 /** The registered providers every host below names. */
@@ -315,6 +318,59 @@ describe("provider source logins", () => {
       "future-provider",
     ]);
     expect(providerContext(host).config.enabledProviders).toEqual(["future-provider"]);
+  });
+
+  it("aborts a pending DeepSeek request at the store deadline and backs off with cached rows", async () => {
+    vi.stubEnv("DEEPSEEK_API_KEY", "test-key");
+    const host = hostFor(deepseekProvider);
+    host.settings().settings.providers.checking.minIntervalMs = 0;
+    let now = Date.parse("2026-01-01T12:00:00Z");
+    const store = createQuotaStore({
+      source: () => loadProviderSource(host),
+      file: null,
+      now: () => now,
+      timeouts: { readMs: 2_000, fetchMs: 1_000 },
+    });
+    const unbind = bindCredentialSource({
+      kind: "opencode-integration-api",
+      readRows: async () => [],
+    });
+    const http = fakeHttp(() => ({ is_available: true }));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const [first] = (await store.refresh({ reason: "manual" })).providers;
+      expect(first.rows).toHaveLength(1);
+      now += 1_000;
+      const pending = Promise.withResolvers<AbortSignal>();
+      http.mockImplementationOnce((_url, init) => {
+        const signal = init!.signal!;
+        pending.resolve(signal);
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("network failure")));
+        });
+      });
+      const refresh = store.refresh({ reason: "manual" });
+      const signal = await pending.promise;
+      expect(signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(signal.aborted).toBe(true);
+      expect((await refresh).providers[0]).toMatchObject({
+        error: { code: "timeout" },
+        rows: first.rows,
+        okAtMs: first.okAtMs,
+        checkedAtMs: now,
+        refreshing: false,
+      });
+      now += 59_999;
+      await store.refresh({ reason: "poll" });
+      expect(http).toHaveBeenCalledTimes(2);
+      now++;
+      expect((await store.refresh({ reason: "poll" })).providers[0].error).toBeUndefined();
+      expect(http).toHaveBeenCalledTimes(3);
+    } finally {
+      unbind();
+      await store.dispose();
+    }
   });
 
   it("raises only a provider's own floor to a longer checking interval", async () => {

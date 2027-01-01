@@ -7,6 +7,7 @@ import {
   parseRetryAfterMs,
   requestJson,
 } from "../src/lib/http.js";
+import { providerSignal } from "../src/lib/provider-runner.js";
 
 function createPendingFetch() {
   return vi.fn((_url: string | URL | Request, options?: RequestInit) => {
@@ -223,6 +224,64 @@ describe("fetchWithTimeout", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(requestSignal?.aborted).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("cancels without an explicit signal when the provider refresh scope aborts", async () => {
+    const abortReason = new DOMException("refresh stopped", "AbortError");
+    const controller = new AbortController();
+    const fetchFn = vi.fn(
+      (_url: string | URL | Request, options?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          options?.signal?.addEventListener("abort", () => reject(abortReason), { once: true });
+        }),
+    );
+
+    const request = providerSignal.run(controller.signal, () =>
+      fetchWithTimeout("https://example.test/quota", {
+        request: {},
+        fetchFn,
+        consume: (response) => response.text(),
+      }),
+    );
+    controller.abort(abortReason);
+
+    await expect(request).rejects.toBe(abortReason);
+    expect(fetchFn).toHaveBeenCalledOnce();
+  });
+
+  it("removes its abort listener after normal completion", async () => {
+    let signal!: AbortSignal;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string | URL | Request, options?: RequestInit) => {
+        signal = options?.signal as AbortSignal;
+        vi.spyOn(signal, "removeEventListener");
+        return Promise.resolve(new Response("ok"));
+      }),
+    );
+
+    await expect(
+      fetchWithTimeout("https://example.test/quota", {
+        request: {},
+        consume: (response) => response.text(),
+      }),
+    ).resolves.toBe("ok");
+
+    expect(signal.removeEventListener).toHaveBeenCalledWith("abort", expect.any(Function));
+  });
+
+  it("preserves an externally aborted requestJson instead of creating a timeout failure", async () => {
+    const controller = new AbortController();
+    const abortReason = new DOMException("refresh stopped", "AbortError");
+    vi.stubGlobal("fetch", createPendingFetch());
+
+    const request = requestJson("https://example.test/quota", {
+      signal: controller.signal,
+      timeoutMs: 12_000,
+    });
+    controller.abort(abortReason);
+
+    await expect(request).rejects.toBe(abortReason);
   });
 
   it("propagates a non-timeout consumer error unchanged", async () => {
