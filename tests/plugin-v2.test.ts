@@ -350,17 +350,15 @@ describe("V2 server plugin", () => {
     await expect(readCredentialRows(["deepseek"], { firstOnly: true })).resolves.toEqual([
       expect.objectContaining({ value: { type: "api", key: "deepseek-key" } }),
     ]);
-    const signal = subscribe.mock.calls[0]?.[0].signal;
-    expect(signal?.aborted).toBe(false);
-    // OpenCode 2.2+ sends only these; older hosts ignore `types` (the next test sends others too).
-    expect(subscribe.mock.calls[0]?.[0].types).toEqual([
-      "credential.updated",
-      "credential.switched",
-      "session.model.selected",
+    const requests = subscribe.mock.calls.map(([request]) => request);
+    expect(requests.map(({ types }) => types)).toEqual([
+      ["credential.updated", "credential.switched", "session.model.selected"],
+      ["config.updated", "integration.updated", "provider.updated"],
     ]);
+    expect(requests.every(({ signal }) => !signal.aborted)).toBe(true);
 
     await cleanup?.();
-    expect(signal?.aborted).toBe(true);
+    expect(requests.every(({ signal }) => signal.aborted)).toBe(true);
     // Only this setup's binding is gone; earlier tests' empty fakes hold no deepseek login.
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await expect(readCredentialRows(["deepseek"], { firstOnly: true })).resolves.toEqual([]);
@@ -368,9 +366,14 @@ describe("V2 server plugin", () => {
     expect(integration.connection.active).toHaveBeenCalledOnce();
   });
 
-  it.each(["credential.updated", "credential.switched"])(
-    "drops cached logins when OpenCode reports %s",
-    async (type) => {
+  it.each([
+    ["credential.updated", false],
+    ["credential.switched", false],
+    ["integration.updated", false],
+    ["credential.switched", true],
+  ])(
+    "drops cached logins on %s (catalog subscription rejected: %s)",
+    async (type, rejectCatalog) => {
       clearCredentialRowCacheForTests();
       // The event makes the store check DeepSeek again; it gets a fake answer, not the real API.
       vi.stubGlobal(
@@ -391,25 +394,39 @@ describe("V2 server plugin", () => {
       const nextEvent = new Promise<{ type: string; data: Record<string, unknown> }>((resolve) => {
         emit = resolve;
       });
-      const subscribe = vi.fn(() => ({
+      const subscribe = vi.fn(({ types }: { types: string[] }) => ({
         async *[Symbol.asyncIterator]() {
+          if (rejectCatalog && types.includes("provider.updated")) {
+            throw new Error("unknown event type");
+          }
+          // Old hosts can send events outside the requested types.
           yield { type: "session.idle", data: {} };
           yield await nextEvent;
         },
       }));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const cleanup = await plugin.setup({ ...ctx, integration, event: { subscribe } } as never);
       const readKey = async () =>
         (
           await readActiveCredentialRowsCached({ maxAgeMs: 60_000, integrationIds: ["deepseek"] })
         )[0]?.value.key;
 
-      await expect(readKey()).resolves.toBe("old-key");
-      deepseek.value = { type: "key", key: "new-key" };
-      await expect(readKey()).resolves.toBe("old-key");
+      try {
+        await expect(readKey()).resolves.toBe("old-key");
+        deepseek.value = { type: "key", key: "new-key" };
+        await expect(readKey()).resolves.toBe("old-key");
 
-      emit({ type, data: { integrationID: "deepseek", credentialID: "cred_deepseek" } });
-      await vi.waitFor(async () => expect(await readKey()).toBe("new-key"));
-      await cleanup?.();
+        emit({ type, data: { integrationID: "deepseek", credentialID: "cred_deepseek" } });
+        await vi.waitFor(async () => expect(await readKey()).toBe("new-key"));
+        if (rejectCatalog) {
+          expect(warn).toHaveBeenCalledWith(
+            "[opencode-quota] catalog event subscription stopped: unknown event type",
+          );
+        }
+      } finally {
+        await cleanup?.();
+        warn.mockRestore();
+      }
     },
   );
 
@@ -449,7 +466,7 @@ describe("V2 server plugin", () => {
     await cleanup?.();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(warn.mock.calls.flat().join("\n")).not.toContain("credential event subscription");
+    expect(warn.mock.calls.flat().join("\n")).not.toContain("event subscription stopped");
     warn.mockRestore();
   });
 });
