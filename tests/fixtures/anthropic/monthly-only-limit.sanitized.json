@@ -1,0 +1,28 @@
+{
+  "five_hour": null,
+  "seven_day": null,
+  "limits": [],
+  "extra_usage": {
+    "is_enabled": true,
+    "monthly_limit": 200000,
+    "used_credits": 50000,
+    "utilization": 25,
+    "currency": "USD",
+    "decimal_places": 2,
+    "spend_limit_reached": false
+  },
+  "spend": {
+    "used": {
+      "amount_minor": 5000,
+      "currency": "USD",
+      "exponent": 2
+    },
+    "limit": {
+      "amount_minor": 20000,
+      "currency": "USD",
+      "exponent": 2
+    },
+    "percent": 25,
+    "severity": "normal"
+  }
+}
