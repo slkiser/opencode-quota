@@ -80,7 +80,7 @@
   "homepage": "https://github.com/slkiser/opencode-quota#readme",
   "devDependencies": {
     "@babel/core": "^7.29.21",
-    "@opencode/plugin": "2.6.5",
+    "@opencode/plugin": "2.7.0",
     "@opentui/core": "^0.9.19",
     "@opentui/solid": "^0.9.19",
     "@types/node": "^22.20.8",

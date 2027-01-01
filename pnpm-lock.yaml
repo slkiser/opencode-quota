@@ -19,8 +19,8 @@ importers:
         specifier: ^7.29.21
         version: 7.29.21
       '@opencode/plugin':
-        specifier: 2.6.5
-        version: 2.6.5(@opentui/core@0.9.19(typescript@7.1.2)(web-tree-sitter@0.25.10))(@opentui/solid@0.9.19(solid-js@1.9.21)(typescript@7.1.2)(web-tree-sitter@0.25.10))(redis@6.2.1(@opentelemetry/api@1.9.1))(solid-js@1.9.21)
+        specifier: 2.7.0
+        version: 2.7.0(@opentui/core@0.9.19(typescript@7.1.2)(web-tree-sitter@0.25.10))(@opentui/solid@0.9.19(solid-js@1.9.21)(typescript@7.1.2)(web-tree-sitter@0.25.10))(redis@6.2.1(@opentelemetry/api@1.9.1))(solid-js@1.9.21)
       '@opentui/core':
         specifier: ^0.9.19
         version: 0.9.19(typescript@7.1.2)(web-tree-sitter@0.25.10)
@@ -680,11 +680,11 @@ packages:
     resolution: {integrity: sha512-mGUWr1uMnf0le2TwfOZY4SFxZGXGfm4Jtay/nwAa2FLNAKXUoUwaGwBMNH36UHPtinWfTSJ3nqFQr0091CxVGg==}
     engines: {node: ^20.17.0 || >=22.9.0}
 
-  '@opencode/ai@2.6.5':
-    resolution: {integrity: sha512-SnLE5jnbHseAleqMduhzAZztEdEpJvY/KkXYYTBFGeS7e/zkhENCAh8JKoCr6IJ0bbZgDTaj8AoKPUsqEwDUrQ==}
+  '@opencode/ai@2.7.0':
+    resolution: {integrity: sha512-gc1qmeMRzZacV/mjqMY0PVpSpoLOFSgWKXPhOasGEWHe8yA3gCV0QWx2Iu16cnYVMMM10/cRWKhtMtJ+2QiOmA==}
 
-  '@opencode/client@2.6.5':
-    resolution: {integrity: sha512-vVCKvOdfKFvaam247KVyboQoBVddlgnxVrv7xwucXbHYYhZBPTrVGqbHowsgWg0XNO4dG0IeqDY4KiFcGlU2cQ==}
+  '@opencode/client@2.7.0':
+    resolution: {integrity: sha512-o2KF++i1Td+06a1rtfZa02IVeuHXmXoAWB53iVLmrQDsPep/ChjZ0axxVEmHzJNLntnDO2t/w2nzSIOf1ykDjA==}
     peerDependencies:
       effect: 4.1.0
       solid-js: '>=1.9.0'
@@ -694,10 +694,10 @@ packages:
       solid-js:
         optional: true
 
-  '@opencode/plugin@2.6.5':
-    resolution: {integrity: sha512-jkVE885YE+EaKre0RTocGSvnyA0jBGDpgJ8cONILeVMAdsCbylWoG3DC/Wb3uz6TR70D26zy9VCPcMzVWyCoCA==}
+  '@opencode/plugin@2.7.0':
+    resolution: {integrity: sha512-zgE0jCb7Rh9qEGR8qitduji+vBrqSHzhl0JOHwuA0I4gVx2O19eQshxBUuEnVN8fCHvHj4cycDRw6xNWUmFOAg==}
     peerDependencies:
-      '@opencode/theme': 2.6.5
+      '@opencode/theme': 2.7.0
       '@opentui/core': '>=0.8.0'
       '@opentui/solid': '>=0.8.0'
       solid-js: '>=1.9.0'
@@ -711,14 +711,14 @@ packages:
       solid-js:
         optional: true
 
-  '@opencode/protocol@2.6.5':
-    resolution: {integrity: sha512-Vj5u33ZIaBkWV5twVjfS27h71+fkdNHSJYAg9sRTzoCfKsPc5rQP5cA9pUAq+FVp4Y1fVhW1b7djCgcPiead+w==}
+  '@opencode/protocol@2.7.0':
+    resolution: {integrity: sha512-CX7BXs/YyvHhIRjtkrxaxT+R0dTGF3ZhjrZPrtV9EnPV5gWTTgw/0+d6nWI7RRgkL38KUfU8ySVWwZK7triwtw==}
 
-  '@opencode/schema@2.6.5':
-    resolution: {integrity: sha512-4nIH5v+Kmgd4DGGhTwIHnueOR4caSJh8V368gA8VvIMU7ZrdbUxEklXy38T6qCxrQTf+A3M1G/f+jP3ZjnDGoQ==}
+  '@opencode/schema@2.7.0':
+    resolution: {integrity: sha512-GOUYZgMkuWpzKYnL0gBIysU15+BESSFr17ATZWtgJKX+LVavOpPK/f9fBoViccJlobP91tb9BQbfShv1dZROZQ==}
 
-  '@opencode/util@2.6.5':
-    resolution: {integrity: sha512-NxfsJLw54hBkAoDYCosgCv/LU72vfc3PxFmOGGOokhJf8cwdAFJ9EMnUnIFgenL1CFEiDfTFZTcaj2LbxderNw==}
+  '@opencode/util@2.7.0':
+    resolution: {integrity: sha512-6Bx2oKxdaVAD+WAP0te+ygcl8jYSSHUxWZLbAdxGU1WBQnvY1mMnlMoNobADKOl2ZKJNNgQvzEClid54mevW3A==}
 
   '@opentelemetry/api@1.9.1':
     resolution: {integrity: sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q==}
@@ -3432,10 +3432,10 @@ snapshots:
       node-gyp: 12.4.0
       proc-log: 6.1.0
 
-  '@opencode/ai@2.6.5':
+  '@opencode/ai@2.7.0':
     dependencies:
       '@aws-sdk/credential-providers': 3.1057.0
-      '@opencode/schema': 2.6.5
+      '@opencode/schema': 2.7.0
       '@smithy/eventstream-codec': 4.2.14
       '@smithy/util-utf8': 4.2.2
       '@standard-schema/spec': 1.1.0
@@ -3445,22 +3445,22 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@opencode/client@2.6.5(effect@4.1.0)(solid-js@1.9.21)':
+  '@opencode/client@2.7.0(effect@4.1.0)(solid-js@1.9.21)':
     dependencies:
-      '@opencode/protocol': 2.6.5
-      '@opencode/schema': 2.6.5
+      '@opencode/protocol': 2.7.0
+      '@opencode/schema': 2.7.0
     optionalDependencies:
       effect: 4.1.0
       solid-js: 1.9.21
 
-  '@opencode/plugin@2.6.5(@opentui/core@0.9.19(typescript@7.1.2)(web-tree-sitter@0.25.10))(@opentui/solid@0.9.19(solid-js@1.9.21)(typescript@7.1.2)(web-tree-sitter@0.25.10))(redis@6.2.1(@opentelemetry/api@1.9.1))(solid-js@1.9.21)':
+  '@opencode/plugin@2.7.0(@opentui/core@0.9.19(typescript@7.1.2)(web-tree-sitter@0.25.10))(@opentui/solid@0.9.19(solid-js@1.9.21)(typescript@7.1.2)(web-tree-sitter@0.25.10))(redis@6.2.1(@opentelemetry/api@1.9.1))(solid-js@1.9.21)':
     dependencies:
       '@ai-sdk/provider': 3.0.19
-      '@opencode/ai': 2.6.5
-      '@opencode/client': 2.6.5(effect@4.1.0)(solid-js@1.9.21)
-      '@opencode/protocol': 2.6.5
-      '@opencode/schema': 2.6.5
-      '@opencode/util': 2.6.5(redis@6.2.1(@opentelemetry/api@1.9.1))
+      '@opencode/ai': 2.7.0
+      '@opencode/client': 2.7.0(effect@4.1.0)(solid-js@1.9.21)
+      '@opencode/protocol': 2.7.0
+      '@opencode/schema': 2.7.0
+      '@opencode/util': 2.7.0(redis@6.2.1(@opentelemetry/api@1.9.1))
       effect: 4.1.0
     optionalDependencies:
       '@opentui/core': 0.9.19(typescript@7.1.2)(web-tree-sitter@0.25.10)
@@ -3472,17 +3472,17 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@opencode/protocol@2.6.5':
+  '@opencode/protocol@2.7.0':
     dependencies:
-      '@opencode/schema': 2.6.5
+      '@opencode/schema': 2.7.0
       effect: 4.1.0
 
-  '@opencode/schema@2.6.5':
+  '@opencode/schema@2.7.0':
     dependencies:
       '@standard-schema/spec': 1.1.0
       effect: 4.1.0
 
-  '@opencode/util@2.6.5(redis@6.2.1(@opentelemetry/api@1.9.1))':
+  '@opencode/util@2.7.0(redis@6.2.1(@opentelemetry/api@1.9.1))':
     dependencies:
       '@effect/platform-node': 4.1.0(effect@4.1.0)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared': 4.1.0(effect@4.1.0)
