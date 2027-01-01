@@ -1279,6 +1279,12 @@ async function loaded(snapshot: QuotaSnapshot) {
   return h;
 }
 
+function cardRows(tree: Tree) {
+  return tree.children![1].children!.filter(
+    (node) => node.kind === "row" && node.align === "start",
+  );
+}
+
 describe("native Rune quota layouts", () => {
   it.each([
     ["blocks", 6, 1, 1],
@@ -1644,11 +1650,44 @@ describe("native Rune quota layouts", () => {
     h.dispose();
   });
 
+  it.each([3, 4])("alternates %i Limits cards between independent stacks", async (count) => {
+    const snapshot = comparison();
+    for (const name of ["Poppy", "Rose"].slice(0, count - 2)) {
+      snapshot.providers.push(providerSnapshot(name, name, [quotaRow(name + ".week")]));
+    }
+    const h = await loaded(snapshot);
+    h.strip({ ...props, width: 1280 });
+    const rows = cardRows(h.status());
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    expect(row).toMatchObject({ kind: "row", w: "full", gap: 12, align: "start" });
+    expect(row.children).toHaveLength(2);
+    for (const stack of row.children!) {
+      expect(stack).toMatchObject({ kind: "col", w: 418, gap: 12, shrink: true, minW: 0 });
+    }
+    const headings = row.children!.map((stack) =>
+      stack.children!.map((card) => card.children![0].children![0].text),
+    );
+    expect(headings).toEqual([
+      ["OpenAI/Codex", "Poppy"],
+      count === 4 ? ["Orchid", "Rose"] : ["Orchid"],
+    ]);
+    h.dispose();
+  });
+
+  it("keeps a single Limits card full width even in a wide dialog", async () => {
+    const h = await loaded(answer("Orchid"));
+    h.strip({ ...props, width: 1280 });
+    const [row] = cardRows(h.status());
+    expect(row).toMatchObject({ kind: "row", children: [{ w: 848, pt: 12 }] });
+    expect(named(row, "Orchid")).toBeDefined();
+    h.dispose();
+  });
+
   it("fits two Limits cards or stacks them, with totals, checked ages, native dates, a key and refresh progress", async () => {
     const snapshot = comparison({ "colors.warningBelow": 44, "colors.lowBelow": 15 });
     const h = await loaded(snapshot);
     expect(h.dialog.size).toBe("x-large");
-    const cardRows = (tree: Tree) => nodes(tree).filter((node) => node.children?.[0]?.pt === 12);
     expect(cardRows(h.status())).toHaveLength(2);
     h.strip({ ...props, width: 1280 });
     const tree = h.status();
@@ -1658,10 +1697,9 @@ describe("native Rune quota layouts", () => {
     expect(tree.children![1].children![0]).toMatchObject({ w: "full", py: 8 });
     for (const text of ["Input 1.20K", "Cached 0", "Output 3.10K"])
       expect(named(tree, text)).toMatchObject({ tabular: true });
-    const rows = cardRows(tree);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].children).toHaveLength(2);
-    const card = rows[0].children![0];
+    const stacks = cardRows(tree)[0].children!;
+    expect(stacks).toMatchObject([{ kind: "col" }, { kind: "col" }]);
+    const card = stacks[0].children![0];
     expect(card).toMatchObject({
       w: 418,
       px: 14,
@@ -1679,7 +1717,7 @@ describe("native Rune quota layouts", () => {
     expect(nodes(card).some((node) => node.text?.includes("resets in 3h · monthDayTime"))).toBe(
       true,
     );
-    expect(named(rows[0].children![1], "no reset time")).toBeDefined();
+    expect(named(stacks[1], "no reset time")).toBeDefined();
     const [first, second] = tracks(card, 8);
     expect(first.w).toEqual(second.w);
     expect(first.children![1]).toMatchObject({
@@ -1699,7 +1737,11 @@ describe("native Rune quota layouts", () => {
         .join(" "),
     ).not.toMatch(/Cost|Tokens/u);
     h.strip({ ...props, width: 640 });
-    expect(cardRows(h.status())).toHaveLength(2);
+    const narrow = cardRows(h.status());
+    expect(narrow).toHaveLength(2);
+    expect(named(narrow[0], "OpenAI/Codex")).toBeDefined();
+    expect(named(narrow[1], "Orchid")).toBeDefined();
+    for (const row of narrow) expect(row.children).toMatchObject([{ kind: "col", pt: 12 }]);
     const refresh = named(tree, "Refresh");
     expect(refresh).toMatchObject({ size: "small", variant: "neutral", loading: false });
     refresh.onPress!();
@@ -1719,9 +1761,7 @@ it("refreshes the open dialog on every width transition even with the strip hidd
   for (const width of [1280, 640, 1280]) {
     expect(h.strip({ ...props, width })).toBeNull();
     expect(h.strip({ ...props, width })).toBeNull();
-    expect(nodes(h.status()).filter((node) => node.children?.[0]?.pt === 12)).toHaveLength(
-      width === 640 ? 2 : 1,
-    );
+    expect(cardRows(h.status())).toHaveLength(width === 640 ? 2 : 1);
   }
   expect(h.refreshDialog).toHaveBeenCalledTimes(3);
   h.dispose();
