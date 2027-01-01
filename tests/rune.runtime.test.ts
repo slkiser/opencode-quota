@@ -322,7 +322,9 @@ describe("shipped Rune window in a restricted VM", () => {
       expect(JSON.stringify(surface)).toContain("Remote");
       expect(JSON.stringify(surface)).not.toContain("Local");
     }
-    h.route(first);
+    h.route(first, () => {
+      expect(h.title.show()).toBeNull();
+    });
     expect(h.calls[2]).toMatchObject({
       method: "snapshot",
       input: { sessionID: "a" },
@@ -357,7 +359,9 @@ describe("shipped Rune window in a restricted VM", () => {
       await settle();
       const pill = h.title.show();
       expect(pill?.label).toContain("Orchid");
-      h.route(route);
+      h.route(route, () => {
+        expect(h.title.show()).toBe(pill);
+      });
       expect(h.title.show()).toEqual(pill);
       h.call("snapshot").fail("disconnected");
       await settle();
@@ -393,6 +397,27 @@ describe("shipped Rune window in a restricted VM", () => {
     },
   );
 
+  it.each(["error", "disabled", "empty"])(
+    "forgets the pill when leaving a %s screen before the titlebar renders",
+    async (reason) => {
+      const h = host();
+      h.calls[0].finish(answer("Orchid"));
+      await settle();
+      expect(h.title.show()?.label).toContain("Orchid");
+      h.route({ ...first, id: "b" });
+      if (reason === "error") h.call("snapshot").fail("disconnected");
+      else {
+        const next = answer("Pear", 2, { "collapsed.show": reason !== "disabled" });
+        if (reason === "empty") next.providers = [];
+        h.call("snapshot").finish({ ...next, sessionID: "b" });
+      }
+      await settle();
+      h.route({ ...first, id: "c", directory: "/two" });
+      expect(h.title.show()).toBeNull();
+      h.dispose();
+    },
+  );
+
   it("drops the previous session's pending settings once a remote snapshot arrives", async () => {
     const session = { ...first, serverId: "ssh:remote" };
     const h = host(session, session.serverId);
@@ -403,8 +428,12 @@ describe("shipped Rune window in a restricted VM", () => {
     h.call("snapshot").finish({ ...answer("Pear", 2), sessionID: "b" });
     await settle();
     expect(h.panel.enabled("b")).toBe(true);
+    expect(h.title.show()?.label).toContain("Pear");
     h.connected.emit(false);
+    expect(h.title.show()).toBeNull();
     expect(h.panel.enabled("b")).toBe(true);
+    h.connected.emit(true);
+    expect(h.title.show()).toBeNull();
     h.dispose();
   });
 
@@ -443,7 +472,9 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(composer?.label).toContain("74%");
     expect(JSON.stringify(h.render(props))).toContain("987K in");
 
-    h.route({ ...first, id: next.sessionId });
+    h.route({ ...first, id: next.sessionId }, () => {
+      expect(h.title.show()).toBe(title);
+    });
     for (const _tick of [0, 1]) {
       expect(h.title.show()).toEqual(title);
       expect(h.composer.show(next)?.label).toBe("Quota…");

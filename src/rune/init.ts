@@ -113,6 +113,16 @@ export default plugin.defineWindow((ctx) => {
     });
   }
 
+  function canHoldTitlePill(previous: Screen | undefined, serverKey: string) {
+    return (
+      previous?.server === serverKey &&
+      previous.state !== "error" &&
+      previous.settings.collapsed.show &&
+      (previous.state === "loading" ||
+        pickedGroups(previous.snapshot, previous.settings, "collapsed", Date.now()).length > 0)
+    );
+  }
+
   // Give each route its own watch, even within a folder. Only layout and saved same-folder
   // preferences carry across a chat switch; pending replies cannot publish to the next watch.
   function connect(navigating = false) {
@@ -125,7 +135,7 @@ export default plugin.defineWindow((ctx) => {
     const previousTab = previous && dialog.IsOpen("quota") ? previous.dialog.tab() : "limits";
     if (old.state === "watching") old.stop();
     const serverKey = targetServer(session ? session.serverId : servers.Current());
-    if (previous && previous.server !== serverKey) surfaces.clearTitlePill();
+    if (!canHoldTitlePill(previous, serverKey)) surfaces.clearTitlePill();
     let scope: Scope = { server: serverKey };
     if (session && session.directory) {
       scope = { server: serverKey, directory: session.directory, sessionID: session.id };
@@ -294,6 +304,7 @@ export default plugin.defineWindow((ctx) => {
     }
 
     let stopped = false;
+    let unwatch: (() => void) | undefined;
     const watch: WindowState = {
       state: "watching",
       key,
@@ -306,7 +317,7 @@ export default plugin.defineWindow((ctx) => {
         if (stopped) return;
         stopped = true;
         side.cancel();
-        unwatch();
+        unwatch?.();
         stopTurns();
         toasts.clearActive();
         dialogEditors.detach();
@@ -315,7 +326,12 @@ export default plugin.defineWindow((ctx) => {
       },
     };
     windowState = watch;
-    const unwatch = quota.watch(directory, sessionID);
+    unwatch = quota.watch(directory, sessionID);
+    // A synchronous disconnect can stop the watch before registration returns.
+    if (stopped) {
+      unwatch();
+      return;
+    }
     if (previousTab !== "limits") quotaDialog.ask(previousTab);
     invalidate();
   }
@@ -324,6 +340,21 @@ export default plugin.defineWindow((ctx) => {
     if (windowState.state !== "watching" && windowState.state !== "unavailable") return;
     if (windowState.key !== routeKey(sessions.Routed())) connect(true);
   }
+
+  const desktop = {
+    ctx,
+    layout,
+    current,
+    indicators: (props: RuneProps) => current(props, true),
+    holdTitlePill() {
+      if (windowState.state !== "watching") return false;
+      const session = sessions.Routed();
+      const target = targetServer(session ? session.serverId : servers.Current());
+      return canHoldTitlePill(windowState.read(), target);
+    },
+  };
+  const surfaces = addSurfaces(desktop, side);
+  contributions.push(...surfaces.items, registerSettings(desktop, settingsEditors));
 
   const connections = [
     sessions.RoutedChanged.Connect(route),
@@ -366,7 +397,4 @@ export default plugin.defineWindow((ctx) => {
     }),
   ];
   connect();
-  const desktop = { ctx, layout, current, indicators: (props: RuneProps) => current(props, true) };
-  const surfaces = addSurfaces(desktop, side);
-  contributions.push(...surfaces.items, registerSettings(desktop, settingsEditors));
 });

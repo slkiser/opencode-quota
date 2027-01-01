@@ -51,6 +51,7 @@ export type Desktop = {
   layout: RuneServices["Layout"];
   current(props?: RuneProps): Screen | undefined;
   indicators(props: RuneProps): Screen | undefined;
+  holdTitlePill(): boolean;
 };
 
 // Keep a selected window and its complete number in the capsule. The title
@@ -157,7 +158,8 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
       run: open,
       show() {
         const screen = current();
-        if (!screen) return null;
+        // Rune may render the new route before RoutedChanged starts its watch.
+        if (!screen) return desktop.holdTitlePill() ? (lastTitlePill ?? null) : null;
         if (screen.state === "error" || !screen.settings.collapsed.show) return clearTitlePill();
         // Reuse the rendered pill verbatim so route changes do not retrigger Rune's attention ring.
         if (screen.state === "loading") return lastTitlePill ?? null;
