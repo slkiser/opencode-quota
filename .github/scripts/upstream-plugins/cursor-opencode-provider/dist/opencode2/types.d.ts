@@ -254,15 +254,6 @@ export type ToolDraft = {
     list?(): readonly (ToolDefinition & {
         readonly id: string;
     })[];
-    /** Host ToolEditor.update — missing ids are ignored. */
-    update?(id: string, update: (tool: {
-        options?: {
-            namespace?: string;
-            permission?: string;
-            codemode?: boolean;
-            pinned?: boolean;
-        };
-    }) => void): void;
 };
 export type ToolHookBaseFields = {
     readonly tool: string;
@@ -359,7 +350,22 @@ export type SessionModelResolve = {
     readonly kind: SessionModelRequest["kind"];
     model: SessionModelRequest["model"];
 };
+export type SessionPrompt = {
+    readonly sessionID: string;
+    readonly messageID: string;
+    prompt: {
+        text: string;
+        files?: {
+            uri: string;
+            name?: string;
+            mention?: unknown;
+        }[];
+    };
+    metadata?: Record<string, unknown>;
+    delivery: "steer" | "queue";
+};
 export type SessionHooks = {
+    readonly prompt: SessionPrompt;
     readonly context: SessionContext;
     readonly compaction: SessionCompaction;
     readonly generate: SessionGenerate;
@@ -369,6 +375,7 @@ export type SessionHooks = {
 };
 /** Fields this plugin reads from `session.get`. */
 export type SessionInfo = {
+    readonly agent?: string;
     readonly id: string;
     readonly location: {
         readonly directory: string;
@@ -456,20 +463,6 @@ export type WebSearchDomain = {
     readonly transform: Transform<WebSearchEditor>;
     readonly reload: () => Promise<void>;
 };
-/**
- * MCP config reader this plugin uses. Server `codemode` is observed and not
- * written: writing it also changes the remote raw-tool URL. The host
- * `MCPEditor` is a superset.
- */
-export type McpServerConfig = {
-    readonly codemode?: boolean;
-};
-export type McpEditor = {
-    list(): readonly (readonly [string, McpServerConfig])[];
-};
-export type McpDomain = {
-    readonly transform: Transform<McpEditor>;
-};
 /** Only the fields this plugin reads from a registered skill. */
 export type SkillInfo = {
     readonly id: string;
@@ -513,6 +506,7 @@ export type RpcDomain = {
     readonly register: <D extends RpcDefinition>(definition: D, handlers: RpcHandlers<D>) => Promise<RpcRegistration<D>>;
 };
 export type PluginContext = {
+    readonly options?: Record<string, unknown>;
     readonly aisdk: AISDKDomain;
     readonly event: EventDomain;
     readonly integration: IntegrationDomain;
@@ -530,7 +524,6 @@ export type PluginContext = {
     readonly location?: PluginLocation;
     readonly shell?: ShellDomain;
     readonly websearch?: WebSearchDomain;
-    readonly mcp?: McpDomain;
     readonly skill?: SkillDomain;
     readonly rpc?: RpcDomain;
 };

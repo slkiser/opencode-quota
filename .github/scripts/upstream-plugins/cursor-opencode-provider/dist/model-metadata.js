@@ -11,3 +11,10 @@ export function getDocumentedCursorModelContext(modelId) {
 export function cursorModelReadsImages(modelId) {
     return CURSOR_IMAGE_INPUT[modelId] === true;
 }
+// Catalog claims require positive evidence. Explicit user images may travel
+// to a newly discovered wire id unless a probe ruled image input out.
+export function canForwardCursorImages(modelId) {
+    if (!modelId.trim() || Object.hasOwn(Object.prototype, modelId))
+        return false;
+    return CURSOR_IMAGE_INPUT[modelId] !== false;
+}

@@ -24,6 +24,8 @@ export declare function finalizeLostTerminal(target: string, now?: number): void
 export declare function maintainRuntimeFiles(layout: RuntimeLayout, now?: number): void;
 /** A read of a host shell's terminal record, which `runtimeExecMessages` answers without the host. */
 export declare function isTerminalRecordRead(message: Record<string, unknown>, context: Record<string, unknown> | undefined): boolean;
+/** A write of Cursor's own spilled tool output, which `runtimeExecMessages` answers without the host. */
+export declare function isSpillWrite(message: Record<string, unknown>, context: Record<string, unknown> | undefined): boolean;
 /** Native internal filesystem requests never enter the host's workspace tools. */
 export declare function runtimeExecMessages(message: Record<string, unknown>, context: Record<string, unknown> | undefined, allowTools: boolean, sessionKey?: string, readCompletion?: (record: string) => void): Promise<Uint8Array[] | undefined>;
 /**

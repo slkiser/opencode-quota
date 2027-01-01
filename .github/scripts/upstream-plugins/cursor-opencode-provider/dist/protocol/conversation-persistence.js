@@ -8,6 +8,7 @@ import protobuf from "protobufjs";
 import { CONVERSATION_CACHE_DIR, CONVERSATION_CACHE_SCHEMA_VERSION, CONVERSATION_CACHE_TTL_MS, resolveConversationCacheTtlMs, } from "../shared.js";
 import { decodeMessageSparse, encodeMessage } from "./messages.js";
 import { trace } from "../debug.js";
+import { isWindowsSharingError, replaceFile } from "../fs-replace.js";
 import { readConversationCacheHeader } from "./conversation-cache-header.js";
 const stores = new Map();
 const initializedRoots = new Map();
@@ -75,6 +76,17 @@ async function* removableDirectoryEntries(directory) {
 }
 function openSnapshot(filePath) {
     return open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0));
+}
+/**
+ * End the inspection of a snapshot before anything else is awaited. POSIX keeps
+ * the handle: an open inode's number cannot be reused before the identity
+ * comparison. Windows refuses to replace a file while any handle has it open,
+ * so a held snapshot fails every other copy's save; its file ids carry a reuse
+ * sequence number and need no pin. The owner's own later close is a no-op.
+ */
+async function endInspection(handle) {
+    if (process.platform === "win32")
+        await handle.close();
 }
 function recordStartupDiscard(cacheDir, fileName, status) {
     const root = path.resolve(cacheDir);
@@ -558,6 +570,7 @@ async function readConversationFileWithStatus(filePath, expectedSessionKey, now)
                 return discarded("invalid");
         }
         const compressed = await handle.readFile();
+        await endInspection(handle);
         if (compressed.length > MAX_CONVERSATION_CACHE_BYTES)
             return discarded("invalid");
         await testHook?.("full-decode", filePath);
@@ -576,8 +589,22 @@ async function readConversationFileWithStatus(filePath, expectedSessionKey, now)
             : discarded("expired");
     }
     finally {
-        if (!keepOpen)
-            await handle.close();
+        await (keepOpen ? endInspection(handle) : handle.close());
+    }
+}
+/** Only housekeeping remains after the snapshot itself has been handled.
+ * A Windows reader can still have the directory open. The next maintenance
+ * pass visits it again, so hydration need not wait for that reader. */
+async function removeEmptyQuarantine(directory) {
+    try {
+        await rmdir(directory);
+    }
+    catch (error) {
+        if (errorCode(error) === "ENOENT" || errorCode(error) === "ENOTEMPTY")
+            return;
+        if (!isWindowsSharingError(error))
+            throw error;
+        trace(`conversation persistence: deferred quarantine cleanup: ${String(error)}`);
     }
 }
 /**
@@ -648,10 +675,7 @@ async function discardCacheCandidate(filePath, identity, signal) {
             if (errorCode(error) !== "ENOENT")
                 throw error;
         });
-        await rmdir(directory).catch((error) => {
-            if (errorCode(error) !== "ENOENT" && errorCode(error) !== "ENOTEMPTY")
-                throw error;
-        });
+        await removeEmptyQuarantine(directory);
     }
     return removable ? "removed" : "preserved";
 }
@@ -665,7 +689,7 @@ async function writeConversationFile(cacheDir, value) {
     await ensureCacheDirectory(directory);
     try {
         await writeFile(tempPath, compressed, { mode: 0o600 });
-        await rename(tempPath, filePath);
+        await replaceFile(tempPath, filePath);
         trace(`conversation persistence: snapshot written sessionKey=${value.sessionKey} ` +
             `fileBytes=${compressed.length} protobufBytes=${protobufBytes.length} ` +
             `checkpointBytes=${value.checkpoint?.length ?? 0} ` +
@@ -745,6 +769,7 @@ async function invalidateSessionSnapshots(store, filePath) {
             const stat = await handle.stat({ bigint: true });
             const header = await readConversationCacheHeader(handle);
             if (header.status === "metadata" && header.value.sessionKey === store.sessionKey) {
+                await endInspection(handle);
                 await invalidateCacheCandidate(candidate, stat);
             }
         }
@@ -781,6 +806,7 @@ function queueDelete(store, expectedConversationId) {
                 if (header.status !== "metadata" || header.value.sessionKey !== store.sessionKey ||
                     header.value.conversationId !== expectedConversationId)
                     return;
+                await endInspection(opened.handle);
                 if (opened.sourcePath === filePath)
                     await discardCacheCandidate(filePath, stat);
                 else
@@ -860,10 +886,7 @@ async function recoverQuarantine(filePath, now, signal) {
                 throw error;
         });
     }
-    await rmdir(directory).catch((error) => {
-        if (errorCode(error) !== "ENOENT" && errorCode(error) !== "ENOTEMPTY")
-            throw error;
-    });
+    await removeEmptyQuarantine(directory);
 }
 async function pruneConversationDirectory(cacheDir, now, signal) {
     const directory = conversationCacheDirectoryPath(cacheDir);
@@ -922,6 +945,7 @@ async function pruneConversationDirectory(cacheDir, now, signal) {
                 if (!status)
                     return;
                 signal.throwIfAborted();
+                await endInspection(handle);
                 if (await discardCacheCandidate(filePath, identity, signal) === "removed") {
                     recordStartupDiscard(cacheDir, entry.name, status);
                     trace(`conversation persistence: maintenance discarded ${status} snapshot file=${entry.name}`);

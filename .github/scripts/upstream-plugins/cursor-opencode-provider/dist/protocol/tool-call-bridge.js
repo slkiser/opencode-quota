@@ -1,4 +1,4 @@
-import { OPENCODE_1_TOOL_DIALECT, mapCursorArgsToOpencode, mapCursorSubagentTypeToOpenCode, mcpRealToolName, } from "./tools.js";
+import { OPENCODE_1_TOOL_DIALECT, mapCursorArgsToOpencode, mapCursorSubagentTypeToOpenCode, mcpCallToolName, mcpRealToolName, } from "./tools.js";
 import { decodeStructEntriesToJson } from "./struct.js";
 import { mapSwitchModeTarget } from "./switch-mode.js";
 const TODO_STATUS = {
@@ -286,7 +286,7 @@ function unwrapArgs(variantPayload) {
  * @param priorMirroredTodos Last full todo snapshot mirrored this Run; used to
  *   expand Cursor `merge: true` updates that omit ToolCallCompleted.success.todos.
  */
-export function parseDisplayToolCall(callId, toolCall, priorMirroredTodos) {
+export function parseDisplayToolCall(callId, toolCall, priorMirroredTodos, descriptors) {
     if (!toolCall || !callId)
         return undefined;
     const variant = findToolVariant(toolCall);
@@ -297,7 +297,9 @@ export function parseDisplayToolCall(callId, toolCall, priorMirroredTodos) {
         return undefined;
     const args = unwrapArgs(payload);
     if (variant === "mcp_tool_call") {
-        const name = mcpRealToolName(args);
+        const name = mcpCallToolName(args, descriptors);
+        if (!name)
+            return undefined;
         let mcpArgs = asRecord(args.args) ?? {};
         if (Array.isArray(args.args)) {
             mcpArgs = decodeStructEntriesToJson(args.args);
@@ -581,18 +583,7 @@ function openCodeSubagentType(raw) {
 }
 /** Advertised OpenCode tool ids from Cursor McpToolDefinition descriptors. */
 export function advertisedToolNamesFromDescriptors(descriptors) {
-    const out = [];
-    for (const d of descriptors) {
-        const toolName = typeof d.tool_name === "string" ? d.tool_name : undefined;
-        const provider = typeof d.provider_identifier === "string" ? d.provider_identifier : "opencode";
-        if (!toolName)
-            continue;
-        if (provider && provider !== "opencode")
-            out.push(`${provider}_${toolName}`);
-        else
-            out.push(toolName);
-    }
-    return out;
+    return descriptors.flatMap((d) => (typeof d.tool_name === "string" && d.tool_name ? [mcpRealToolName(d)] : []));
 }
 /** Walk a protobuf message and return top-level field numbers present. */
 export function listProtobufFieldNumbers(buf) {

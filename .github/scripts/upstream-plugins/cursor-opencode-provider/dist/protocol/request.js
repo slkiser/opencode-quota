@@ -88,13 +88,21 @@ export function buildRunRequest(input) {
     };
     if (input.mode !== undefined)
         userMessage.mode = input.mode;
-    if (input.images?.length) {
+    const { documents, videos } = input.selection ?? {};
+    if (input.images?.length || documents?.length || videos?.length) {
         userMessage.selected_context = {
-            selected_images: input.images.map((image) => ({
+            selected_images: input.images?.map((image) => ({
                 data: image.data,
                 uuid: crypto.randomUUID(),
                 path: image.filename,
                 mime_type: image.mimeType,
+            })),
+            selected_documents: documents?.map(({ data, filename, mimeType }) => ({
+                uuid: crypto.randomUUID(), filename, mime_type: mimeType, data,
+            })),
+            selected_videos: videos?.map(({ data, filename, mimeType, fps }) => ({
+                uuid: crypto.randomUUID(), filename, mime_type: mimeType, data, materialize_to_filesystem: false,
+                ...(fps !== undefined ? { fps } : {}),
             })),
         };
     }

@@ -16,6 +16,12 @@ export type CursorShellPolicy = {
      * `background: true`). Skip supervisor wrappers and managed terminals.
      */
     nativeOpenCode2?: boolean;
+    /**
+     * A host `shell` call the model made over MCP. Only its background handle is
+     * tracked: no wrapper, and the numeric id stays in the result text because
+     * that text is all the model sees.
+     */
+    mcpShell?: boolean;
     /** Advertised terminals dir for synthesizing AwaitShell views on 2.x. */
     terminalsFolder?: string;
     /** OpenCode session id for #150 native notice filtering. */

@@ -57,7 +57,7 @@ export declare function applyTodoMerge(prior: ReadonlyArray<Record<string, unkno
  * @param priorMirroredTodos Last full todo snapshot mirrored this Run; used to
  *   expand Cursor `merge: true` updates that omit ToolCallCompleted.success.todos.
  */
-export declare function parseDisplayToolCall(callId: string, toolCall: Record<string, unknown> | undefined, priorMirroredTodos?: ReadonlyArray<Record<string, unknown>>): DisplayToolCall | undefined;
+export declare function parseDisplayToolCall(callId: string, toolCall: Record<string, unknown> | undefined, priorMirroredTodos?: ReadonlyArray<Record<string, unknown>>, descriptors?: ReadonlyArray<Record<string, unknown>>): DisplayToolCall | undefined;
 /**
  * Pick an advertised OpenCode tool for a display call, remapping args as needed.
  * Returns undefined when nothing compatible is advertised this turn.

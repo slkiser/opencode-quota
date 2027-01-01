@@ -270,6 +270,14 @@ export function admitContextEpoch(input) {
         epoch: existing,
     };
 }
+/** Preview changed host instructions without admitting them on the session's behalf. */
+export function previewHostUpdates(input) {
+    const live = { ...input, hasCheckpoint: true };
+    // After restart the checkpoint may hold changes since the frozen rule.
+    const prior = byConversationId.get(input.conversationId)?.snapshot
+        ?? unrecoveredSourceSnapshot(input.workspaceRoot);
+    return renderSourceUpdates(prior, snapshotOf(live), live);
+}
 export function getContextEpoch(conversationId) {
     const epoch = byConversationId.get(conversationId);
     if (!epoch)

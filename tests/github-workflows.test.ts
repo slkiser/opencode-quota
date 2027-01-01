@@ -219,9 +219,9 @@ describe("GitHub workflows", () => {
       "only-pr-labels": info,
       "exempt-issue-labels": "blocked: upstream",
       "exempt-pr-labels": "blocked: upstream",
-      "days-before-issue-stale": 14,
+      "days-before-issue-stale": 7,
       "days-before-issue-close": 7,
-      "days-before-pr-stale": 14,
+      "days-before-pr-stale": 7,
       "days-before-pr-close": 7,
       "exempt-draft-pr": true,
       "delete-branch": false,
@@ -229,7 +229,7 @@ describe("GitHub workflows", () => {
       "remove-issue-stale-when-updated": true,
       "stale-pr-label": "stale",
       "stale-issue-label": "stale",
-      "stale-pr-message": expect.stringMatching(/14 days.*7 days/u),
+      "stale-pr-message": expect.stringMatching(/7 days.*7 days/u),
       "close-pr-message": expect.stringContaining("PR"),
     });
   });
@@ -336,7 +336,7 @@ describe("GitHub workflows", () => {
           expect(calls).toEqual([add(info), ask]);
           expect(calls[1]?.body).toContain(field.label);
           expect(calls[1]?.body).toContain(thin);
-          expect(calls[1]?.body).toMatch(/14 days.*21 days/u);
+          expect(calls[1]?.body).toMatch(/7 days.*14 days/u);
         }
       }
     });

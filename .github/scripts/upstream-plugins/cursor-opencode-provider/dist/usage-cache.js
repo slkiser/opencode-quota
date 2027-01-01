@@ -19,10 +19,11 @@
 import fs from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, stat, unlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { decodeJwtPayload } from "./auth.js";
 import { opencodeGlobalCacheDir } from "./context/paths.js";
 import { errorMessage } from "./debug.js";
+import { replaceFile } from "./fs-replace.js";
 import { processShared } from "./process-shared.js";
 import { USAGE_CACHE_DIR } from "./shared.js";
 import { parseCursorUsageSnapshot } from "./usage-limits.js";
@@ -55,30 +56,25 @@ export function isUsageAccountChanged(error) {
     return error instanceof Error && error.code === ACCOUNT_CHANGED;
 }
 function shared() {
-    return processShared("usage-limits.v1", () => ({
+    return processShared("usage-limits.v2", () => ({
         records: new Map(),
         inflight: new Map(),
         watchers: new Map(),
     }));
 }
 /**
- * Longest account key named on disk. Its temporary file adds 55 bytes
- * (`.<key>.json.<pid>.<uuid>.tmp`), which keeps it under the usual 255-byte
- * file name limit.
+ * Hash the exact subject to a lowercase filename. Base64url subject names
+ * could alias another account on a case-insensitive filesystem, so never
+ * read or migrate those files. Keep oversized subjects in memory as before.
  */
-const MAX_PERSISTED_KEY_LENGTH = 192;
-/**
- * The account a token belongs to; its file is named by base64url of the
- * token's `sub`. A token without one, or with one whose name would be too long
- * for a file, is keyed by itself and kept in memory only, so a renewal never
- * strands a file.
- */
+const MAX_PERSISTED_SUBJECT_BYTES = 142;
 export function usageAccountKey(token) {
     const sub = decodeJwtPayload(token)?.sub;
-    if (typeof sub === "string" && sub !== "") {
-        const key = `a-${Buffer.from(sub, "utf8").toString("base64url")}`;
-        if (key.length <= MAX_PERSISTED_KEY_LENGTH)
-            return { key, persistent: true };
+    if (typeof sub === "string" && sub !== "" && Buffer.byteLength(sub) <= MAX_PERSISTED_SUBJECT_BYTES) {
+        // Serialize only the account identifier. JSON escapes lone surrogates
+        // that raw UTF-8 would collapse into the same replacement character.
+        const account = JSON.stringify({ sub });
+        return { key: `h-${createHash("sha256").update(account).digest("hex")}`, persistent: true };
     }
     return { key: `t-${token}`, persistent: false };
 }
@@ -129,7 +125,7 @@ async function writeRecord(files, record) {
         const existing = await readRecord(files.file);
         if (existing && existing.updatedAt >= record.updatedAt)
             return existing;
-        await rename(temporary, files.file);
+        await replaceFile(temporary, files.file);
         return record;
     }
     finally {
@@ -160,10 +156,24 @@ async function reapStaleLease(lock, now) {
     }
 }
 /**
+ * Only a directory is a lease. Windows can report a file at the lease path like
+ * a competing lease, or let the rename replace it; fail on it as POSIX does.
+ */
+async function refuseBlockedLease(lock) {
+    const current = await stat(lock).catch((error) => {
+        if (errorCodeOf(error) === "ENOENT")
+            return undefined;
+        throw error;
+    });
+    if (current && !current.isDirectory())
+        throw new Error("Cursor usage lease path is not a directory");
+}
+/**
  * Publishes a lease directory that already holds its owner marker, and renews
  * it while held; undefined when another process holds one.
  */
 async function acquireLease(lock, now) {
+    await refuseBlockedLease(lock);
     await reapStaleLease(lock, now);
     await mkdir(path.dirname(lock), { recursive: true, mode: 0o700 });
     const candidate = await mkdtemp(`${lock}-`);
@@ -174,8 +184,10 @@ async function acquireLease(lock, now) {
     }
     catch (error) {
         await rm(candidate, { recursive: true, force: true });
-        if (["EEXIST", "ENOTEMPTY", "EPERM", "EACCES", "EISDIR"].includes(errorCodeOf(error) ?? ""))
+        if (["EEXIST", "ENOTEMPTY", "EPERM", "EACCES", "EISDIR"].includes(errorCodeOf(error) ?? "")) {
+            await refuseBlockedLease(lock);
             return undefined;
+        }
         throw error;
     }
     // Touching the directory renews it; a lease another owner took over is left alone.
@@ -288,31 +300,41 @@ export function watchUsage(token, onChange, options = {}) {
         return () => { };
     const files = accountFiles(key, options.cacheRoot ?? opencodeGlobalCacheDir());
     const state = shared();
-    const listener = {
-        key,
-        file: files.file,
-        last: state.records.get(key)?.updatedAt ?? 0,
-        onChange: (record) => onChange(toState(record, now())),
-    };
-    let watch = state.watchers.get(files.directory);
+    let last = state.records.get(key)?.updatedAt ?? 0;
+    return watchUsageDirectory(async (active) => {
+        const record = await readRecord(files.file);
+        if (!record || record.updatedAt <= last)
+            return;
+        last = record.updatedAt;
+        const current = newer(state.records.get(key), record);
+        state.records.set(key, current);
+        if (active())
+            onChange(toState(current, now()));
+    }, options);
+}
+/** Calls `listener` after a file event in the usage directory, and periodically. Returns the disposer. */
+export function watchUsageDirectory(listener, options = {}) {
+    const directory = path.join(options.cacheRoot ?? opencodeGlobalCacheDir(), USAGE_CACHE_DIR);
+    const state = shared();
+    let watch = state.watchers.get(directory);
     if (!watch) {
         const created = {
-            watcher: openWatcher(files.directory, () => schedule(created)),
+            watcher: openWatcher(directory, () => schedule(created)),
             poll: setInterval(() => schedule(created), WATCH_POLL_MS),
             listeners: new Set(),
         };
         created.poll.unref?.();
         watch = created;
-        state.watchers.set(files.directory, watch);
+        state.watchers.set(directory, watch);
     }
     watch.listeners.add(listener);
     return () => {
-        const current = state.watchers.get(files.directory);
+        const current = state.watchers.get(directory);
         if (!current)
             return;
         current.listeners.delete(listener);
         if (current.listeners.size === 0)
-            closeWatch(files.directory);
+            closeWatch(directory);
     };
 }
 /** A directory watcher, or undefined when the platform refuses one (the poll still runs). */
@@ -338,19 +360,10 @@ function schedule(watch) {
     watch.timer.unref?.();
 }
 async function notify(watch) {
-    const state = shared();
     watch.notifying = true;
     try {
-        for (const listener of [...watch.listeners]) {
-            const record = await readRecord(listener.file);
-            if (!record || record.updatedAt <= listener.last)
-                continue;
-            listener.last = record.updatedAt;
-            const current = newer(state.records.get(listener.key), record);
-            state.records.set(listener.key, current);
-            if (watch.listeners.has(listener))
-                listener.onChange(current);
-        }
+        for (const listener of [...watch.listeners])
+            await listener(() => watch.listeners.has(listener));
     }
     finally {
         watch.notifying = false;

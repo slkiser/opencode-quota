@@ -66,6 +66,18 @@ export declare const compactionFailureMessages: {
     readonly cancelled: "Cursor compaction was cancelled";
 };
 export type CompactionFailure = keyof typeof compactionFailureMessages;
+/**
+ * The fixed refusal for a failed compaction Run, walking the cause chain the
+ * way `compactionFailure` does. An Anthropic policy block (Connect
+ * `invalid_argument` refusing with that title) gets its own label; other
+ * recognized codes cross as themselves. The numeric ErrorDetails enum is not
+ * consulted: it is not in this package's contracts, and the code plus the
+ * title already name the refusal. Unknown errors carry no code, so the saved
+ * message keeps only the failed step.
+ */
+export declare function compactionCode(error: unknown): string | undefined;
+/** The fixed suffix a saved compaction error names the refusal with, or "". */
+export declare function compactionReason(code: unknown): string;
 export declare function markCompactionFailure(error: unknown, failure: CompactionFailure): void;
 /** The host receives only an enumerated reason. The detailed cause stays in the provider trace. */
 export declare function compactionFailure(error: unknown, fallback: CompactionFailure): CompactionFailure;

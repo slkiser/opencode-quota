@@ -18,7 +18,6 @@ import { SHIPPED_PRICE_LIST } from "./helpers/shipped-price-list.js";
 const CURSOR_UPSTREAM_INTENTIONALLY_UNKNOWN_MODELS = new Set<string>([
   "gemini-3.6-flash",
   "glm-5p3-flash",
-  "muse-ember-1.1",
   "muse-spark-1.3",
   "muse-wonder-1.0",
 ]);
@@ -204,16 +203,13 @@ describe("resolvePricingKey snapshot coverage", () => {
     expect(priceMessage(source, { ...tokens, cache_read: 1 }).kind).toBe("unpriced");
   });
 
-  it.each(["muse-ember-1.1", "muse-ember-1.1-1m"])(
-    "recognizes %s as unpriced despite Cursor's promotional zero rates",
-    (modelID) => {
-      expect(resolveCursorModel(modelID)).toEqual({ kind: "unpriced" });
-      expect(pricedKey("cursor", modelID)).toBeNull();
-    },
-  );
-
   it("resolves supported -1m ids to the same model as their base id", () => {
     const sameRate = [
+      "aws-bedrock-ergo-1-0",
+      "claude-opus-5-6",
+      "claude-sonnet-5-6",
+      "gemini-helium",
+      "muse-ember-1.1",
       "claude-fable-5",
       "claude-fable-5-1",
       "claude-fable-5-2",

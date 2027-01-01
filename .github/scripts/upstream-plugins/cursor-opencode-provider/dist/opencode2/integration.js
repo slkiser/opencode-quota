@@ -1,5 +1,4 @@
-import { CURSOR_WEBSITE_HOST } from "../shared.js";
-import { cursorApiBaseURL } from "../plugin-core.js";
+import { cursorApiBaseURL, cursorWebsiteURL } from "../plugin-core.js";
 import { buildLoginUrl, decodeJwtExpiryMs, generatePkceChallenge, generatePkceParams, isExchangeableApiKey, pollForTokens, } from "../auth.js";
 import { renewSessionIfDue, resolveApiKeyToken, } from "../auth-renewal.js";
 import { CursorAuthError, CursorProviderError } from "../errors.js";
@@ -15,9 +14,6 @@ import { CURSOR_INTEGRATION_ID } from "./catalog.js";
 export const CURSOR_OAUTH_METHOD_ID = "oauth";
 /** Env vars that can supply a Cursor API key without running /connect. */
 export const CURSOR_ENV_NAMES = ["CURSOR_API_KEY"];
-function websiteURL() {
-    return process.env.CURSOR_WEBSITE_URL ?? `https://${CURSOR_WEBSITE_HOST}`;
-}
 /** `expires` of a session credential: the JWT's own expiry, as OpenCode's built-in OAuth integrations store it. */
 function sessionExpires(token) {
     return decodeJwtExpiryMs(token) ?? Date.now();
@@ -30,7 +26,7 @@ async function authorizeOAuth() {
     const params = generatePkceParams();
     const challenge = await generatePkceChallenge(params.verifier);
     const apiBaseURL = cursorApiBaseURL();
-    const url = buildLoginUrl(challenge, params.uuid, websiteURL());
+    const url = buildLoginUrl(challenge, params.uuid, cursorWebsiteURL());
     return {
         url,
         instructions: "Open this URL in a browser to sign in to Cursor",

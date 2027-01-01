@@ -17,6 +17,13 @@ export const CURSOR_PROVIDER_ID = "cursor";
 export const CURSOR_DROPPED_VARIANT_OPTION = "cursorDroppedVariant";
 /** Private provider option injected by the OpenCode plugin for summary turns. */
 export const CURSOR_COMPACTION_OPTION = "opencodeCompaction";
+/**
+ * OpenCode 2.x `session.generate` (`packages/core/src/session/generate.ts`,
+ * `packages/core/src/session.ts:236`): one-shot text generation from current
+ * session context (e.g. `warming` pings and `/btw`) without mutating session
+ * history or running a tool loop.
+ */
+export const CURSOR_SESSION_GENERATE_OPTION = "opencodeSessionGenerate";
 /** OpenCode host rebuilt its history without a provider compaction turn. */
 export const CURSOR_HISTORY_REWRITE_OPTION = "opencodeHistoryRewrite";
 /**
@@ -27,6 +34,8 @@ export const CURSOR_HISTORY_REWRITE_OPTION = "opencodeHistoryRewrite";
 export const CURSOR_COMPACTION_HOOK_OPTION = "opencodeCompactionHook";
 /** A safe, fixed failure reason for the host request after a failed compaction hook. */
 export const CURSOR_COMPACTION_FAILURE_OPTION = "opencodeCompactionFailure";
+/** A safe, fixed refusal code for the host request after a failed compaction hook. */
+export const CURSOR_COMPACTION_CODE_OPTION = "opencodeCompactionCode";
 /**
  * OpenCode 1.x compaction: which provider gave the session's latest answer
  * before the compaction (`"cursor"`, `"other"`, or `"unknown"` when the
@@ -36,12 +45,29 @@ export const CURSOR_COMPACTION_FAILURE_OPTION = "opencodeCompactionFailure";
  */
 export const CURSOR_COMPACTION_LATEST_ANSWER_OPTION = "opencodeCompactionLatestAnswer";
 /**
+ * OpenCode 1.x ordinary turn: which provider wrote the last assistant message
+ * of the prompt (`"cursor"` or `"other"`). After a compaction the prompt itself
+ * cannot show whether its last answer is one the host kept.
+ */
+export const CURSOR_LATEST_ANSWER_OPTION = "opencodeLatestAnswer";
+/** Ids of the prompt's Cursor calls OpenCode 1.x interrupted; its prompt shows only their error text. */
+export const CURSOR_INTERRUPTED_CALLS_OPTION = "opencodeInterruptedCalls";
+/**
  * OpenCode 1.x compaction: the tool results of the session's latest Cursor
  * step, read from its messages, as `{ toolCallId, toolName, output }` with an
  * AI SDK `text` or `error-text` output. The compaction ends the held turn with
  * them; the transcript in the compaction prompt carries none as result parts.
  */
 export const CURSOR_COMPACTION_TOOL_RESULTS_OPTION = "opencodeCompactionToolResults";
+/**
+ * OpenCode 1.x compaction: the user messages after the session's latest
+ * answer, as `{ text, attempted, parts? }`. `attempted` means the host already
+ * asked a model to answer it. Keep the parts of those requests for matching
+ * and the full text for delivery. A request too large for the tail the host
+ * keeps is in no later prompt. A message whose only text is a reminder the
+ * host stored on it is not listed.
+ */
+export const CURSOR_COMPACTION_PENDING_OPTION = "opencodeCompactionPending";
 /** Current OpenCode primary agent; used to invalidate incompatible checkpoints. */
 export const CURSOR_HOST_AGENT_OPTION = "opencodeHostAgent";
 /**

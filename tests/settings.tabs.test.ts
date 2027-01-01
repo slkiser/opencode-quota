@@ -49,6 +49,7 @@ const EXPECTED = {
     position: "below",
     resetCredits: "off",
     withSidebar: false,
+    strip: true,
     withSidePanel: true,
     composerPill: true,
     showPlan: true,

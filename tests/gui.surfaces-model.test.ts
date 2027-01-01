@@ -101,6 +101,7 @@ describe("shared display settings", () => {
     ]);
     expect(settings.sidebar.show).toBe(true);
     expect(settings.statusLine.withSidebar).toBe(false);
+    expect(settings.statusLine.strip).toBe(true);
     expect(settings.statusLine.withSidePanel).toBe(true);
     expect(settings.toast.seconds).toBe(9);
     expect(settings.colors).toMatchObject({ levelBy: "left", warningBelow: 50, lowBelow: 20 });
@@ -502,6 +503,16 @@ describe("GUI bottom strip", () => {
     expect(shows({ "statusLine.show": false }, false, true)).toBe(false);
     expect(shows({}, true, false)).toBe(false);
     expect(shows({ "statusLine.home": true, "statusLine.show": false }, true, false)).toBe(true);
+  });
+
+  it("hides the strip in sessions and on Home when its own switch is off", () => {
+    const settings = surfaceSettings(
+      withValues({ "statusLine.strip": false, "statusLine.home": true }),
+    );
+    expect(statusStripShows(settings, { home: false, panelOnScreen: false })).toBe(false);
+    expect(statusStripShows(settings, { home: false, panelOnScreen: true })).toBe(false);
+    expect(statusStripShows(settings, { home: true, panelOnScreen: false })).toBe(false);
+    expect(composerPillShows(settings)).toBe(true);
   });
 
   it("shows the pill above the message box unless its own switch or the status line is off", () => {

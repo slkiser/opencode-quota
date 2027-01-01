@@ -8,3 +8,4 @@ export declare function getDocumentedCursorModelContext(modelId: string): Cursor
  * (`bun run generate:images`). Cursor's AvailableModels flag is not used.
  */
 export declare function cursorModelReadsImages(modelId: string): boolean;
+export declare function canForwardCursorImages(modelId: string): boolean;

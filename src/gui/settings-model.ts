@@ -65,6 +65,7 @@ export const SECTIONS: readonly Section[] = [
   {
     id: "statusLine",
     keys: [
+      "statusLine.strip",
       "statusLine.withSidePanel",
       "statusLine.composerPill",
       "statusLine.home",

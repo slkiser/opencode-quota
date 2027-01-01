@@ -1,3 +1,4 @@
+import { nativeAccess } from "../native-media.js";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -215,11 +216,17 @@ export function modelConfigEntryToInfo(id, entry) {
     return info;
 }
 /** Full model map for the in-memory provider inventory. */
-export function modelsToCatalogModelMap(models) {
+export function modelsToCatalogModelMap(models, media) {
     const config = modelsToConfig(models);
     const out = Object.create(null);
     for (const [id, entry] of Object.entries(config)) {
-        out[id] = modelConfigEntryToInfo(id, entry);
+        const info = modelConfigEntryToInfo(id, entry);
+        const access = nativeAccess(media, info.modelID);
+        if (access.video)
+            info.capabilities.input.push("video");
+        if (access.pdf)
+            info.capabilities.input.push("pdf");
+        out[id] = info;
     }
     return out;
 }
@@ -230,9 +237,10 @@ export function modelsToCatalogModelMap(models) {
  * transform on first register), replace the definition with `editor.add`,
  * then `ctx.provider.reload()`.
  */
-export function applyCursorProviderInventory(editor, models, sourceConnection) {
-    if (models.length === 0)
-        return;
+export function applyCursorProviderInventory(editor, models, sourceConnection, media) {
+    const catalog = Object.values(modelsToCatalogModelMap(models, media));
+    if (!models.length)
+        return new Map();
     editor.add({
         info: {
             id: CURSOR_PROVIDER_ID,
@@ -241,7 +249,8 @@ export function applyCursorProviderInventory(editor, models, sourceConnection) {
             package: CURSOR_AISDK_PACKAGE,
             integrationID: CURSOR_INTEGRATION_ID,
         },
-        models: Object.values(modelsToCatalogModelMap(models)),
+        models: catalog,
         ...(sourceConnection ? { sourceConnection } : {}),
     });
+    return new Map(catalog.map(model => [model.id, model.modelID]));
 }
