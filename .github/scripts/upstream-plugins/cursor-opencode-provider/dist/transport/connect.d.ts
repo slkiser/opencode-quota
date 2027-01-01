@@ -11,8 +11,11 @@ interface UnaryJsonOptions {
     signal?: AbortSignal;
 }
 export declare function unaryAvailableModels(token: string, options?: UnaryJsonOptions): Promise<Record<string, unknown>>;
-/** Account usage reads Cursor IDE's usage view makes (`usageDataService`); both take an empty request. */
-export type DashboardUsageMethod = "GetCurrentPeriodUsage" | "GetPlanInfo" | "GetFilteredUsageEvents";
+/**
+ * Account usage reads: those Cursor IDE's usage view makes (`usageDataService`),
+ * and `GetMe`, whose team Cursor CLI's `/usage` reads for an Enterprise account.
+ */
+export type DashboardUsageMethod = "GetCurrentPeriodUsage" | "GetPlanInfo" | "GetFilteredUsageEvents" | "GetMe";
 export declare function unaryDashboard(method: DashboardUsageMethod, token: string, options?: UnaryJsonOptions, body?: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>>;
 /**
  * Cursor Run stream hosts from GetServerConfig / agentBaseURL.
@@ -120,6 +123,7 @@ type SessionOptions = {
 export declare function getSession(baseURL: string, options?: SessionOptions): Promise<http2.ClientHttp2Session>;
 export declare function frameArrival(frame: object): number | undefined;
 export declare function lastFrameArrival(): number;
+export declare function recordFrameArrivalForTests(frame: object): number;
 export declare function bidiRunStream(token: string, options: {
     signal?: AbortSignal;
     baseURL: string;

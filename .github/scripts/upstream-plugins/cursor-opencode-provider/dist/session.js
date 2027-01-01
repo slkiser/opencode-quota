@@ -4,6 +4,7 @@ import { releaseUnstartedTerminal } from "./terminal-runner.js";
 import { CursorProtocolError } from "./errors.js";
 import { StreamWriteDrainError, writeStreamMessage } from "./stream-write.js";
 import { RUNNING_TOOL_CAP_MS, sessionActivity } from "./activity.js";
+import { rememberLostRunCalls } from "./lost-run-calls.js";
 import { processShared } from "./process-shared.js";
 /**
  * Open Runs of every copy of this package in the process, by OpenCode session
@@ -63,6 +64,20 @@ export function resolveContinuationPolicy(options) {
     }
     return { heartbeatMs, semanticIdleMs, hardCapMs };
 }
+/**
+ * Reasons that lose a Run while the host still runs its calls. In the others
+ * the turn ended or never opened, the host stopped it, a newer Run took over
+ * after settling it, or this process is going away with its tools.
+ */
+const LOST_RUN_REASONS = new Set([
+    "hard-cap-expired",
+    "remote-clean-close",
+    "remote-error",
+    "result-write-failed",
+    "ambiguous-partial-write",
+    "heartbeat-write-failed",
+    "reply-write-failed",
+]);
 export function stoppedWith(session) {
     return session.stoppedWithSessionId ?? session.openCodeSessionId;
 }
@@ -79,6 +94,11 @@ export class SessionManager {
     // of continuing the held-open one — the prior entry is stale and superseded.
     byOpenCodeSessionId = new Map();
     tombstones = new Map();
+    /**
+     * Helper Runs that asked for a host tool. Bounded by count and not by age: a
+     * host tool may run for hours, and its result must not reach the parent.
+     */
+    sideRunIds = new Set();
     /** Early-row tool call id → the exec that bound it. Bounded like the tombstones. */
     toolCallRoutes = new Map();
     now;
@@ -197,7 +217,7 @@ export class SessionManager {
                 releaseUnstartedTerminal(directory);
             const key = this.key(session.sessionId, execId);
             this.byExecId.delete(key);
-            this.putTombstone(key, "host-interrupted");
+            this.putTombstone(key, "host-interrupted", session);
         }
         session.pending.clear();
         session.deliveredExecIds = undefined;
@@ -249,7 +269,7 @@ export class SessionManager {
             if (pending.state === "claimed")
                 continue;
             const key = this.key(session.sessionId, execId);
-            this.putTombstone(key, "delivered");
+            this.putTombstone(key, "delivered", session);
             session.pending.delete(execId);
             this.byExecId.delete(key);
             settled++;
@@ -450,7 +470,7 @@ export class SessionManager {
         pending.state = "delivered";
         if (pending.answered)
             session.answeredContinuation = true;
-        this.putTombstone(key, "delivered");
+        this.putTombstone(key, "delivered", session);
         (session.deliveredExecIds ??= new Set()).add(execId);
         session.pending.delete(execId);
         this.byExecId.delete(key);
@@ -473,7 +493,7 @@ export class SessionManager {
         for (const execId of session.deliveredExecIds) {
             const key = this.key(session.sessionId, execId);
             if (this.getTombstone(key)?.reason === "delivered") {
-                this.putTombstone(key, "delivered", settled);
+                this.putTombstone(key, "delivered", session, settled);
             }
         }
         session.deliveredExecIds = undefined;
@@ -481,6 +501,10 @@ export class SessionManager {
     settledResult(hostSessionId, result) {
         const settled = this.getTombstone(this.key(result.sessionId, result.execId))?.settled;
         return settled && settled.hostSessionId === hostSessionId ? settled : undefined;
+    }
+    /** A delayed result must rebuild the helper that requested it, even after its stream closed. */
+    wasSideRun(result) {
+        return this.sideRunIds.has(result.sessionId);
     }
     /** Find the live session awaiting one of the given exec ids. */
     findByExecIds(sessionId, execIds) {
@@ -497,7 +521,7 @@ export class SessionManager {
         const s = this.byExecId.get(k);
         if (s) {
             s.pending.delete(execId);
-            this.putTombstone(k, "delivered");
+            this.putTombstone(k, "delivered", s);
             this.scheduleHardDeadline(s);
         }
         this.byExecId.delete(k);
@@ -531,11 +555,9 @@ export class SessionManager {
         return true;
     }
     /**
-     * Cursor can finish its turn and close the Run cleanly while the host still
-     * runs steps whose replies Cursor already has (copies of input images, which
-     * Cursor never waits for). Its last frames are queued for the next pump, so
-     * keep the Run: the step's result then plays them instead of rebuilding a Run
-     * from host history, which would send the images again.
+     * Cursor can close the Run cleanly while the host finishes an input copy
+     * or clears a plan receipt after replying. Keep its final frames for the
+     * next pump so the host need not rebuild the Run and repeat the work.
      */
     holdsOnlyAnsweredWork(session) {
         if (session.hostInterrupted)
@@ -626,6 +648,11 @@ export class SessionManager {
         session.terminalUnsubscribe?.();
         session.terminalUnsubscribe = null;
         session.deferredTerminalReason = null;
+        if (session.openCodeSessionId && !session.readOnlyConversation && LOST_RUN_REASONS.has(reason)) {
+            // Calls Cursor still waited for. The host runs them on, so their results miss every checkpoint.
+            const owed = [...session.pending].filter(([, pending]) => !pending.bridged && !pending.answered && !pending.aborted);
+            rememberLostRunCalls(session.openCodeSessionId, session.conversationId, owed.map(([id]) => this.key(session.sessionId, id)));
+        }
         for (const [id, pending] of session.pending) {
             const directory = pending.resultMetadata?.managed_job_directory;
             if (typeof directory === "string")
@@ -633,7 +660,7 @@ export class SessionManager {
             const key = this.key(session.sessionId, id);
             this.byExecId.delete(key);
             if (this.isTerminalReason(reason))
-                this.putTombstone(key, reason);
+                this.putTombstone(key, reason, session);
         }
         session.pending.clear();
         session.deliveredExecIds = undefined;
@@ -796,7 +823,14 @@ export class SessionManager {
         }
         return tombstone;
     }
-    putTombstone(key, reason, settled) {
+    putTombstone(key, reason, session, settled) {
+        if (session.sideRun) {
+            this.sideRunIds.delete(session.sessionId);
+            this.sideRunIds.add(session.sessionId);
+            while (this.sideRunIds.size > this.tombstoneLimit) {
+                this.sideRunIds.delete(this.sideRunIds.values().next().value);
+            }
+        }
         this.tombstones.delete(key);
         this.tombstones.set(key, {
             reason,

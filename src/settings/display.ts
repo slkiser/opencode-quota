@@ -60,9 +60,11 @@ export const SETTINGS_SCHEMA = {
   "statusLine.resetCredits": choice(resetFormats, "off"),
   /** The TUI's: also while a sidebar panel shows quota; else only when none is on screen. */
   "statusLine.withSidebar": bool(false),
+  /** Desktop's: the bottom strip in sessions and on Home. */
+  "statusLine.strip": bool(true),
   /** Desktop's: also while the Quota tab shows in the side panel; else only when it does not. */
   "statusLine.withSidePanel": bool(true),
-  /** Desktop's: the pill above the message box; else only the bottom strip shows. */
+  /** Desktop's: the pill above the message box. */
   "statusLine.composerPill": bool(true),
   "statusLine.showPlan": bool(true),
   "statusLine.runsOut": bool(false),

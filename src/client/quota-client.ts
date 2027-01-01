@@ -408,7 +408,7 @@ export function createQuotaClient(
       setSessions((all) => ({
         ...all,
         [sessionID]: {
-          ...all[sessionID],
+          ...(model?.serverId === shared.serverId ? all[sessionID] : {}),
           ...(newerModel
             ? { sourceScope: shared.sourceScope, currentModelProviderIds, currentModelRowPrefixes }
             : {}),
@@ -505,7 +505,12 @@ export function createQuotaClient(
     const folder = folders()[directory];
     const shared = folder?.latest;
     if (!shared) return undefined;
-    const part = sessionID ? sessions()[sessionID] : undefined;
+    // Track the session signal even before the first answer records its server revision.
+    const cachedPart = sessionID ? sessions()[sessionID] : undefined;
+    const part =
+      sessionID && sessionRevisions.get(sessionID)?.serverId === shared.serverId
+        ? cachedPart
+        : undefined;
     const read = sessionID ? sessionReads.get(sessionID) : undefined;
     if (sessionID && read) {
       read.atMs = Date.now();
@@ -524,7 +529,7 @@ export function createQuotaClient(
       providers: source.providers,
       resetNotices: source.resetNotices,
       ...(source.sourceScope ? { sourceScope: source.sourceScope } : {}),
-      ...part,
+      ...(part ? { ...part, sessionID } : {}),
     };
   }
 

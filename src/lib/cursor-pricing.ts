@@ -25,6 +25,7 @@ const CURSOR_PROVIDER_IDS = new Set([
 
 const CURSOR_LOCAL_PRICING = {
   auto: { input: 1.25, output: 6, cache_read: 0.25 },
+  "aws-bedrock-ergo-1-0": { input: 1.1, output: 3.3, cache_read: 0.033 },
   "claude-fable-5-2": {
     input: 8,
     output: 40,
@@ -72,6 +73,7 @@ const CURSOR_LOCAL_PRICING = {
   "grok-4.6-fast": { input: 4, output: 12, cache_read: 1 },
   "grok-4.7": { input: 2, output: 6, cache_read: 0.5 },
   "grok-4.7-fast": { input: 4, output: 12, cache_read: 1 },
+  "muse-ember-1.1": { input: 0.07, output: 0.35, cache_read: 0.002 },
 } satisfies Record<string, CostBuckets>;
 
 type CursorLocalPricingModel = keyof typeof CURSOR_LOCAL_PRICING;
@@ -116,8 +118,6 @@ const CURSOR_MODELS_WITH_OWN_PRICE = new Set([
   "gemini-3.6-flash",
   "glm-5.3-flash",
   "glm-5p3-flash",
-  "muse-ember-1.1",
-  "muse-ember-1.1-1m",
   "muse-spark-1.3",
   "muse-wonder-1.0",
 ]);
@@ -152,6 +152,8 @@ export const CURSOR_OFFICIAL_MODEL_ALIASES: Readonly<
   "claude-opus-5-1m": { providerHint: "anthropic", modelHint: "claude-opus-5" },
   "claude-opus-5-5": { providerHint: "anthropic", modelHint: "claude-opus-5-5" },
   "claude-opus-5-5-1m": { providerHint: "anthropic", modelHint: "claude-opus-5-5" },
+  "claude-opus-5-6": { providerHint: "anthropic", modelHint: "claude-opus-5-6" },
+  "claude-opus-5-6-1m": { providerHint: "anthropic", modelHint: "claude-opus-5-6" },
   "claude-sonnet-4": { providerHint: "anthropic", modelHint: "claude-sonnet-4-0" },
   "claude-sonnet-4-5": { providerHint: "anthropic", modelHint: "claude-sonnet-4-5" },
   "claude-sonnet-4-5-1m": { providerHint: "anthropic", modelHint: "claude-sonnet-4-5" },
@@ -161,6 +163,8 @@ export const CURSOR_OFFICIAL_MODEL_ALIASES: Readonly<
   "claude-sonnet-5-1m": { providerHint: "anthropic", modelHint: "claude-sonnet-5" },
   "claude-sonnet-5-5": { providerHint: "anthropic", modelHint: "claude-sonnet-5-5" },
   "claude-sonnet-5-5-1m": { providerHint: "anthropic", modelHint: "claude-sonnet-5-5" },
+  "claude-sonnet-5-6": { providerHint: "anthropic", modelHint: "claude-sonnet-5-6" },
+  "claude-sonnet-5-6-1m": { providerHint: "anthropic", modelHint: "claude-sonnet-5-6" },
   "gemini-2.5-flash": { providerHint: "google", modelHint: "gemini-2.5-flash" },
   "gemini-3-flash": { providerHint: "google", modelHint: "gemini-3-flash-preview" },
   "gemini-3-pro": { providerHint: "google", modelHint: "gemini-3-pro-preview" },
@@ -168,6 +172,8 @@ export const CURSOR_OFFICIAL_MODEL_ALIASES: Readonly<
   "gemini-4-argon": { providerHint: "google", modelHint: "gemini-4-argon" },
   "gemini-4-carbon": { providerHint: "google", modelHint: "gemini-4-carbon" },
   "gemini-4-hydrogen": { providerHint: "google", modelHint: "gemini-4-hydrogen" },
+  "gemini-helium": { providerHint: "google", modelHint: "gemini-helium" },
+  "gemini-helium-1m": { providerHint: "google", modelHint: "gemini-helium" },
   "gemini-4-neon": { providerHint: "google", modelHint: "gemini-4-neon" },
   "glm-5.2": { providerHint: "zai", modelHint: "glm-5.2" },
   "glm-5.3": { providerHint: "zai", modelHint: "glm-5.3" },
@@ -287,13 +293,17 @@ export function cursorBilledRates(rawModelId: string | undefined, rates: CostBuc
   return { ...rates, cache_write: cacheWrite };
 }
 
-/** Ids may carry a provider prefix (`cursor/auto`); the last segment names the model. */
+/**
+ * Ids may carry a provider prefix (`cursor/auto`); the last segment names the model. A context
+ * size (`claude-opus-5-6@300k`) selects a window of the same model, so it is not part of the name.
+ */
 function cursorModelName(rawModelId: string): string {
   const trimmed = rawModelId.trim();
   const model = trimmed
     .slice(trimmed.lastIndexOf("/") + 1)
     .trim()
-    .toLowerCase();
+    .toLowerCase()
+    .replace(/@\d+[km]$/u, "");
   // Cursor's generated long-context Fast ids use the corresponding Fast price.
   if (model.startsWith("gpt-") || model.startsWith("claude-")) {
     return model.replace(/-1m-fast$/u, "-fast");
@@ -308,6 +318,8 @@ export function resolveCursorModel(rawModelId?: string): CursorResolvedModel {
 
   // `default[]` is another id for Cursor's Auto model.
   let localModel = model === "default[]" ? "auto" : model;
+  if (model === "aws-bedrock-ergo-1-0-1m") localModel = "aws-bedrock-ergo-1-0";
+  if (model === "muse-ember-1.1-1m") localModel = "muse-ember-1.1";
   if (model === "gpt-5.6-sol-1m") localModel = "gpt-5.6-sol";
   if (model === "claude-fable-5-2-1m") localModel = "claude-fable-5-2";
   if (Object.hasOwn(CURSOR_LOCAL_PRICING, localModel)) {

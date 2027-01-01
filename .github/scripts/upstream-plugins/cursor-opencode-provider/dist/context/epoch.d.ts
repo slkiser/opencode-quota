@@ -64,6 +64,8 @@ export declare function setOmitRecoveryReminderForAbForTests(omit: boolean): voi
  *   user turn. A legacy checkpoint without a rule has no original bytes.
  */
 export declare function admitContextEpoch(input: AdmitContextEpochInput): AdmitContextEpochResult;
+/** Preview changed host instructions without admitting them on the session's behalf. */
+export declare function previewHostUpdates(input: Pick<AdmitContextEpochInput, "conversationId" | "hostSystem" | "hostAgent" | "workspaceRoot">): string[];
 export declare function getContextEpoch(conversationId: string): ContextEpoch | undefined;
 /**
  * An in-place `summarize_action` replaces the checkpoint that held chronological

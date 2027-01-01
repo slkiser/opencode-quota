@@ -1,6 +1,9 @@
+import { createMemo, createRoot } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { QuotaSnapshot } from "../src/core/types.js";
 import { createQuotaClient, ownFolderEvents } from "../src/tui/client.js";
+
+vi.mock("solid-js", () => import("../node_modules/solid-js/dist/solid.js"));
 
 const NOW = Date.parse("2026-10-10T12:00:00.000Z");
 
@@ -117,6 +120,30 @@ describe("TUI quota client", () => {
     host.location = { directory: "/folder-b" };
     expect(client.snapshot("session-1")).toMatchObject(snapshot(50, 1, "server-b"));
     stop();
+  });
+
+  it("updates a rendering surface when the first snapshot for a new session arrives", async () => {
+    const { client, answer } = fakeRpc();
+    const scope = "shared-scope";
+    const unwatchFirst = client.watch("first");
+    answer(0, { ...snapshot(1), sourceScope: scope });
+    await settle();
+    unwatchFirst();
+
+    const unwatchNext = client.watch("next");
+    const surface = createRoot((dispose) => ({
+      read: createMemo(() => client.snapshot("next")),
+      dispose,
+    }));
+    try {
+      expect(surface.read()).toBeUndefined();
+      answer(1, { ...snapshot(2), sourceScope: scope });
+      await settle();
+      expect(surface.read()).toMatchObject({ sessionID: "next", revision: 2 });
+    } finally {
+      surface.dispose();
+      unwatchNext();
+    }
   });
 
   it("retires only the restarted folder's old server and resets its model revisions", async () => {

@@ -87,6 +87,17 @@ describe("getCurrentCursorUsageSummary", () => {
       { auto: [2, 21.2], api: [2, 30.00065], total: 5, unknown: ["grok-4.7-1m"], unpriced: 0 },
     ],
     [
+      "ids that name their context size, at the model’s price and long-context threshold",
+      [
+        message("cursor", "claude-opus-5-6@300k", 1_000_000, 0),
+        message("cursor", "claude-opus-5-6@1m", 1_000_000, 0),
+        message("cursor", "grok-4.7@500k", 200_000, 0),
+        message("cursor", "gpt-6.2-sol@1m", 272_001, 0),
+        message("cursor", "unknown-future-model@1m", 10, 20),
+      ],
+      { auto: [1, 0.4], api: [2, 8], total: 5, unknown: ["unknown-future-model@1m"], unpriced: 1 },
+    ],
+    [
       // The last step of a turn, as cursor-opencode-provider's `shapeStepUsage` (billing.js)
       // shapes it: cache writes Cursor has no rate for, so OpenCode bills each the $0.001 Cursor did.
       "turns cursor-opencode-provider settled at what Cursor billed",
@@ -145,13 +156,13 @@ describe("getCurrentCursorUsageSummary", () => {
       { auto: [0, 0], api: [4, 5.5501132], total: 5, unknown: [], unpriced: 1 },
     ],
     [
-      "Cursor Astra 6.3 base and Fast prices alongside unpriced Muse Ember",
+      "Cursor Astra 6.3 base and Fast prices alongside Muse Ember",
       [
         message("cursor", "gpt-6.3-astra-1m", 100_000, 10_000),
         message("cursor", "gpt-6.3-astra-1m-fast", 100_000, 10_000),
         message("cursor", "muse-ember-1.1-1m", 100_000, 10_000),
       ],
-      { auto: [0, 0], api: [2, 3.6], total: 3, unknown: ["muse-ember-1.1-1m"], unpriced: 0 },
+      { auto: [0, 0], api: [3, 3.6105], total: 3, unknown: [], unpriced: 0 },
     ],
     [
       "Cursor-specific GPT and Claude rates in the API pool",

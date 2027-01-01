@@ -30,7 +30,9 @@ export function handleKvServerMessage(ksm, session) {
         const key = hex(setArgs.blob_id);
         session.blobs.set(key, data);
         // Survive across Run streams — required for checkpoint echo on turn 2+.
-        if (session.conversationId) {
+        // Read-only generate Runs keep new blobs per-Run so they never pollute the
+        // sticky conversation's durable blob store.
+        if (session.conversationId && !session.readOnlyConversation) {
             setConversationBlob(session.conversationId, setArgs.blob_id, data);
         }
         return {

@@ -5,6 +5,8 @@
  * Regenerate: bun run generate:images
  */
 export const CURSOR_IMAGE_INPUT = {
+    "auto-smart": true,
+    "aws-bedrock-ergo-1-0": true,
     "claude-fable-5": true,
     "claude-fable-5-1": true,
     "claude-fable-5-2": true,
@@ -16,10 +18,12 @@ export const CURSOR_IMAGE_INPUT = {
     "claude-opus-4-8": true,
     "claude-opus-5": true,
     "claude-opus-5-5": true,
+    "claude-opus-5-6": true,
     "claude-sonnet-4": true,
     "claude-sonnet-4-6": true,
     "claude-sonnet-5": true,
     "claude-sonnet-5-5": true,
+    "claude-sonnet-5-6": true,
     "composer-2.5": true,
     "deepseek-v41-flash-1017": true,
     "default": true,
@@ -32,6 +36,7 @@ export const CURSOR_IMAGE_INPUT = {
     "gemini-4-carbon": true,
     "gemini-4-hydrogen": true,
     "gemini-4-neon": true,
+    "gemini-helium": true,
     "glm-5.2": true,
     "glm-5p3": true,
     "glm-5p3-flash": true,

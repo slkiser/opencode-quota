@@ -11,5 +11,5 @@ type ResolveBlob = (id: Uint8Array) => Uint8Array | undefined;
  * missing hash or malformed referenced message makes the caller retain its full
  * snapshot rather than risk publishing an incomplete restart graph.
  */
-export declare function collectReachableConversationBlobIds(checkpoint: Uint8Array, resolveBlob: ResolveBlob): Set<string>;
+export declare function collectReachableConversationBlobIds(checkpoint: Uint8Array, resolveBlob: ResolveBlob, onInlineVideo?: () => void, onMissing?: (reason: string) => void): Set<string>;
 export {};

@@ -9,11 +9,12 @@
  * `{ id, setup }`, importing no host plugin SDK.
  *
  * The `/cursor-usage` command (also in the palette) turns the display on and
- * off; it is on by default. The choice is durable TUI storage, shared live by
- * every running TUI. While off, the TUI renders nothing and calls nothing.
+ * off through the server's switch (`usage-ui.ts`), which every TUI and desktop
+ * window follows. While off, the TUI renders nothing.
  */
 import { cursorUsageRpc } from "../opencode2/usage-rpc.js";
 import { type UsageClient } from "../usage-feed.js";
+declare const CHANGED_EVENT: "rpc.cursor.usage.changed";
 type Color = unknown;
 interface TuiTheme {
     readonly text: {
@@ -62,6 +63,13 @@ export interface TuiContext {
         readonly rpc: (definition: typeof cursorUsageRpc) => UsageClient;
     };
     readonly data: {
+        /**
+         * Every server event, across reconnects, each of which opens with
+         * `server.connected`. An RPC client's own `events.on` ends with the connection.
+         */
+        readonly on: (type: "server.connected" | typeof CHANGED_EVENT, handler: (event: {
+            readonly data?: unknown;
+        }) => void) => () => void;
         readonly session: {
             readonly get: (sessionID: string) => {
                 readonly model?: {
@@ -73,6 +81,7 @@ export interface TuiContext {
     readonly theme: TuiTheme;
     readonly keymap: {
         readonly layer: (factory: () => {
+            readonly mode: "global";
             readonly commands: readonly KeymapCommand[];
         }) => void;
     };
@@ -86,7 +95,8 @@ export interface TuiContext {
     };
 }
 export interface UsageSettings {
-    enabled: boolean;
+    /** `false`: hidden by a version that kept the switch here; counts until the server took it over. */
+    enabled?: boolean;
     /** The sidebar section is expanded; absent (older settings) means expanded. */
     open?: boolean;
 }

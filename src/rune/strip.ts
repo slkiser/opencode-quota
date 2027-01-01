@@ -57,7 +57,7 @@ type StripEditing = {
 export function strip(screen: Screen, view: RuneView, width: number, edit?: StripEditing) {
   const { snapshot, settings } = screen;
   if (!snapshot) {
-    if (screen.state !== "error") return null;
+    if (screen.state === "loading" && !screen.holdStrip) return null;
     return ui.row(
       { w: "full", h: 26, px: 12, gap: GAP, justify: "end", align: "center", clip: true },
       [
@@ -67,7 +67,7 @@ export function strip(screen: Screen, view: RuneView, width: number, edit?: Stri
           minW: 0,
           shrink: true,
           truncate: true,
-          color: ink(settings, "error"),
+          color: ink(settings, screen.state === "error" ? "error" : "label"),
         }),
       ],
     );

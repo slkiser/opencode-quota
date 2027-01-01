@@ -12,6 +12,8 @@ import { parse as parseJsonc } from "jsonc-parser";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { QuotaSnapshot } from "../src/core/types.js";
 import type { UsageReport } from "../src/core/usage.js";
+import type { QuotaProviderContext } from "../src/lib/entries.js";
+import type { QuotaRetryEvent } from "../src/lib/quota-retry-wait.js";
 import { answer, NOT_SET_UP, percentRow } from "./helpers/fake-answers.js";
 import { useOpencodeFolders } from "./helpers/opencode-folders.js";
 import {
@@ -488,6 +490,159 @@ describe("server quota RPC", () => {
     expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"]);
     await expect(turn()).resolves.toHaveProperty("snapshot");
     expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares checks across chats of one model and clears all models on manual refresh", async () => {
+    const copilot = provider("copilot", vi.fn().mockResolvedValue(copilotAnswer(81)));
+    mocks.getProviders.mockReturnValue([copilot]);
+    const { call } = await setupServer({
+      sessionGet: vi.fn(async ({ sessionID }: { sessionID: string }) => ({
+        model: {
+          providerID: "github-copilot",
+          id: sessionID === "other" ? "other-model" : "test-model",
+        },
+      })),
+    });
+
+    await Promise.all(["first", "second"].map((sessionID) => call("snapshot", { sessionID })));
+    expect(copilot.isAvailable).toHaveBeenCalledOnce();
+    await expect(call("snapshot", { sessionID: "other" })).resolves.toMatchObject({
+      snapshot: { providers: [{ providerId: "copilot" }] },
+    });
+
+    copilot.isAvailable.mockResolvedValue(false);
+    const output = await call("refresh", { reason: "manual", sessionID: "second" });
+    expect(output).toMatchObject({ snapshot: { providers: [] } });
+    await expect(call("snapshot", { sessionID: "other" })).resolves.toMatchObject({
+      snapshot: { providers: [] },
+    });
+    expect(copilot.isAvailable).toHaveBeenCalledTimes(4);
+  });
+
+  it("rediscovers a provider from the retry hook after a cached unavailable result", async () => {
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    const copilot = provider(
+      "copilot",
+      vi.fn().mockResolvedValue(
+        answer({
+          name: "Copilot",
+          rows: [
+            percentRow("allowance", "Premium requests", 0, {
+              window: "month",
+              resetsAt: new Date(now + 120_000).toISOString(),
+            }),
+          ],
+        }),
+      ),
+      { matchesCurrentModel: () => true },
+    );
+    copilot.isAvailable.mockResolvedValueOnce(false);
+    mocks.getProviders.mockReturnValue([copilot]);
+    const model = { providerID: "github-copilot", id: "test-model" };
+    const { call, hooks } = await setupServer({
+      sessionGet: vi.fn().mockResolvedValue({ model }),
+    });
+    const snapshot = () => call("snapshot", { sessionID: "first" });
+    await expect(snapshot()).resolves.toMatchObject({ snapshot: { providers: [] } });
+    await expect(snapshot()).resolves.toMatchObject({ snapshot: { providers: [] } });
+    expect(copilot.isAvailable).toHaveBeenCalledOnce();
+
+    type RetryEvent = QuotaRetryEvent & { decision?: { retry: boolean; delay: number } };
+    const onRetry = hooks.get("retry") as (event: RetryEvent) => Promise<void>;
+    const event: RetryEvent = { model, error: { type: "provider.rate-limit" } };
+    await onRetry(event);
+    expect(event.decision).toEqual({ retry: true, delay: 180_000 });
+    expect(copilot.isAvailable).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    "credential.updated",
+    "credential.switched",
+    "config.updated",
+    "integration.updated",
+    "provider.updated",
+  ])("rediscovers provider availability after %s", async (type) => {
+    const copilot = provider("copilot", vi.fn().mockResolvedValue(copilotAnswer(81)));
+    mocks.getProviders.mockReturnValue([copilot]);
+    const event = Promise.withResolvers<void>();
+    const handled = Promise.withResolvers<void>();
+    const { call } = await setupServer({
+      events: {
+        async *[Symbol.asyncIterator]() {
+          await event.promise;
+          yield { type };
+          handled.resolve();
+        },
+      },
+    });
+    const snapshot = () => call("snapshot", { sessionID: "first" });
+    try {
+      await expect(snapshot()).resolves.toMatchObject({
+        snapshot: { providers: [{ providerId: "copilot" }] },
+      });
+      copilot.isAvailable.mockResolvedValue(false);
+      await expect(snapshot()).resolves.toMatchObject({
+        snapshot: { providers: [{ providerId: "copilot" }] },
+      });
+    } finally {
+      event.resolve();
+    }
+    await handled.promise;
+    await expect(snapshot()).resolves.toMatchObject({ snapshot: { providers: [] } });
+  });
+
+  it("rediscovers provider availability after saving Quota settings", async () => {
+    const copilot = provider("copilot", vi.fn().mockResolvedValue(copilotAnswer(81)));
+    mocks.getProviders.mockReturnValue([copilot]);
+    const { call } = await setupServer();
+    await call("snapshot", { sessionID: "first" });
+    copilot.isAvailable.mockResolvedValue(false);
+    await expect(
+      call("saveSettings", { patch: { statusLine: { show: false } } }),
+    ).resolves.toMatchObject({
+      ok: true,
+    });
+    await expect(call("snapshot", { sessionID: "first" })).resolves.toMatchObject({
+      snapshot: { providers: [] },
+    });
+  });
+
+  it("uses the newly selected model's provider even when the previous model has a warm cache", async () => {
+    const ids = ["openai", "copilot"];
+    useSettings({ providers: { off: CONFIG_PROVIDER_IDS.filter((id) => !ids.includes(id)) } });
+    const checks = ids.map((id) =>
+      provider(id, vi.fn().mockResolvedValue(copilotAnswer(81)), {
+        isAvailable: async (ctx: QuotaProviderContext) => ctx.config.currentProviderID === id,
+      }),
+    );
+    mocks.getProviders.mockReturnValue(checks);
+    let providerID = "copilot";
+    const event = Promise.withResolvers<void>();
+    const handled = Promise.withResolvers<void>();
+    const { call } = await setupServer({
+      sessionGet: vi.fn(async () => ({ model: { providerID, id: "test-model" } })),
+      events: {
+        async *[Symbol.asyncIterator]() {
+          await event.promise;
+          yield { type: "session.model.selected", data: { sessionID: "first" } };
+          handled.resolve();
+        },
+      },
+    });
+    const snapshot = () => call("snapshot", { sessionID: "first" });
+    try {
+      await expect(snapshot()).resolves.toMatchObject({
+        snapshot: { providers: [{ providerId: "copilot" }] },
+      });
+      providerID = "openai";
+    } finally {
+      event.resolve();
+    }
+    await handled.promise;
+    await expect(snapshot()).resolves.toMatchObject({
+      snapshot: { providers: [{ providerId: "openai" }] },
+    });
   });
 
   it("keeps sharing a new turn refresh when the previous login's refresh ends", async () => {

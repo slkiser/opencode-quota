@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { runFileSync } from "./subprocess.js";
 export function processAlive(pid) {
     try {
         process.kill(pid, 0);
@@ -12,9 +12,13 @@ export function processAlive(pid) {
 const START_SLACK_MS = 10_000;
 /** True when `pid` now belongs to a process younger than `startedAt`, so the original one is gone. */
 export function pidReusedSince(pid, startedAt) {
-    const { status, stdout } = spawnSync("ps", ["-o", "etime=", "-p", String(pid)], { encoding: "utf8", timeout: 2_000 });
+    // `ps -o etime=` is the POSIX form; on Windows this ran whatever `ps` PATH
+    // found. Trust the PID there, as when `ps` gives no answer.
+    if (process.platform === "win32")
+        return false;
+    const stdout = runFileSync("ps", ["-o", "etime=", "-p", String(pid)], 2_000);
     // [[dd-]hh:]mm:ss on Linux and macOS; without it, trust the PID.
-    const elapsed = status === 0 ? /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(stdout.trim()) : null;
+    const elapsed = stdout === undefined ? null : /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(stdout.trim());
     if (!elapsed)
         return false;
     const [days, hours, minutes, seconds] = elapsed.slice(1).map((part) => Number(part ?? 0));

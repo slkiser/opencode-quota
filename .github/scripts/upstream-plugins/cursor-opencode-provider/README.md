@@ -15,7 +15,7 @@ One package. Other hosts adapt through [OCP](https://github.com/oakimov/opencode
 | Coding agent | How this package runs |
 |---|---|
 | **OpenCode 1.x** | Native plugin — [setup](docs/opencode-1.md) |
-| **OpenCode 2.x** | `cursor-opencode-provider/plugin/opencode2` — [setup](docs/opencode-2.md) |
+| **OpenCode 2.x** | Native plugin — [setup](docs/opencode-2.md) |
 | **Kilo / MiMo Code** | Unchanged via OCP's OpenCode-clone layer |
 | **pi / oh-my-pi** | Unchanged via `@opencode-compat/pi-bridge` |
 | **DeepSeek Harness** | Unchanged via `@opencode-compat/dsh-bridge` |
@@ -32,6 +32,7 @@ Host guides: [OpenCode clones](https://github.com/oakimov/opencode-plugin-compat
 - Live model discovery with local cache; OpenCode 2.x refreshes an expired catalog on host activity without reloading the Location
 - Streaming Runs with HTTP/2 health checks, held-tool continuations, and checkpoint-based recovery
 - Tools from the advertised OpenCode catalog (Task → `task` / `subagent`; OCP translates other host vocabularies)
+- [OpenCode 2.x MCP tools](docs/opencode-2.md#mcp-tools) follow the host's Code Mode settings. Set `codemode: false` on a server to expose its tools individually.
 - Native Cursor compaction (`summarize_action`) for Cursor models; image input only where live probes recorded a positive result
 - Reasoning deltas, plan/todo display bridges, and priced Fast / long-context catalog entries
 - OpenCode 2.x: Cursor plan usage (lanes, pace, reset, 7-day spend, extra usage) in the TUI sidebar and prompt footer, as a desktop app composer pill, and as the `cursor.usage` RPC ([guide](docs/opencode-2.md#usage-limits))
@@ -47,7 +48,7 @@ Host guides: [OpenCode clones](https://github.com/oakimov/opencode-plugin-compat
 | Host | Guide |
 |------|--------|
 | **OpenCode 1.x** | [docs/opencode-1.md](docs/opencode-1.md) — classic `plugin`, optional 1.18 `plugin/v2` |
-| **OpenCode 2.x** | [docs/opencode-2.md](docs/opencode-2.md) — `plugin/opencode2` only |
+| **OpenCode 2.x** | [docs/opencode-2.md](docs/opencode-2.md) — package name in `plugins`, no subpath |
 | **Other agents** | [Coding-agent compatibility](#coding-agent-compatibility) |
 
 Do not load the 1.x and 2.x entrypoints in the same host.
@@ -65,13 +66,18 @@ OpenCode 2.x (prefer a dedicated `OPENCODE_CONFIG_DIR`):
 
 ```json
 {
-  "plugins": ["cursor-opencode-provider/plugin/opencode2"]
+  "plugins": ["cursor-opencode-provider@latest"]
 }
 ```
 
+`@latest` updates by itself; with the bare name, run `opencode2 plugin update`.
+OpenCode Desktop (2.6+) then asks you to enable the plugin and its `server-rpc`
+capability, which the Cursor usage pill needs. It asks again when an update
+changes the plugin's desktop files. See [usage limits](docs/opencode-2.md#usage-limits).
+
 ```bash
 npm install cursor-opencode-provider   # or: bun add cursor-opencode-provider
-# pin if desired: cursor-opencode-provider@0.9.0
+# pin if desired: cursor-opencode-provider@0.10.0
 ```
 
 From source: `git clone … && bun install && bun run build`. Local clones, `plugin/v2`, and leftover `providers.cursor` cleanup are in the host guides.
@@ -89,7 +95,7 @@ Follow [OpenCode 1.x](docs/opencode-1.md) or [OpenCode 2.x](docs/opencode-2.md) 
 
 Then use **browser login** (PKCE) or paste a legacy (`crsr_…`) or fine-grained (`grok_…`) API key from the [Cursor API Keys page](https://cursor.com/dashboard/api). For a fine-grained key, select the [Sign in to the Cursor CLI and SDK permission](https://docs.grok.com/build/agents-window/security/api-keys#permissions).
 
-After login, models land in `<host-cache>/cursor-models.json`. Conversation snapshots live under `<host-cache>/cursor-conversations/` (gzip protobuf, one file per host session). Retention defaults to 24 h via [`CURSOR_PROVIDER_CACHE_TTL_MS`](#environment-variables). OpenCode 2.x also rechecks the model catalog after expiry on host activity; a failed refresh keeps the last good catalog.
+After login, models land in `<host-cache>/cursor-models.json`. Conversation snapshots live under `<host-cache>/cursor-conversations/` (gzip protobuf, one file per host session). Retention defaults to 24 h via [`CURSOR_PROVIDER_CACHE_TTL_MS`](#environment-variables). Startup and reload recheck Cursor's model list even when that file is still fresh. OpenCode 2.x also rechecks it after expiry on host activity. A failed refresh keeps the last good catalog.
 
 ### Paths (host cache)
 
@@ -98,7 +104,7 @@ Resolved in order: `createCursor({ cacheDir })` → structural host path bridge 
 | Kind | Default (OpenCode) |
 |------|--------------------|
 | Model / conversation cache | `~/.cache/opencode/` |
-| Cursor usage (one file per account, no token) | `~/.cache/opencode/cursor-usage/` |
+| Cursor usage (one file per account, no token) and its display switch | `~/.cache/opencode/cursor-usage/` |
 | Project metadata (`agent-tools`, terminals, …) | `~/.cache/opencode/projects/<slug>/` |
 | Auth (`auth.json`) | `~/.local/share/opencode/` (`$XDG_DATA_HOME/opencode/` when set) |
 | Config | `~/.config/opencode/` |
@@ -127,15 +133,29 @@ Context limits prefer live `AvailableModels`, then the generated Cursor docs tab
 
 #### Image input and Max mode
 
-Image input is advertised only for models with a positive probe in [`src/image-input-data.ts`](src/image-input-data.ts). Probe with `bun run generate:images`; check coverage with `bun run generate:images:check`. Attachments go through Cursor's selected-images path; generated / copied images save via `cursor_image_save` under host write permissions.
+Image input is advertised only for models with a positive probe in [`src/image-input-data.ts`](src/image-input-data.ts). Probe with `bun run generate:images`; check coverage with `bun run generate:images:check`. For optional [original images, PDFs and videos on OpenCode 2.x](docs/opencode-2.md#original-images-pdfs-and-videos), configure the plugin entry. Video questions run without tools, including after a reconnect. Ordinary image attachments go through Cursor's selected-images path; generated / copied images save via `cursor_image_save` under host write permissions.
+
+While one or more GenerateImage calls are open, an image write without a call id is protected even if its bytes match an attachment. For example, if two different images target `assets/sample.png`:
+
+| Second write | Result |
+| --- | --- |
+| Alternate path approved and saved | The first image stays at `assets/sample.png`. The second write reports `assets/sample-<hash12>.png` (with a numeric suffix if needed). |
+| Alternate path refused or save failed | The first image stays in place. The error names the last path attempted. |
+
+The saver requests permission for the alternate path. Only a unique generation can acknowledge the result for automatic recovery. Explicit writes with their own call id retain their overwrite behavior.
 
 Max mode follows Cursor's variant markers (including `*-1m` and other max tiers) or `providerOptions.cursor.maxMode`. There is no separate Max Mode chrome in OpenCode.
 
 #### Compaction
 
-On a Cursor model, OpenCode compaction uses Cursor's own `summarize_action`. Mid-turn compaction ends the held turn first. It summarizes in place when Cursor's checkpoint covers the host history, and imports the transcript first when the checkpoint lacks it. OpenCode 2.x answers the `compaction` hook with that summary. Compaction on another provider rebases the next Cursor turn from the compacted host history. See the [OpenCode 2.x guide](docs/opencode-2.md#compaction-with-another-provider).
+When Cursor is the compaction model, OpenCode uses Cursor's own `summarize_action`. Mid-turn compaction ends the held turn first. It summarizes in place when Cursor's checkpoint covers the host history, and imports the transcript first when the checkpoint lacks it. OpenCode 2.x answers the `compaction` hook with that summary. Compaction on another provider rebases the next Cursor turn from the compacted host history. OpenCode 2.x honors `agents.compaction.model` by default. To keep Cursor sessions on native compaction while other sessions use the configured model, set [`CURSOR_OPENCODE2_NATIVE_COMPACTION=1`](docs/opencode-2.md#compaction-with-another-provider) before starting OpenCode.
 
 A history import follows the provider's Run retry policy. Its reply is discarded.
+
+#### Side questions and warming
+
+OpenCode 2.x [side questions and warming](docs/opencode-2.md#side-questions-and-warming)
+can read the session's context without running tools or replacing its checkpoint.
 
 ### Progress notes
 
@@ -144,12 +164,23 @@ even with reasoning hidden. This works across models. Cursor can mark a note
 only at the end of a thinking block, so on tool-enabled turns thinking appears
 one block at a time. An explicit `narration: false` keeps the block in reasoning.
 
-When the marker is absent, the provider infers a note only from a pair of
-completed, nonempty default-style blocks just before a tool, question, answer
-or turn end. The second can still be a reasoning summary. Other unmarked
-styles and incomplete blocks stay in reasoning. Tool-free titles and summaries
-never promote thinking. As with other text, a visible note can enter assistant
-history when a conversation is rebuilt.
+When ordinary assistant text follows a thinking block, only an explicit
+`narration: true` makes the block visible. Without a marker, the provider
+infers a note only from the second of two completed, nonempty default-style
+blocks immediately before a tool, question or turn end. That guess can still
+mistake a reasoning summary for a note. Other unmarked styles and incomplete
+blocks stay in reasoning. Tool-free titles and summaries never promote thinking.
+As with other text, a visible note can enter assistant history on a rebuild.
+
+### apply_patch / patch on GPT models
+
+The current tool catalog determines whether a file change uses native `edit`
+or a patch. For a correlated native edit, an LF reply for a CRLF file no longer
+puts unchanged lines in history just because the line endings differ. Native
+edits match text without the file’s leading UTF-8 byte order mark. The provider
+checks for overlapping matches and refuses unsafe mixed-ending edits on 1.x.
+Direct writes and explicit line-ending changes keep their original handling.
+See [OpenCode 1.x](docs/opencode-1.md) and [OpenCode 2.x](docs/opencode-2.md).
 
 ## Programmatic usage
 
@@ -173,7 +204,7 @@ Shell results, terminal files, and `agent-tools/` spills are covered in [OpenCod
 
 | Variable | Description |
 |----------|-------------|
-| `CURSOR_WEBSITE_URL` | OAuth login base (default `https://cursor.com`) |
+| `CURSOR_WEBSITE_URL` | OAuth login base (default `https://cursor.com`). For accounts without plan usage, OpenCode 2.x also sends the session cookie to this origin for the [usage summary](docs/opencode-2.md#usage-limits). Use a trusted HTTPS origin. HTTP works only on loopback. |
 | `CURSOR_API_BASE_URL` | Auth / models / `GetServerConfig` (default `https://api2.cursor.sh`) |
 | `CURSOR_GET_SERVER_CONFIG_TELEMETRY` | `1` / `true` to opt GetServerConfig into telemetry |
 | `HTTPS_PROXY` / `https_proxy` | HTTP CONNECT proxy for HTTPS (`http://` only for the Run tunnel) |
@@ -188,8 +219,10 @@ Shell results, terminal files, and `agent-tools/` spills are covered in [OpenCod
 | `CURSOR_PROVIDER_DEBUG_ROTATE_BACKUPS` | Archives to keep (1–100, default 5) |
 | `CURSOR_PROVIDER_CACHE_TTL_MS` | Snapshot retention ms (default `86400000`). Same value in every process that shares the cache |
 | `CURSOR_AGENT_TRANSCRIPTS_FOLDER` | Existing directory advertised as past-chat transcripts; frozen per conversation |
+| `CURSOR_USAGE_UI` | OpenCode 2.x: `0` hides Cursor usage in the TUI and desktop app, `1` (default) shows it. `/cursor-usage` flips it ([guide](docs/opencode-2.md#usage-limits)) |
 | `CURSOR_OPENCODE2_DEV_ENTRY` | Absolute built entry for local 2.x (`aisdk:file://…`); set before `opencode2 service start` |
 | `CURSOR_OPENCODE2_USE_LOCAL_DIST` | Local 2.x build publishes its `dist/index.js` unless `0`; `DEV_ENTRY` wins |
+| `CURSOR_OPENCODE2_NATIVE_COMPACTION` | `1` / `true` keeps Cursor sessions on Cursor when the 2.x compaction agent uses another provider |
 | `CURSOR_OPENCODE2_TODOS` | `1` / `true` registers in-memory 2.x `todowrite` / `todoread` |
 | `XDG_CACHE_HOME` / `XDG_DATA_HOME` | Native OpenCode cache / auth roots when no bridge or `cacheDir` |
 
@@ -232,10 +265,10 @@ Module ownership and invariants live in [AGENTS.md](AGENTS.md). Cache / token / 
 | `.` | `createCursor`, classic plugin |
 | `./plugin` | Classic OpenCode 1.x plugin |
 | `./plugin/v2` | OpenCode 1.18 v2 (load beside classic) |
-| `./plugin/opencode2` / `./server` | OpenCode 2.x plugin (`server` also re-exports classic for the 1.18 loader) |
+| `./plugin/opencode2` / `./server` | OpenCode 2.x plugin. An npm install loads `./server`, which also re-exports classic for the 1.18 loader |
 | `./tui` | OpenCode 2.x TUI plugin: Cursor usage in the sidebar and prompt footer |
 | `./rpc` | `cursorUsageRpc` definition for `client.rpc(...)` callers |
-| `./gui-experimental` | OpenCode 2.x desktop app plugin (experimental host API): Cursor usage as a composer pill |
+| `./gui-experimental` | OpenCode 2.6+ desktop app plugin (experimental host API, `plugin.toml`): Cursor usage as a composer pill |
 | `./errors`, `./models`, `./pricing`, `./auth`, `./image-save` | Subpath APIs |
 
 ## Troubleshooting
@@ -259,7 +292,7 @@ Trust model and reporting: [SECURITY.md](SECURITY.md). Disclaimer: [DISCLAIMER.m
 - Title / compaction helper turns (`allowTools=false`) do not continue that way
 - Auto stays unpriced when billing can vary by route; priced catalog rows use Cursor's published rates (including Fast and long-context)
 - Conversation bindings survive restarts via private snapshots; a failed save invalidates the prior snapshot for that session
-- Direct PDF / audio / video attachments are unsupported; tool-result images use Cursor's image fields within a 20 MiB continuation budget
+- Direct PDFs and videos require [native media on OpenCode 2.x](docs/opencode-2.md#original-images-pdfs-and-videos). Standalone audio is unsupported. Tool-result images share a 20 MiB continuation budget.
 
 ## Changelog
 

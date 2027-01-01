@@ -152,7 +152,7 @@ jobs:
               "Thanks for opening this issue! Please edit the description or title to complete the following:",
               ...missing.map((field) => "- " + field),
               "",
-              "Issues labeled `needs info` get a reminder after 14 days without activity and close after 21 days.",
+              "Issues labeled `needs info` get a reminder after 7 days without activity and close after 14 days.",
             ].join("\n");
             if (!comment) {
               await github.rest.issues.createComment({ ...params, body: message });

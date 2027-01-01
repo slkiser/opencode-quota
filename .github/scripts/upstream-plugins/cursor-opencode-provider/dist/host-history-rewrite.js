@@ -58,6 +58,10 @@ export async function awaitHostHistoryRewrite(cacheDir, sessionKey) {
     await saveRewrite(cacheDir, sessionKey, rewrite);
     return true;
 }
+/** Wait for the receipts still being written; a failed one is retried by the next request. */
+export async function settleHostHistoryRewrites() {
+    await Promise.allSettled([...state.rewrites.values()].flatMap((rewrite) => rewrite.saving ?? []));
+}
 /** Consumed receipts kept so a late copy of their event cannot ask for a second rebase. */
 export const MAX_CONSUMED_HOST_HISTORY_REWRITES = 256;
 /** Consume only after the provider has replaced the old conversation binding. */

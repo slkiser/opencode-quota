@@ -2,7 +2,8 @@ import { CURSOR_DROPPED_VARIANT_OPTION, MODEL_CACHE_FILE, MODEL_CACHE_SCHEMA_VER
 import { unaryAvailableModels } from "./transport/connect.js";
 import { CursorProtocolError, CursorProviderError } from "./errors.js";
 import { trace } from "./debug.js";
-import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { replaceFile } from "./fs-replace.js";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 /** Dedicated OpenCode provider-option key for a selected Cursor variant. */
 export const CURSOR_VARIANT_PARAMETERS_KEY = "cursorVariantParameters";
@@ -376,7 +377,7 @@ export async function writeCache(cacheDir, cache) {
     await mkdir(directory, { recursive: true });
     try {
         await writeFile(tempPath, JSON.stringify(normalized, null, 2), "utf-8");
-        await rename(tempPath, filePath);
+        await replaceFile(tempPath, filePath);
     }
     finally {
         await unlink(tempPath).catch(() => { });
@@ -605,4 +606,13 @@ export async function discoverModelCache(token, cacheDir, options = {}) {
     catch {
         return cached;
     }
+}
+/**
+ * Ask Cursor for the current catalog even when the disk snapshot is still
+ * inside its TTL. Callers that already showed that snapshot keep it when this
+ * throws: an empty or failed response does not replace the cache file.
+ * `forceAfterInflight` avoids joining a refresh started for another credential.
+ */
+export async function revalidateModelCache(token, cacheDir, options = {}) {
+    return refreshModelCacheSnapshot(cacheDir, () => fetchModels(token, options), { forceAfterInflight: true });
 }

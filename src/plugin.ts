@@ -10,6 +10,7 @@ import { Plugin } from "@opencode/plugin";
 import { quotaAgentTools } from "./agent-tools.js";
 import { snapshotFilePath } from "./core/persist.js";
 import {
+  createCachedProviderSource,
   customRowPrefix,
   loadProviderSource,
   loadServerSettings,
@@ -174,15 +175,21 @@ export function createQuotaServerPlugin(
         settings: liveSettings.current,
         providers: options.providers,
       };
+      const cachedSource = createCachedProviderSource(sourceHost);
       const store = createQuotaStore({
-        source: (model) => loadProviderSource(sourceHost, model),
+        source: cachedSource.load,
         sessionModel: (sessionID) => sessionModel(sessionID),
         file: snapshotFilePath(),
       });
       // Each window reports the same step. Share the store work up to a settings, login or
       // model change, but count session tokens separately when answering each window.
       const turnRefreshes = new Map<string, Promise<QuotaSnapshot>>();
+      const invalidateAvailability = () => {
+        cachedSource.invalidate();
+        turnRefreshes.clear();
+      };
       const refresh = (options: QuotaRpcRefreshInput) => {
+        if (options.reason === "manual") invalidateAvailability();
         if (options.reason !== "turn") return store.refresh(options);
         // The store filters providers by membership. Omitted means all, [] means none.
         const ids = options.providerIds ? [...new Set(options.providerIds)].sort() : undefined;
@@ -359,7 +366,7 @@ export function createQuotaServerPlugin(
       // from them at once, then the new rows as more `changed` events. A check made with another
       // time limit, interval or price list is out of date, so every provider is checked again.
       const settingsWatch = await liveSettings.follow(async (change) => {
-        turnRefreshes.clear();
+        invalidateAvailability();
         store.settingsChanged({ recheck: change.recheck });
         if (change.oldCommands) {
           // The command list is built again from the settings now in use. An open TUI keeps its
@@ -541,44 +548,79 @@ export function createQuotaServerPlugin(
       // A login added, changed or switched in OpenCode drops cached logins and failed-login
       // entries, so the next read asks OpenCode again, and makes the store check who each
       // provider is signed in as. If the subscription fails, cached logins stay until they
-      // expire; the log says why. Model selections update the session's quota scope too.
+      // expire; the log says why. Model selections update the session's quota scope.
       // The cleanup's abort ends the subscription silently. OpenCode before 2.2 ignores `types`
       // and sends every event, so the loop still checks each event's type.
-      const credentialEvents = new AbortController();
+      const events = new AbortController();
       void (async () => {
         for await (const event of ctx.event.subscribe({
           types: ["credential.updated", "credential.switched", "session.model.selected"],
-          signal: credentialEvents.signal,
+          signal: events.signal,
         })) {
-          if (event.type === "credential.updated" || event.type === "credential.switched") {
-            turnRefreshes.clear();
-            notifyCredentialsChanged();
-            store.invalidateIdentity();
-          }
-          if (event.type === "session.model.selected") {
-            turnRefreshes.clear();
-            store.sessionModelChanged(event.data.sessionID);
+          switch (event.type) {
+            case "credential.updated":
+            case "credential.switched":
+              invalidateAvailability();
+              notifyCredentialsChanged();
+              store.invalidateIdentity();
+              break;
+            case "session.model.selected":
+              turnRefreshes.clear();
+              store.sessionModelChanged(event.data.sessionID);
+              break;
           }
         }
       })().catch((error) => {
-        if (credentialEvents.signal.aborted) return;
+        if (events.signal.aborted) return;
         console.warn(
           `[opencode-quota] credential event subscription stopped: ${safeErrorText(error)}`,
+        );
+      });
+
+      // Older hosts may reject new event types. Keep credential and model updates independent.
+      void (async () => {
+        for await (const event of ctx.event.subscribe({
+          types: ["config.updated", "integration.updated", "provider.updated"],
+          signal: events.signal,
+        })) {
+          switch (event.type) {
+            case "integration.updated":
+              notifyCredentialsChanged();
+              invalidateAvailability();
+              break;
+            case "config.updated":
+            case "provider.updated":
+              invalidateAvailability();
+              break;
+          }
+        }
+      })().catch((error) => {
+        if (events.signal.aborted) return;
+        console.warn(
+          `[opencode-quota] catalog event subscription stopped: ${safeErrorText(error)}`,
         );
       });
 
       // Running fetches still read logins and prices, so the store is drained before the
       // bindings go.
       return async () => {
-        credentialEvents.abort();
+        events.abort();
         settingsWatch.close();
         stopSources();
         unsubscribeStore();
         publisher.dispose();
-        await store.dispose();
-        unbindPricingProviders();
-        unbindCredentialSource();
-        liveSettings.dispose();
+        try {
+          try {
+            await store.dispose();
+          } finally {
+            // Disposing drops queued snapshots, but an export may already be writing.
+            await publisher.idle();
+          }
+        } finally {
+          unbindPricingProviders();
+          unbindCredentialSource();
+          liveSettings.dispose();
+        }
       };
     },
   });

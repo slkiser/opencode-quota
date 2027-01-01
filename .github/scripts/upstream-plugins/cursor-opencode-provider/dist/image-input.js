@@ -1,3 +1,4 @@
+import { asRecord } from "./values.js";
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
@@ -346,6 +347,33 @@ export async function extractCursorToolResultImages(parts, options = {}) {
 }
 export async function extractCursorPromptImages(prompt, lastUser, options = {}) {
     const maxBytes = cursorImageBudget(options.maxBytes ?? MAX_CURSOR_IMAGE_INPUT_BYTES);
+    // A queued prompt may have several user messages. Keep explicit images in
+    // order and give the entire batch priority over older history. Use the
+    // caller's last-user projection, which already excludes native documents
+    // and clips. Synthetic tool captions remain eligible only as tool media.
+    if (options.liveBatchStart !== undefined) {
+        const batch = prompt.slice(options.liveBatchStart).map(asRecord);
+        let last = batch.length - 1;
+        while (last >= 0 && batch[last]?.role !== "user")
+            last--;
+        const earlier = [];
+        for (let i = 0; i < last; i++) {
+            const message = batch[i];
+            if (message?.role !== "user" || isToolMediaCaption(message) || !Array.isArray(message.content))
+                continue;
+            for (const part of message.content) {
+                const file = toolImagePart(part);
+                if (file?.type === "file")
+                    earlier.push(file);
+            }
+        }
+        if (earlier.length) {
+            if (Array.isArray(lastUser?.content) && !isToolMediaCaption(lastUser))
+                earlier.push(...lastUser.content);
+            lastUser = { role: "user", content: earlier };
+            prompt = [...prompt.slice(0, options.liveBatchStart), ...batch.filter(isToolMediaCaption), lastUser];
+        }
+    }
     const toolCaption = isToolMediaCaption(lastUser);
     const caption = toolCaption
         ? await extractCursorToolResultImages(lastUser.content, { signal: options.signal, maxBytes })

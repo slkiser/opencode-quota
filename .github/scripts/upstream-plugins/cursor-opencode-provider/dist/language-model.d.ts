@@ -29,9 +29,9 @@ export declare function checkpointBlobGraphRequiresRebase(_stats: ConversationBl
 export declare function checkpointBlobGraphConcern(stats: ConversationBlobGraphStats, maxBytes?: number): "incomplete-checkpoint-graph" | "oversized-checkpoint-graph" | undefined;
 /**
  * True when the raw frame holds exactly one control message: a KV request, a
- * checkpoint update, or an interaction update that is only a heartbeat. Extra
- * fields inside a KV request are tolerated (Cursor has sent them live); extra
- * top-level fields are not.
+ * checkpoint update, an exact exec abort, or an interaction update that is only
+ * a heartbeat. Extra fields inside a KV request are tolerated (Cursor has sent
+ * them live); extra top-level fields and unknown exec-control shapes are not.
  */
 export declare function isSoleControlFrame(payload: Uint8Array): boolean;
 export type CursorRetryPolicy = {
@@ -131,6 +131,7 @@ export type CursorRunRecovery = {
     kind: "resume";
     conversationId: string;
     checkpoint: Uint8Array;
+    videoTurn?: CursorSession["videoTurn"];
 };
 /** Start (or replace) the per-session heartbeat. In-flight writes from a prior attach are ignored. */
 export declare function attachSessionHeartbeat(session: CursorSession): void;
@@ -294,7 +295,9 @@ export declare function steerHostTurn(prompt: LanguageModelV3CallOptions["prompt
 export declare function pump(session: CursorSession, controller: ReadableStreamDefaultController<V3Part> | undefined, ids: {
     textId: string;
     reasoningId: string;
-}, abortSignal?: AbortSignal): Promise<void>;
+}, abortSignal?: AbortSignal, answer?: {
+    text: string;
+}): Promise<void>;
 type ToolResultContent = {
     toolCallId: string;
     toolName: string;
@@ -343,9 +346,10 @@ export declare function groundCheckpointTurnText(userText: string, checkpoint: b
  * Redirect only to OpenCode tools that are genuinely advertised this turn;
  * compaction keeps its dedicated summary prompt unchanged.
  */
-export declare function buildOpenCodeInteractionGuidance(tools: OpencodeToolDef[], isCompaction: boolean, workspaceRoot: string, options?: {
+export declare function buildOpenCodeInteractionGuidance(advertised: OpencodeToolDef[], isCompaction: boolean, workspaceRoot: string, options?: {
     knownMcpServers?: Iterable<string>;
     allowTools?: boolean;
+    currentToolNames?: ReadonlySet<string>;
 }): string | undefined;
 /** Rough char→token estimate for mid-turn usage before TurnEnded arrives. */
 export declare function estimateTokens(chars: number): number;
@@ -370,20 +374,26 @@ export declare function liveUserTurn(prompt: LanguageModelV3CallOptions["prompt"
     start: number;
     text: string;
 } | undefined;
+type MissingCompactionTurnRequest = {
+    index: number;
+    position: "after" | "before";
+    text: string;
+};
 /**
  * Prior prompt turns for a seed ConversationStateStructure. Tool results must
  * never be replayed as assistant-authored prose: that teaches the model to
  * counterfeit `Tool result (...)` text instead of emitting a real tool call.
- * Normal rebases omit old results; compaction can retain all results and
- * interrupted continuations retain only the trailing live result suffix as
- * explicit OpenCode-host observations.
+ * A Run that seeds an ordinary turn omits old results; a rebuild or a
+ * compaction retains all of them as explicit OpenCode-host observations.
  */
 export declare function extractPromptHistory(prompt: LanguageModelV3CallOptions["prompt"], options?: {
     preserveTrailingUser?: boolean;
-    toolResults?: "omit" | "all" | "trailing";
+    toolResults?: "omit" | "all";
     liveTurnStart?: number;
     /** Receives the seed message each user, assistant and tool message went into, by prompt index. */
     seeds?: Map<number, SeedHistoryMessage>;
+    /** Compaction-held request missing from host history during a mid-turn rebuild. */
+    missingTurnRequest?: MissingCompactionTurnRequest;
 }): SeedHistoryMessage[];
 /** The seed budget of a route with a measured silent cutoff, or undefined (no check, like Cursor CLI). */
 export declare function measuredContextBudget(cursorModelId: string): number | undefined;
@@ -449,6 +459,8 @@ export declare function resolveTurnToolState(input: {
     incomingTools: OpencodeToolDef[];
     toolChoice?: LanguageModelV3CallOptions["toolChoice"];
     isCompaction: boolean;
+    /** Read-only `session.generate` calls keep frozen advertisement without mutating the catalog or allowing exec. */
+    readOnly?: boolean;
     abortSignal?: AbortSignal;
 }): Promise<{
     advertisedTools: OpencodeToolDef[];

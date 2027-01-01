@@ -1,6 +1,17 @@
 import type { LanguageModelV3CallOptions } from "@ai-sdk/provider";
 /** Mirrors MAX_TURN_STATE_SESSIONS; evicted sessions re-hydrate from disk. */
 export declare const MAX_PROVENANCE_SESSIONS = 256;
+type Prompt = LanguageModelV3CallOptions["prompt"];
+/** The latest user request in a step's prompt. */
+export type StepRequest = {
+    /** How many requests the prompt held. */
+    users: number;
+    digest: string;
+    /** How many of them had this text. */
+    repeats: number;
+    /** A summary has replaced this request and its answer since. */
+    summarized?: true;
+};
 type EmittedStep = {
     /** Tool call ids emitted in the step. */
     toolCallIds: string[];
@@ -17,11 +28,16 @@ type EmittedStep = {
     settledToolNotice?: string;
     /** A history import seeded this step with its tool results: no Run waits for them. */
     imported?: true;
+    /** What the step answered, to tell it from another model's answer in the same words. */
+    request?: StepRequest;
+    /** The step an in-place summary covered: OpenCode 1.x replays the tail it kept after the summary. */
+    summarized?: EmittedStep;
 };
 /** The latest assistant step a history import seeded. */
 export type ImportedStep = {
     text: string;
     toolCallIds: readonly string[];
+    request?: StepRequest;
 };
 /** The latest non-empty step, as fields of the record itself. */
 export type TurnProvenance = EmittedStep & {
@@ -40,14 +56,24 @@ export type TurnProvenance = EmittedStep & {
      * holds them yet. When that turn's Run is gone, only host history has them.
      */
     unsavedResults?: true;
+    /** The request of the host step that began last, also when that step emitted nothing. */
+    begunRequest?: StepRequest;
 };
 export type ForeignHistoryReason = "foreign-assistant";
+export declare function isHostSummary(message: Prompt[number]): boolean;
+/** The latest user request before `end`. */
+export declare function stepRequest(prompt: Prompt, end?: number): StepRequest | undefined;
 /**
  * Mark the start of one host step (one doStream). The previous step stays
  * recorded until this one emits content, because hosts drop empty assistant
- * turns from history.
+ * turns from history. `prompt` is the host's, before this provider leaves anything out.
  */
-export declare function beginEmittedStep(sessionKey: string, conversationId: string): void;
+export declare function beginEmittedStep(sessionKey: string, conversationId: string, prompt?: Prompt): void;
+/**
+ * Whether the host step that began last asked for the user message at `end - 1`.
+ * `textOnly`: `prompt` is not the host's whole history, so only the words count.
+ */
+export declare function beganWithRequest(sessionKey: string, prompt: Prompt, end: number, textOnly?: boolean): boolean;
 /** Record one stream part this provider handed to the host. */
 export declare function recordEmittedPart(sessionKey: string, conversationId: string, part: {
     type: string;
@@ -56,6 +82,15 @@ export declare function recordEmittedPart(sessionKey: string, conversationId: st
 }): void;
 /** The host step's stream finished normally; an empty step leaves the previous one recorded. */
 export declare function finishEmittedStep(sessionKey: string, conversationId: string): void;
+/**
+ * Record a compaction summary as this provider's step. `inPlace`: the
+ * conversation it summarized held the whole history, so one that ends on the
+ * tail the host kept is still this conversation's. An import saw only the part
+ * before that tail.
+ */
+export declare function recordSummaryStep(sessionKey: string, conversationId: string, summary: string, inPlace: boolean): void;
+/** OpenCode 2 keeps no messages beside Cursor's summary, so it replaces the recorded step too. */
+export declare function noteHistorySummarized(sessionKey: string, conversationId: string): void;
 /** The finished step goes on in the same host step (a progress-only continuation Run). */
 export declare function resumeEmittedStep(sessionKey: string, conversationId: string): void;
 /**
@@ -78,11 +113,12 @@ export declare function parseTurnProvenance(raw: string): TurnProvenance | undef
  * Decide whether the host history moved past this Cursor conversation.
  * Returns undefined when there is no evidence either way (no record for this
  * conversation, or no assistant turn yet), so unknown state never forces a
- * rebase.
+ * rebase. `latestAnswer` is who the host says wrote the prompt's last answer.
  */
 export declare function detectForeignHistory(input: {
     sessionKey: string | undefined;
     conversationId: string;
-    prompt: LanguageModelV3CallOptions["prompt"];
+    prompt: Prompt;
+    latestAnswer?: unknown;
 }): ForeignHistoryReason | undefined;
 export {};

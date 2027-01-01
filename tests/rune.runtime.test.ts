@@ -287,7 +287,10 @@ describe("shipped Rune window in a restricted VM", () => {
     await settle();
     expect(JSON.stringify(h.strip(props))).toContain("Local");
     const localPill = h.title.show();
-    h.route(remoteSession);
+    h.route(remoteSession, () => {
+      expect(h.strip(remoteProps)).toBeNull();
+      expect(h.composer.show(remoteProps)).toBeNull();
+    });
     expect(h.calls[1]).toMatchObject({
       method: "snapshot",
       input: { sessionID: "a" },
@@ -443,7 +446,7 @@ describe("shipped Rune window in a restricted VM", () => {
     h.route({ ...first, id: next.sessionId });
     for (const _tick of [0, 1]) {
       expect(h.title.show()?.label).toBe(title);
-      expect(h.composer.show(next)).toBeNull();
+      expect(h.composer.show(next)?.label).toBe("Quota…");
       expect(h.panel.enabled(next.sessionId)).toBe(true);
       expect(JSON.stringify(h.render(next))).not.toContain("987K in");
       await settle();
@@ -618,6 +621,128 @@ describe("shipped Rune window in a restricted VM", () => {
       h.dispose();
     },
   );
+
+  it("reserves indicator space without showing another chat's quota in the same folder", async () => {
+    const h = host();
+    const settings = { "sidebar.sessionTokens": true };
+    const tokenTotal = "1.20K in · 3.10K out";
+    h.calls[0].finish({ ...answer("Shared", 1, settings), sessionID: "a" });
+    await settle();
+    const height = h.strip(props)?.h;
+    expect(height).toBeGreaterThan(0);
+    expect(JSON.stringify(h.render(props))).toContain(tokenTotal);
+
+    const next = { ...props, sessionId: "b" };
+    const expectLoading = (slot: typeof props, previous: string) => {
+      const strip = h.strip(slot);
+      expect(strip?.h).toBe(height);
+      expect(JSON.stringify(strip)).toContain("Asking the server");
+      expect(JSON.stringify(strip)).not.toContain(previous);
+      expect(h.composer.show(slot)?.label).toBe("Quota…");
+    };
+    h.route({ ...first, id: "b" }, () => {
+      // Desktop can render the new route before polling the RoutedChanged signal.
+      expect(h.calls).toHaveLength(1);
+      expect(h.strip(props)).toBeNull();
+      expect(h.composer.show(props)).toBeNull();
+      expectLoading(next, "Shared");
+    });
+    expect(h.calls[1]).toMatchObject({
+      method: "snapshot",
+      input: { sessionID: "b" },
+      options: { server: "local", directory: "/one" },
+    });
+    expect(h.strip(props)).toBeNull();
+    expectLoading(next, "Shared");
+    expect(JSON.stringify(h.render(next))).not.toContain(tokenTotal);
+
+    h.emit(changed, {
+      snapshot: answer("Folder event", 2, settings),
+      eventLocation: { directory: "/one" },
+    });
+    await vi.advanceTimersByTimeAsync(650);
+    expectLoading(next, "Folder event");
+    expect(JSON.stringify(h.render(next))).not.toContain("Folder event");
+
+    h.calls[1].finish({ ...answer("Updated", 3, settings), sessionID: "b" });
+    await settle();
+    expect(JSON.stringify(h.strip(next))).toContain("Updated");
+    expect(h.composer.show(next)?.label).toContain("Updated");
+
+    h.route(first, () => expectLoading(props, "Updated"));
+    expectLoading(props, "Updated");
+    expect(h.calls[2].input).toEqual({ sessionID: "a" });
+    h.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps saved same-folder visibility settings only until the new snapshot arrives", async () => {
+    const h = host();
+    h.calls[0].finish(
+      answer("First", 1, { "sidebar.show": false, "statusLine.composerPill": false }),
+    );
+    await settle();
+
+    const next = { ...props, sessionId: "b" };
+    h.route({ ...first, id: "b" });
+    expect(h.panel.enabled("b")).toBe(false);
+    expect(h.composer.show(next)).toBeNull();
+    expect(JSON.stringify(h.strip(next))).toContain("Asking the server");
+    const snapshot = answer("Second", 2);
+    delete snapshot.settings;
+    h.calls[1].finish(snapshot);
+    await settle();
+    expect(h.panel.enabled("b")).toBe(true);
+    expect(h.composer.show(next)?.title).toContain("Second");
+    h.dispose();
+  });
+
+  it("removes the composer loading pill when the new chat has no quota for its model", async () => {
+    const h = host();
+    h.calls[0].finish(answer("Shared"));
+    await settle();
+    h.route({ ...first, id: "b" });
+    const next = { ...props, sessionId: "b" };
+    expect(h.composer.show(next)?.label).toBe("Quota…");
+
+    h.calls[1].finish({ ...answer("Shared", 2), currentModelProviderIds: undefined });
+    await settle();
+    expect(h.composer.show(next)).toBeNull();
+    expect(JSON.stringify(h.strip(next))).toContain("Shared");
+    h.dispose();
+  });
+
+  it("keeps the strip height and composer pill while a chat in another folder loads", async () => {
+    const h = host();
+    h.calls[0].finish({ ...answer("First folder"), sessionID: "a" });
+    await settle();
+    const height = h.strip(props)?.h;
+    expect(height).toBeGreaterThan(0);
+    const session = { ...first, id: "b", directory: "/two" };
+    const slot = { sessionId: session.id, directory: session.directory };
+    const checkLoading = () => {
+      const strip = h.strip(slot);
+      expect(strip?.h).toBe(height);
+      expect(JSON.stringify(strip)).toContain("Asking the server");
+      expect(JSON.stringify(strip)).not.toContain("First folder");
+      expect(h.composer.show(slot)?.label).toBe("Quota…");
+    };
+    h.route(session, checkLoading);
+    await vi.advanceTimersByTimeAsync(500);
+    checkLoading();
+    expect(h.calls[1]).toMatchObject({
+      method: "snapshot",
+      input: { sessionID: "b" },
+      options: { server: "local", directory: "/two" },
+    });
+
+    h.calls[1].finish({ ...answer("Second folder"), sessionID: "b" });
+    await settle();
+    expect(h.strip(slot)?.h).toBe(height);
+    expect(JSON.stringify(h.strip(slot))).toContain("Second folder");
+    expect(h.composer.show(slot)?.title).toContain("Second folder");
+    h.dispose();
+  });
 
   it("resets the revision on reconnect and ignores the old connection's failure", async () => {
     const h = host();

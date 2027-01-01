@@ -26,6 +26,16 @@ export declare function transferFrozenRequestContext(previousConversationId: str
 /** Test helper — wipe all frozen contexts. */
 export declare function resetFrozenRequestContextsForTests(): void;
 /**
+ * Read-only RequestContext for a non-mutating `session.generate` Run: reuses
+ * the exact materialized context already sent for `conversationId` when
+ * present, or materializes from its frozen base without mutating any
+ * per-conversation frozen, materialized, or overlay state.
+ */
+export declare function peekOrMaterializeRequestContext(conversationId: string, input: BuildRequestContextInput): Promise<{
+    context: Record<string, unknown>;
+    reused: boolean;
+}>;
+/**
  * Return a stable-base + live-overlay RequestContext for `conversationId`.
  * The base is built once; capability sections are rediscovered every Run
  * and then epoch-held.

@@ -33,6 +33,17 @@ function toolOutput(result) {
         default: return { type: "text", value: textOf(result) };
     }
 }
+function toolResult(part) {
+    if (part.type !== "tool-result" || typeof part.id !== "string")
+        return [];
+    return [{
+            type: "tool-result",
+            toolCallId: part.id,
+            toolName: typeof part.name === "string" ? part.name : "tool",
+            output: toolOutput(part.result),
+            ...(part.providerMetadata ? { providerOptions: part.providerMetadata } : {}),
+        }];
+}
 /**
  * The hook's system parts and transcript (`@opencode/ai` messages) as an AI SDK
  * prompt, the shape the provider's Runs read. Text, reasoning, tool calls and
@@ -68,24 +79,21 @@ export function hookPrompt(system, messages) {
                     if (part.type === "reasoning" && typeof part.text === "string" && part.text)
                         return [{ type: "reasoning", text: part.text }];
                     if (part.type === "tool-call" && typeof part.id === "string" && typeof part.name === "string") {
-                        return [{ type: "tool-call", toolCallId: part.id, toolName: part.name, input: part.input ?? {} }];
+                        return [{
+                                type: "tool-call", toolCallId: part.id, toolName: part.name, input: part.input ?? {},
+                                ...(part.providerExecuted === true ? { providerExecuted: true } : {}),
+                            }];
                     }
-                    return [];
+                    // Hosted outcomes stay inline. A separate tool message would look
+                    // like a new host reply owed to a held Run.
+                    return toolResult(part);
                 });
                 if (parts.length)
                     prompt.push({ role: "assistant", content: parts });
                 break;
             }
             case "tool": {
-                const parts = content.flatMap((part) => part.type === "tool-result" && typeof part.id === "string"
-                    ? [{
-                            type: "tool-result",
-                            toolCallId: part.id,
-                            toolName: typeof part.name === "string" ? part.name : "tool",
-                            output: toolOutput(part.result),
-                            ...(part.providerMetadata ? { providerOptions: part.providerMetadata } : {}),
-                        }]
-                    : []);
+                const parts = content.flatMap(toolResult);
                 if (parts.length)
                     prompt.push({ role: "tool", content: parts });
                 break;
