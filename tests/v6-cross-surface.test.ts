@@ -135,11 +135,11 @@ function expectNoCanary(...outputs: unknown[]): void {
   for (const canary of Object.values(CANARIES)) expect(text).not.toContain(canary);
 }
 
-async function waitForEvent(event: Promise<void>, description: string) {
+async function waitForEvent(event: Promise<void>, description: string, seconds = 10) {
   const timeout = Promise.withResolvers<void>();
   const timer = setTimeout(() => {
-    timeout.reject(new Error(`Timed out after 10s waiting for ${description}`));
-  }, 10_000);
+    timeout.reject(new Error(`Timed out after ${seconds}s waiting for ${description}`));
+  }, seconds * 1_000);
   try {
     await Promise.race([event, timeout.promise]);
   } finally {
@@ -355,10 +355,9 @@ describe("v6 surfaces on the quota snapshot", () => {
   it("shows one snapshot in the sidebar, status line, toast, the window, export and gauges", async () => {
     const tui = await startHosts();
     const sidebar = () => tui.render("sidebar.content", { sessionID: "ses_1" });
-    // Mount once. The first call brings session tokens, then the event brings both custom results.
+    // Subscribe before mounting. A warm store can answer in full without another event.
     const ready = Promise.withResolvers<void>();
-    const stop = tui.events.on("changed", ({ data }) => {
-      const { providers } = (data as { snapshot: QuotaSnapshot }).snapshot;
+    function checkProviders({ providers }: QuotaSnapshot) {
       const custom = providers.find((provider) => provider.providerId === "quota-providers");
       if (
         providers.length === 3 &&
@@ -366,25 +365,34 @@ describe("v6 surfaces on the quota snapshot", () => {
         custom.error &&
         providers.every((p) => p.checkedAtMs)
       ) {
-        stop();
         ready.resolve();
       }
+    }
+    const stop = tui.events.on("changed", ({ data }) => {
+      checkProviders((data as { snapshot: QuotaSnapshot }).snapshot);
     });
     const initial = vi.spyOn(tui.handlers, "snapshot");
     try {
       sidebar();
       expect(initial).toHaveBeenCalledOnce();
-      await initial.mock.results[0].value;
+      const reply = await initial.mock.results[0].value;
+      checkProviders(reply.snapshot);
+      await waitForEvent(ready.promise, "all three providers to report results", 15);
     } finally {
+      stop();
       initial.mockRestore();
     }
-    await waitForEvent(ready.promise, "all three providers to report results");
 
     // Sidebar: every provider and its rows, under a title that says the percents are what is
     // left; a row with a window is named by its length, one without by its label; an
     // over-quota row shows 0%. Each bar takes its level's theme color: plenty, getting low,
     // almost out.
-    const expanded = sidebar();
+    // The RPC bridge still has to deliver the session tokens after the handler returns.
+    const expanded = await waitForHost(() => {
+      const tree = sidebar();
+      expect(words(tree)).toContain("Session 1.20K (300) in · 45 out");
+      return tree;
+    });
     expect(words(expanded)).toContain("30d ████████████░░░░░░ 64% 2h 14m");
     expect(words(expanded)).toEqual(
       expect.arrayContaining([
@@ -392,7 +400,6 @@ describe("v6 surfaces on the quota snapshot", () => {
         "Plan ███████████████░░░ 81%",
         "5h ░░░░░░░░░░░░░░░░░░ 0% 2h 14m",
         "Custom providers (Team) Provider e…",
-        "Session 1.20K (300) in · 45 out",
       ]),
     );
     const barColor = (start: string) => {
@@ -1021,8 +1028,21 @@ describe("v6 surfaces on the quota snapshot", () => {
     await waitForHost(() =>
       expect(words(oldCommands())).toEqual(expect.arrayContaining(["Old command names", "on"])),
     );
-    clickable(oldCommands(), "›").props.onMouseUp();
-    await vi.waitFor(() => expect(words(oldCommands())).toContain("off"), { timeout: 5_000 });
+    // A changed event can update the label while the Plugin tab still ignores clicks.
+    // Wait for the save's follow-up settings read to finish before using the switch again.
+    async function toggleOldCommands(expected: "off" | "on") {
+      const reload = vi.spyOn(tui.handlers, "settings");
+      try {
+        clickable(oldCommands(), "›").props.onMouseUp();
+        await waitForHost(() => {
+          expect(reload.mock.settledResults[0]?.type).toBe("fulfilled");
+          expect(words(oldCommands())).toContain(expected);
+        });
+      } finally {
+        reload.mockRestore();
+      }
+    }
+    await toggleOldCommands("off");
 
     // While off (an open TUI's "/" list can still name them until OpenCode restarts), an old name
     // says what to type now, and nothing reaches the chat.
@@ -1044,8 +1064,7 @@ describe("v6 surfaces on the quota snapshot", () => {
     // Switched back on, both names open Usage again.
     tui.typed("/quota_status");
     await waitForHost(() => expect(words(oldCommands())).toContain("off"));
-    clickable(oldCommands(), "›").props.onMouseUp();
-    await vi.waitFor(() => expect(words(oldCommands())).toContain("on"), { timeout: 5_000 });
+    await toggleOldCommands("on");
     tui.typed("/tokens_monthly");
     await waitForHost(() => expect(activeLabels(windowTree())).toContain("30 days"));
     tui.typed(`/tokens_between ${localDate(-6)} ${localDate(-3)}`);
