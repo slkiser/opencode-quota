@@ -6,6 +6,7 @@ import {
   type SettingsDraft,
 } from "../client/settings-draft.js";
 import { t } from "../gui/i18n.js";
+import { PROVIDER_KEYS } from "../gui/settings-model.js";
 import { createHostSignalFactory } from "../lib/signal.js";
 import type { QuotaRpcSettingsOutput, QuotaRpcSettingsSchemaOutput } from "../rpc.js";
 import { reveal, studioFor, type StudioState } from "./studio-state.js";
@@ -38,7 +39,8 @@ export function createSettingsPageState(
   let offered: QuotaRpcSettingsOutput | undefined;
   let request = 0;
   let studio = studioFor();
-  let search: string | undefined;
+  let lastTarget: string | undefined;
+  let providerQuery = "";
   let preview: "active" | "suspended" = "active";
   const invalid = new Map<string, string>();
   const info: Record<"status" | "notices", Reading> = {
@@ -145,9 +147,23 @@ export function createSettingsPageState(
       offered = next;
       draft?.receive(next);
     },
+    providerQuery: () => providerQuery,
+    setProviderQuery(text: string) {
+      if (!active() || text === providerQuery) return;
+      providerQuery = text;
+      update();
+    },
     studio(target?: string) {
-      if (target && search !== target) studio = reveal(studio, target);
-      search = target;
+      if (target && lastTarget !== target) {
+        studio = reveal(studio, target);
+        if (
+          target.startsWith("provider.") ||
+          target.startsWith("custom.") ||
+          Object.values(PROVIDER_KEYS).some((keys) => keys.includes(target))
+        )
+          providerQuery = "";
+      }
+      lastTarget = target;
       return studio;
     },
     navigate(next: StudioState) {

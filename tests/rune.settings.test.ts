@@ -32,7 +32,7 @@ async function loaded(values: Record<string, unknown> = {}, file = path) {
   Object.assign(saved.values, values);
   saved.custom.push({
     id: "sample",
-    label: "Sample",
+    label: "Team Cursor",
     enabled: false,
     fingerprint: "reviewed",
     request: { key: "SAMPLE_KEY", url: "http://example.test/quota", insecure: true },
@@ -87,6 +87,65 @@ describe("Rune settings", () => {
     const key = "providers.openai.codexCliSource";
     expect(nodes(h.page()).some((n) => n.id === key)).toBe(false);
     expect(keyed(h.page(key), key)).toBeDefined();
+    h.dispose();
+  });
+  it("filters provider names and IDs, counting providers without their nested settings", async () => {
+    const h = await loaded();
+    const search = h.control("providers.search").editor!;
+    const rows = () => nodes(h.page()).filter((node) => node.id);
+    const ids = () => rows().map((node) => node.id);
+    const count = () => rows().find((node) => node.id === "providers.search")?.description;
+    const all = ids();
+    search.type("  CuRSoR ");
+    expect(count()).toBe("2 matches");
+    expect(ids()).toContain("provider.cursor");
+    expect(ids()).toContain("providers.cursor.plan");
+    expect(ids()).toContain("custom.sample");
+    expect(ids()).not.toContain("provider.openai");
+    expect(ids()).not.toContain("providers.openai.codexCliSource");
+    search.type("SaMpLe");
+    expect(count()).toBe("1 match");
+    expect(ids()).toContain("custom.sample");
+    expect(ids()).not.toContain("provider.cursor");
+    search.type("   ");
+    expect(ids()).toEqual(all);
+    expect(named(h.actions(), "Save").disabled).toBe(true);
+    h.dispose();
+  });
+  it("clears an empty result while preserving provider switches and unsaved edits", async () => {
+    const h = await loaded();
+    h.control("provider.openai").onChange!({ checked: false });
+    h.control("providers.cursor.plan").onChange!({ value: "pro-plus" });
+    const ids = () =>
+      nodes(h.page())
+        .map((node) => node.id)
+        .filter(Boolean);
+    const before = ids();
+    const search = h.control("providers.search").editor!;
+    search.type("no-such-provider");
+    expect(nodes(h.page())).toContainEqual(
+      expect.objectContaining({ title: "No matching providers" }),
+    );
+    expect(ids()).not.toContain("custom.sample");
+    expect(ids()).not.toContain("provider.cursor");
+    named(h.page(), "Clear search").onPress!();
+    expect(ids()).toEqual(before);
+    expect(search.Text()).toBe("");
+    expect(h.control("provider.openai").checked).toBe(false);
+    expect(h.control("providers.cursor.plan").value).toBe("pro-plus");
+    expect(named(h.actions(), "2 unsaved changes")).toBeDefined();
+    h.dispose();
+  });
+  it("reveals provider targets hidden by search, including disabled nested settings", async () => {
+    const h = await loaded();
+    h.control("provider.openai").onChange!({ checked: false });
+    const search = h.control("providers.search").editor!;
+    for (const target of ["provider.openai", "custom.sample", "providers.openai.codexCliSource"]) {
+      search.type("copilot");
+      expect(nodes(h.page()).some((node) => node.id === target)).toBe(false);
+      expect(keyed(h.page(target), target)).toBeDefined();
+      expect(search.Text()).toBe("");
+    }
     h.dispose();
   });
   it("previews unsaved edits and restores them only after a confirmed discard", async () => {
