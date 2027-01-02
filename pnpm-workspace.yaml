@@ -7,4 +7,5 @@ minimumReleaseAge: 1440
 minimumReleaseAgeIgnoreMissingTime: false
 minimumReleaseAgeStrict: true
 overrides:
-  vite@*: npm:@voidzero-dev/vite-plus-core@8.4.4001
+  undici@6: ">=6.29.1 <7"
+  vite@*: npm:@voidzero-dev/vite-plus-core@8.4.5000

@@ -77,6 +77,8 @@ jobs:
           if-no-files-found: error
 
   runtime-smoke:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     needs: release-package
 

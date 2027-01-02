@@ -6,7 +6,11 @@ export const PROVIDER_ROW_KEYS: Readonly<Record<string, readonly string[]>> =
 
 /** True when `key` is one of the provider's ledger keys. */
 export function isLedgerRowKey(providerId: string, key: string): boolean {
-  return (PROVIDER_ROW_KEYS[providerId] ?? []).some((pattern) =>
-    new RegExp(`^${pattern.replace(/\./g, "\\.").replace(/\*/g, "[A-Za-z0-9_-]+")}$`).test(key),
-  );
+  return (PROVIDER_ROW_KEYS[providerId] ?? []).some((pattern) => {
+    const source = pattern
+      .split("*")
+      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
+      .join("[A-Za-z0-9_-]+");
+    return new RegExp(`^${source}$`).test(key);
+  });
 }
