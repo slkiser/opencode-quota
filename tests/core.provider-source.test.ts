@@ -22,6 +22,7 @@ import {
 import * as windowsAcl from "../src/lib/windows-identity-acl.js";
 import type { ProviderFetchResult } from "../src/providers/contract.js";
 import { deepseekProvider } from "../src/providers/deepseek.js";
+import { googleAgyAcpProvider } from "../src/providers/google-agy-acp.js";
 import { minimaxChinaCodingPlanProvider } from "../src/providers/minimax-coding-plan.js";
 import { defaultSettings } from "../src/settings/index.js";
 import { answer, percentRow, quotaRow } from "./helpers/fake-answers.js";
@@ -481,6 +482,18 @@ describe("provider source logins", () => {
       expect(source.providerIdsForModel?.({ id: `${runtimeId}/MiniMax-M2.7` })).toEqual(expected);
     },
   );
+
+  it("limits Google AGY (ACP) rows to the selected model's family", async () => {
+    const source = await loadProviderSource({
+      ...hostFor(googleAgyAcpProvider),
+      listProviderIds: async () => ["google-agy-acp"],
+    });
+    const prefixes = (id: string) =>
+      source.rowPrefixesForModel?.({ id, providerID: "google-agy-acp" })?.["google-agy-acp"];
+
+    expect(prefixes("gemini-4-neon-medium")).toEqual(["google-agy-acp.gemini."]);
+    expect(prefixes("claude-sonnet-4-6")).toEqual(["google-agy-acp.claude_gpt."]);
+  });
 
   it.runIf(POSIX_IDENTITY_STORAGE)(
     "keys logins with the install's protected key, so a saved login can't be matched to an email",

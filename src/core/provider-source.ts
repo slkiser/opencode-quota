@@ -129,6 +129,21 @@ function providerIdsForModel(
     .map((provider) => provider.id);
 }
 
+/** Row prefixes by provider id, for the providers serving `model` whose rows differ by model. */
+function providerRowPrefixesForModel(
+  providers: readonly QuotaProvider[],
+  ctx: QuotaProviderContext,
+  model: SessionModel,
+): Record<string, string[]> {
+  const serving = new Set(providerIdsForModel(providers, ctx, model));
+  const result: Record<string, string[]> = {};
+  for (const provider of providers) {
+    if (!provider.rowPrefixesForModel || !model.id || !serving.has(provider.id)) continue;
+    result[provider.id] = provider.rowPrefixesForModel(model.id);
+  }
+  return result;
+}
+
 /** OpenCode's provider ids; none when its list can't be read. */
 async function openCodeProviderIds(ctx: QuotaProviderContext): Promise<ReadonlySet<string>> {
   try {
@@ -489,6 +504,7 @@ async function readProviderSource(
     // A custom definition's rows serve only the models the definition serves.
     rowPrefixesForModel: (model, files = external.providers) => ({
       ...externalPrefixes(files, model),
+      ...providerRowPrefixesForModel(providers, ctx, model),
       [QUOTA_PROVIDERS_AGGREGATE_ID]: customDefinitionIdsForModel(
         ctx,
         availableProviderIds,
