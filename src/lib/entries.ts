@@ -94,4 +94,7 @@ export interface QuotaProvider {
 
   /** Optional provider match for onlyCurrentModel filtering */
   matchesCurrentModel?: (model: string, context?: QuotaProviderMatchContext) => boolean;
+
+  /** Row id prefixes serving `model` when one provider's rows serve different models. */
+  rowPrefixesForModel?: (model: string) => string[];
 }

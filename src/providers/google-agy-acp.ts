@@ -174,6 +174,8 @@ export const googleAgyAcpProvider: QuotaProvider = {
     );
   },
   matchesCurrentModel: (model) => modelProviderMatchesRuntimeId(model, ID),
+  // Gemini models draw on the Gemini quota; every other model AGY serves draws on Claude/GPT.
+  rowPrefixesForModel: (model) => [`${ID}.${/gemini/iu.test(model) ? "gemini" : "claude_gpt"}.`],
   async fetch(ctx) {
     const invocation = await resolveAgy(ctx.workspaceRoot ?? process.cwd());
     if (!invocation) return failure("agy CLI not found on the trusted PATH");
