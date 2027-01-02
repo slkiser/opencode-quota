@@ -1,7 +1,7 @@
 import { createMemo, createRoot } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { QuotaSnapshot } from "../src/core/types.js";
-import { createQuotaClient, ownFolderEvents } from "../src/tui/client.js";
+import { createQuotaClient, ownFolderEvents, type QuotaRpcClient } from "../src/tui/client.js";
 
 vi.mock("solid-js", () => import("../node_modules/solid-js/dist/solid.js"));
 
@@ -572,7 +572,7 @@ describe("TUI quota client", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const onFailure = vi.fn();
       const rpc = {
-        snapshot: vi.fn<() => Promise<{ snapshot: QuotaSnapshot }>>(),
+        snapshot: vi.fn<QuotaRpcClient["snapshot"]>(),
         refresh: vi.fn<() => Promise<{ snapshot: QuotaSnapshot }>>(),
         notices: vi.fn<() => Promise<{ homeLine: string }>>(async () => ({ homeLine: "" })),
         command: vi.fn(),
@@ -586,6 +586,106 @@ describe("TUI quota client", () => {
       const client = createQuotaClient(host, undefined, onFailure);
       return { client, host, rpc, onFailure, warn };
     }
+
+    describe("poll timeouts", () => {
+      function polling() {
+        vi.useFakeTimers();
+        // Use the client's cancellable setTimeout fallback under the fake clock.
+        vi.stubGlobal("AbortSignal", undefined);
+        return retryHarness();
+      }
+
+      afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+      });
+
+      it.each(["success", "failure"])("ignores late %s from abandoned polls", async (late) => {
+        const { client, rpc, onFailure, warn } = polling();
+        const first = Promise.withResolvers<{ snapshot: QuotaSnapshot }>();
+        const notices = Promise.withResolvers<{ homeLine: string }>();
+        rpc.snapshot
+          .mockReturnValueOnce(first.promise)
+          .mockResolvedValueOnce({ snapshot: snapshot(1, 0, "srv_B") })
+          .mockResolvedValueOnce({ snapshot: snapshot(2, 0, "srv_B") });
+        rpc.notices.mockReturnValueOnce(notices.promise).mockResolvedValue({ homeLine: "new" });
+        const stop = client.start();
+        client.watch("ses_1");
+        client.watchHome();
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(rpc.snapshot).toHaveBeenCalledTimes(2);
+        expect(rpc.notices).toHaveBeenCalledTimes(2);
+        expect(client.snapshot("ses_1")?.serverId).toBe("srv_B");
+        expect(client.homeLine()).toBe("new");
+
+        if (late === "success") {
+          first.resolve({ snapshot: snapshot(99, 0, "srv_A") });
+          notices.resolve({ homeLine: "old" });
+        } else {
+          first.reject(new Error("old snapshot"));
+          notices.reject(new Error("old notices"));
+        }
+        await vi.advanceTimersByTimeAsync(0);
+        expect(client.homeLine()).toBe("new");
+        expect(client.snapshot("ses_1")?.serverId).toBe("srv_B");
+        // The old server's first answer must not retire the live server.
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(client.snapshot("ses_1")?.revision).toBe(2);
+        expect(onFailure).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+        stop();
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it("reports a transport failure on abort before abandoning the poll", async () => {
+        const { client, rpc, onFailure, warn } = polling();
+        const error = new Error("transport timeout");
+        rpc.snapshot.mockImplementationOnce(
+          (_, { signal }) =>
+            new Promise((_, reject) => signal.addEventListener("abort", () => reject(error))),
+        );
+        const stop = client.start();
+        client.watch();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(onFailure).toHaveBeenCalledWith(error);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(error.message));
+        expect(vi.getTimerCount()).toBe(1); // Only the poll interval.
+        stop();
+      });
+
+      it("clears both pending grace timers immediately on stop", async () => {
+        const { client, rpc } = polling();
+        rpc.snapshot.mockReturnValue(new Promise(() => {}));
+        rpc.notices.mockReturnValue(new Promise(() => {}));
+        const stop = client.start();
+        client.watch();
+        client.watchHome();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(vi.getTimerCount()).toBe(3);
+        stop();
+        expect(vi.getTimerCount()).toBe(0);
+      });
+
+      it("gives a retry its full timeout across the next poll", async () => {
+        const { client, rpc, warn } = polling();
+        const retry = Promise.withResolvers<{ snapshot: QuotaSnapshot }>();
+        const first = Promise.withResolvers<{ snapshot: QuotaSnapshot }>();
+        rpc.snapshot.mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
+        const stop = client.start();
+        client.watch();
+        await vi.advanceTimersByTimeAsync(50_000);
+        first.reject(RPC_UNAVAILABLE);
+        await vi.advanceTimersByTimeAsync(59_000);
+        client.watch();
+        expect(rpc.snapshot).toHaveBeenCalledTimes(2);
+        retry.resolve({ snapshot: snapshot(3) });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(client.snapshot()?.revision).toBe(3);
+        expect(warn).not.toHaveBeenCalled();
+        stop();
+        expect(vi.getTimerCount()).toBe(0);
+      });
+    });
 
     it("recovers from transient rpc.unavailable on load, loadHomeLine, and refresh while keeping single-flight dedupe", async () => {
       vi.useFakeTimers();

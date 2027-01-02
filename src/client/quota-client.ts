@@ -28,6 +28,7 @@ import {
 
 const POLL_INTERVAL_MS = 60_000;
 const RPC_TIMEOUT_MS = 60_000;
+const POLL_ABORT_GRACE_MS = 1_000;
 /**
  * Short bounded backoff when OpenCode answers `rpc.unavailable` while a newly booted or
  * hourly-evicted Location is still registering the server plugin's RPC methods.
@@ -236,7 +237,7 @@ export function createQuotaClient(
   const unavailableExhausted = new Set<string>();
   // A watch must not subscribe its caller to the reactive folder map while starting a call.
   const restarts = new Map<string, number>();
-  /** Cancels every pending retry timer immediately on `stop()`. */
+  /** Cancels pending attempt, grace and retry timers immediately on `stop()`. */
   const retryCancels = new Set<() => void>();
   /** The `changed` subscription while running, made with the first snapshot call. */
   let events: AbortController | undefined;
@@ -259,14 +260,45 @@ export function createQuotaClient(
     });
   }
 
+  // Give the transport time to report its own abort error. If it ignores the signal,
+  // settle the race once so neither a late answer nor a late error reaches the client.
+  async function pollAttempt<T extends object>(
+    signal: AbortSignal,
+    pending: Promise<T>,
+  ): Promise<T | undefined> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let abandon!: () => void;
+    const abandoned = new Promise<undefined>((resolve) => {
+      abandon = () => resolve(undefined);
+    });
+    const onAbort = () => {
+      timer = setTimeout(abandon, POLL_ABORT_GRACE_MS);
+    };
+    const cancel = () => {
+      signal.removeEventListener("abort", onAbort);
+      clearTimeout(timer);
+      retryCancels.delete(cancel);
+      abandon();
+    };
+    retryCancels.add(cancel);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+    try {
+      return await Promise.race([pending, abandoned]);
+    } finally {
+      cancel();
+    }
+  }
+
   type RetryOutcome<T> =
     | { status: "ok"; value: T; directory: string }
     | { status: "cancelled" }
     | { status: "error"; error: unknown };
 
-  async function runWithUnavailableRetry<T>(
+  async function runWithUnavailableRetry<T extends object>(
     at: number,
     invoke: (options: QuotaRpcCallOptions) => Promise<T>,
+    mode: "poll" | "refresh" = "refresh",
   ): Promise<RetryOutcome<T>> {
     let initialOptions: QuotaRpcCallOptions;
     try {
@@ -293,7 +325,11 @@ export function createQuotaClient(
       try {
         let value: T;
         try {
-          value = await invoke(options);
+          const pending = invoke(options);
+          const result =
+            mode === "poll" ? await pollAttempt(options.signal, pending) : await pending;
+          if (result === undefined) return { status: "cancelled" };
+          value = result;
         } finally {
           if (cancelTimeout) {
             cancelTimeout();
@@ -464,8 +500,10 @@ export function createQuotaClient(
     const client = host.client;
     loading.set(key, call);
     subscribe();
-    void runWithUnavailableRetry(at, (options) =>
-      client.rpc(QuotaRpc).snapshot(sessionID ? { sessionID } : {}, options),
+    void runWithUnavailableRetry(
+      at,
+      (options) => client.rpc(QuotaRpc).snapshot(sessionID ? { sessionID } : {}, options),
+      "poll",
     )
       .then((outcome) => {
         if (at !== mount) return;
@@ -487,7 +525,7 @@ export function createQuotaClient(
     const at = mount;
     const client = host.client;
     loadingHomeLine = call;
-    void runWithUnavailableRetry(at, (options) => client.rpc(QuotaRpc).notices({}, options))
+    void runWithUnavailableRetry(at, (options) => client.rpc(QuotaRpc).notices({}, options), "poll")
       .then((outcome) => {
         if (at !== mount) return;
         if (outcome.status === "ok") setHomeLine(outcome.value.homeLine);
