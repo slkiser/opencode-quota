@@ -46,11 +46,14 @@ export type Screen = Scope & {
     | { state: "ready"; message?: undefined; snapshot: QuotaSnapshot }
   );
 
+export type IndicatorSurface = "strip" | "composer";
+
 export type Desktop = {
   ctx: RuneContext;
   layout: RuneServices["Layout"];
   current(props?: RuneProps): Screen | undefined;
-  indicators(props: RuneProps): Screen | undefined;
+  quotaSurface(props: RuneProps): Screen | undefined;
+  indicators(props: RuneProps, surface: IndicatorSurface): Screen | undefined;
   holdTitlePill(): boolean;
 };
 
@@ -184,7 +187,7 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
     ctx.AddComposerPill({
       id: "quota",
       show(props) {
-        const screen = indicators(props);
+        const screen = indicators(props, "composer");
         if (!screen?.sessionID || !composerPillShows(screen.settings)) return null;
         if (screen.holdComposerPill)
           return {
@@ -220,7 +223,7 @@ export function addSurfaces(desktop: Desktop, side: ReturnType<typeof createSide
           resize++;
           dialog.Refresh();
         }
-        const screen = indicators(props);
+        const screen = indicators(props, "strip");
         if (!screen) return null;
         // The slot still observes panel changes when the strip itself returns null.
         const panelOnScreen = !!screen.sessionID && side.window(screen.sessionID, width);

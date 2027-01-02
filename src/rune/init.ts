@@ -7,15 +7,18 @@ import {
   pickedGroups,
   statusStripShows,
 } from "../gui/surfaces-model.js";
+import { isRecord } from "../lib/json-guards.js";
 import { createHostSignalFactory } from "../lib/signal.js";
+import { QUOTA_RPC_ID } from "../rpc.js";
 import { createEditors } from "./controls.js";
 import { createDialog } from "./dialog.js";
 import type { RuneSession, RuneContribution, RuneProps, RuneContext } from "./host-types.js";
 import { localClient, localEvents, targetServer, type Scope } from "./rpc-transport.js";
+import { createSessionCache, NAVIGATION_PREVIEW_MS } from "./session-cache.js";
 import { createSettingsPageState } from "./settings-state.js";
 import { registerSettings } from "./settings.js";
 import { createSideWidth } from "./side-width.js";
-import { addSurfaces, type Screen, createWindowToasts } from "./surfaces.js";
+import { addSurfaces, type IndicatorSurface, type Screen, createWindowToasts } from "./surfaces.js";
 
 const plugin: {
   defineWindow(setup: (ctx: RuneContext) => void): object;
@@ -23,6 +26,7 @@ const plugin: {
 
 type IndicatorSpace = { strip: boolean; composerPill: boolean };
 type RoutePreview = { sessionID: string; directory: string; space: IndicatorSpace };
+type PreviewSurface = IndicatorSurface | "panel";
 
 type WindowState =
   | { state: "offline" | "disposed" }
@@ -30,7 +34,7 @@ type WindowState =
       state: "watching" | "unavailable";
       key: string;
       scope: Scope;
-      read(preview?: RoutePreview): Screen;
+      read(preview?: RoutePreview, surface?: PreviewSurface): Screen;
       stop(): void;
       offline(): void;
     };
@@ -59,6 +63,31 @@ export default plugin.defineWindow((ctx) => {
     version++;
     for (const item of contributions) item.Refresh();
   }
+  const sessionCache = createSessionCache(invalidate);
+  let cacheServer: string | undefined;
+  let stopCacheEvents: (() => void) | undefined;
+  function watchCacheEvents(serverKey: string) {
+    if (serverKey === cacheServer) return;
+    stopCacheEvents?.();
+    sessionCache.reset();
+    cacheServer = serverKey;
+    const subscriptions = [
+      listen.onServer("credential.updated", serverKey, sessionCache.credentialsChanged),
+      listen.onServer("credential.switched", serverKey, sessionCache.credentialsChanged),
+      listen.onServer("session.model.selected", serverKey, (data) => {
+        if (typeof data.sessionID === "string") sessionCache.modelChanged(data.sessionID);
+      }),
+      listen.onServer(`rpc.${QUOTA_RPC_ID}.changed`, serverKey, (data, directory) => {
+        const from = isRecord(data.eventLocation) ? data.eventLocation.directory : undefined;
+        if (from !== undefined && directory !== undefined && from !== directory) return;
+        const location = directory ?? from;
+        if (typeof location === "string") sessionCache.observe(location, data.snapshot);
+      }),
+    ];
+    stopCacheEvents = () => {
+      for (const stop of subscriptions) stop();
+    };
+  }
 
   const dialogEditors = createEditors(ctx, invalidate);
   const settingsEditors = createEditors(ctx, invalidate);
@@ -81,7 +110,7 @@ export default plugin.defineWindow((ctx) => {
     };
   }
 
-  function current(props?: RuneProps, allowRoutePreview = false) {
+  function current(props?: RuneProps, surface?: PreviewSurface) {
     if (windowState.state !== "watching" && windowState.state !== "unavailable") return;
     const session = sessions.Routed();
     if (props) {
@@ -92,12 +121,13 @@ export default plugin.defineWindow((ctx) => {
       // Home and draft slots can name a selected project without a routed session.
       if (session && props.directory && props.directory !== session.directory) return;
     }
-    if (routeKey(session) === windowState.key) return windowState.read();
+    if (routeKey(session) === windowState.key) return windowState.read(undefined, surface);
 
     // Rune can render the destination before it dispatches RoutedChanged. Keep the
     // indicators in place and let the signal start the new watch outside rendering.
     if (
-      !allowRoutePreview ||
+      !surface ||
+      surface === "panel" ||
       !props?.sessionId ||
       !session ||
       windowState.state !== "watching" ||
@@ -123,8 +153,8 @@ export default plugin.defineWindow((ctx) => {
     );
   }
 
-  // Give each route its own watch, even within a folder. Only layout and saved same-folder
-  // preferences carry across a chat switch; pending replies cannot publish to the next watch.
+  // Give each route its own watch, even within a folder. A stopped client's pending
+  // replies cannot publish to the next watch.
   function connect(navigating = false) {
     if (windowState.state === "disposed") return;
     const session = sessions.Routed();
@@ -135,6 +165,7 @@ export default plugin.defineWindow((ctx) => {
     const previousTab = previous && dialog.IsOpen("quota") ? previous.dialog.tab() : "limits";
     if (old.state === "watching") old.stop();
     const serverKey = targetServer(session ? session.serverId : servers.Current());
+    watchCacheEvents(serverKey);
     if (!canHoldTitlePill(previous, serverKey)) surfaces.clearTitlePill();
     let scope: Scope = { server: serverKey };
     if (session && session.directory) {
@@ -177,7 +208,31 @@ export default plugin.defineWindow((ctx) => {
     };
     let offline = false;
     const active = (): boolean => windowState === watch && routeKey(sessions.Routed()) === key;
-    const client = localClient(server, listen, scope);
+    const cached = navigating && session ? sessionCache.preview(session) : undefined;
+    const previewDuration = cached
+      ? Math.min(cached.expires - Date.now(), NAVIGATION_PREVIEW_MS)
+      : 0;
+    let previewUntil = Date.now() + previewDuration;
+    const previewTimer =
+      previewDuration > 0
+        ? setTimeout(() => {
+            previewUntil = 0;
+            invalidate();
+          }, previewDuration)
+        : undefined;
+    const client = localClient(
+      server,
+      listen,
+      scope,
+      directory
+        ? () => {
+            const capture = sessionCache.capture(directory);
+            return (snapshot) => {
+              if (active()) capture(snapshot);
+            };
+          }
+        : undefined,
+    );
     const quota = createGuiQuota(
       createHostSignalFactory(() => {
         if (active()) invalidate();
@@ -241,21 +296,38 @@ export default plugin.defineWindow((ctx) => {
       }
     }
 
-    function read(preview?: RoutePreview): Screen {
+    function read(preview?: RoutePreview, surface?: PreviewSurface): Screen {
       const shownSessionID = preview?.sessionID ?? sessionID;
       const live = offline ? undefined : (quota.snapshot(directory, sessionID) ?? pending);
       // A folder event with no session doesn't confirm the new chat's model.
-      const snapshot = preview || (heldSpace && !live?.sessionID) ? undefined : live;
+      const liveSnapshot = preview || (heldSpace && !live?.sessionID) ? undefined : live;
       const failure = offline || preview ? undefined : quota.failure(directory);
+      const now = Date.now();
+      const routed = surface && !preview && now < previewUntil ? sessions.Routed() : undefined;
+      const cached =
+        !liveSnapshot && !offline && !failure && routed
+          ? sessionCache.preview(routed)?.snapshot
+          : undefined;
       const savedSettings =
         !offline && (!preview || preview.directory === directory)
-          ? (live?.settings ?? (snapshot ? undefined : pendingSettings))
+          ? (live?.settings ?? (liveSnapshot ? undefined : (cached?.settings ?? pendingSettings)))
           : undefined;
       const settings = surfaceSettings(
         { settings: savedSettings },
         preview ? undefined : preferences.preview(),
       );
       const space = preview?.space ?? heldSpace;
+      // If the cache has no quota for a held indicator, keep its loading placeholder
+      // until the new session's snapshot confirms what to show.
+      const missesHeldIndicator =
+        cached &&
+        ((surface === "composer" &&
+          space?.composerPill &&
+          !currentModelPick(cached, settings, now)) ||
+          (surface === "strip" &&
+            space?.strip &&
+            pickedGroups(cached, settings, "statusLine", now).length === 0));
+      const snapshot = liveSnapshot ?? (missesHeldIndicator ? undefined : cached);
       const common = {
         ...scope,
         key,
@@ -273,7 +345,13 @@ export default plugin.defineWindow((ctx) => {
         move,
         refresh,
         activity,
-        version: JSON.stringify([key, shownSessionID, version, theme.Current().id]),
+        version: JSON.stringify([
+          key,
+          shownSessionID,
+          version,
+          theme.Current().id,
+          snapshot === cached ? cached?.revision : undefined,
+        ]),
         open(tab?: "limits" | "cost" | "tokens") {
           if (!active()) return;
           quotaDialog.ask(tab === "cost" || tab === "tokens" ? tab : "limits");
@@ -322,6 +400,7 @@ export default plugin.defineWindow((ctx) => {
         toasts.clearActive();
         dialogEditors.detach();
         settingsEditors.detach();
+        if (previewTimer !== undefined) clearTimeout(previewTimer);
         if (scroll) clearInterval(scroll.timer);
       },
     };
@@ -345,7 +424,8 @@ export default plugin.defineWindow((ctx) => {
     ctx,
     layout,
     current,
-    indicators: (props: RuneProps) => current(props, true),
+    indicators: (props: RuneProps, surface: IndicatorSurface) => current(props, surface),
+    quotaSurface: (props: RuneProps) => current(props, "panel"),
     holdTitlePill() {
       if (windowState.state !== "watching") return false;
       const session = sessions.Routed();
@@ -366,11 +446,13 @@ export default plugin.defineWindow((ctx) => {
       const session = sessions.Routed();
       const target = targetServer(session ? session.serverId : servers.Current());
       if (online) {
+        sessionCache.reset();
         connect();
         return;
       }
       if (windowState.state !== "watching" && windowState.state !== "unavailable") return;
       if (windowState.key !== routeKey(session) || windowState.scope.server !== target) return;
+      sessionCache.reset();
       if (windowState.state === "watching") windowState.stop();
       surfaces.clearTitlePill();
       if (target === "local") {
@@ -389,6 +471,7 @@ export default plugin.defineWindow((ctx) => {
       const previous = windowState;
       windowState = { state: "disposed" };
       if (previous.state === "watching") previous.stop();
+      stopCacheEvents?.();
       dialogEditors.dispose();
       settingsEditors.dispose();
       for (const connection of connections) connection.Disconnect();

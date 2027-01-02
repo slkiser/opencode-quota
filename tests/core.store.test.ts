@@ -152,6 +152,40 @@ describe("quota store", () => {
     pending.resolve(ok([row("allowance", 40)]));
   });
 
+  it("only marks complete identity-backed session snapshots for navigation previews", async () => {
+    const copilot = fakeProvider();
+    const model = { providerID: "github-copilot", id: "test-model" };
+    const session = { sessionID: "chat", model };
+    const store = makeStore([copilot.provider], MINUTE, null);
+    expect(await store.refresh({ ...session, reason: "manual" })).toMatchObject({
+      generation: 0,
+      previewModel: model,
+    });
+    expect(await store.snapshot({ model, refresh: false })).not.toHaveProperty("previewModel");
+
+    const local = fakeProvider("cursor");
+    local.signInAs("unknown", false);
+    const mixed = makeStore([copilot.provider, local.provider], MINUTE, null);
+    const snapshot = await mixed.refresh({ ...session, reason: "manual" });
+    expect(snapshot.providers).toHaveLength(2);
+    expect(snapshot).not.toHaveProperty("previewModel");
+
+    const aggregate = fakeProvider();
+    const grouped = makeStore(
+      [copilot.provider, { ...aggregate.provider, key: "another-quota-check" }],
+      MINUTE,
+      null,
+    );
+    expect(await grouped.refresh({ ...session, reason: "manual" })).not.toHaveProperty(
+      "previewModel",
+    );
+    copilot.signInAs("other");
+    store.invalidateIdentity();
+    expect(await store.snapshot({ ...session, refresh: false })).toMatchObject({
+      generation: 1,
+    });
+  });
+
   it("does nothing at all until asked", async () => {
     const source = vi.fn();
     createQuotaStore({ source, file, now: () => clock });

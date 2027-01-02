@@ -760,10 +760,16 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
     const resetNotices: ResetNotice[] = [];
     const groups = new Map<
       string,
-      { snapshot: ProviderSnapshot; rows: LoginRow[]; parts: QuotaExportProvider[] }
+      {
+        snapshot: ProviderSnapshot;
+        rows: LoginRow[];
+        parts: QuotaExportProvider[];
+        reusable: boolean;
+      }
     >();
     for (const provider of operation.source.providers) {
-      const key = current ? operation.keys.get(provider.key ?? provider.id)?.key : undefined;
+      const identity = current ? operation.keys.get(provider.key ?? provider.id) : undefined;
+      const key = identity?.key;
       const entry = key === undefined ? undefined : entries.get(key);
       for (const notice of entry?.notices ?? []) {
         if (nowMs - notice.atMs <= RESET_NOTICE_KEEP_MS) resetNotices.push(notice);
@@ -789,9 +795,11 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
           snapshot,
           rows: [...(entry?.rows ?? [])],
           parts: exportPart ? [exportPart] : [],
+          reusable: identity?.persist === true && provider.minIntervalMs !== 0,
         });
         continue;
       }
+      group.reusable = false;
       group.rows.push(...(entry?.rows ?? []));
       if (exportPart) group.parts.push(exportPart);
       // A group is only as fresh as its oldest part: "checked … ago" and the retry wait read okAtMs.
@@ -818,6 +826,20 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
           .filter((provider) => provider.rows.length)
       : [];
     providers.push(...files);
+    // A partial preview can hide the active model or change which indicators have space.
+    // External rows and aggregate checks need their own confirmed snapshot.
+    const previewModel =
+      model?.providerID && model.id ? { providerID: model.providerID, id: model.id } : undefined;
+    const canPreview =
+      current &&
+      sessionID &&
+      previewModel &&
+      files.length === 0 &&
+      providers.some((provider) => provider.rows.length) &&
+      [...groups.values()].every(
+        ({ reusable, snapshot }) =>
+          !snapshot.error && (!snapshot.rows.length || (reusable && snapshot.okAtMs !== undefined)),
+      );
     revision += 1;
     const snapshot: QuotaSnapshot = {
       version: 6,
@@ -828,6 +850,8 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
       generatedAtMs: nowMs,
       serverId,
       revision,
+      generation: operation.generation,
+      ...(canPreview ? { previewModel } : {}),
     };
     const modelProviderIds = model ? providerIdsServing(operation, model, files) : undefined;
     if (model && modelProviderIds) {

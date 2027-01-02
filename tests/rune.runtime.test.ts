@@ -24,6 +24,19 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const savedChat = { ...first, providerId: "openai", modelId: "gpt-test" };
+const otherChat = { ...savedChat, id: "b" };
+function cacheable(label: string, revision = 1, generation = 0): QuotaSnapshot {
+  const snapshot = answer(label, revision, { "sidebar.sessionTokens": true });
+  snapshot.providers[0].okAtMs = snapshot.generatedAtMs;
+  return {
+    ...snapshot,
+    sessionID: savedChat.id,
+    generation,
+    previewModel: { providerID: savedChat.providerId, id: savedChat.modelId },
+  };
+}
+
 describe("shipped Rune window in a restricted VM", () => {
   it("registers native controls, opens status, and refreshes only the scoped local RPC", async () => {
     const h = host();
@@ -95,6 +108,171 @@ describe("shipped Rune window in a restricted VM", () => {
     expect(h.strip({ server: "sidecar", ...props, directory: "/other" })).toBeNull();
     h.dispose();
   });
+
+  it("previews only a revisited chat's own quota for up to 500 ms and always shows its reply", async () => {
+    const h = host(savedChat);
+    h.call("snapshot").finish(cacheable("Previous check"));
+    await settle();
+    h.route(otherChat);
+    expect(h.composer.show({ ...props, sessionId: otherChat.id })?.label).toBe("Quota…");
+    h.call("snapshot").finish({ ...answer("Other chat"), sessionID: otherChat.id, generation: 0 });
+    await settle();
+    const titlebar = h.title.show();
+    expect(titlebar?.label).toContain("Other chat");
+    h.route(savedChat);
+    const reply = h.call("snapshot");
+    expect(reply.input).toEqual({ sessionID: savedChat.id });
+    expect(JSON.stringify(h.render())).toContain("Previous check");
+    expect(JSON.stringify(h.render())).not.toContain("1.20K");
+    expect(JSON.stringify(h.strip())).toContain("Previous check");
+    expect(h.composer.show(props)?.label).toContain("Previous check");
+    expect(h.title.show()).toEqual(titlebar);
+    expect(JSON.stringify(h.status())).not.toContain("Previous check");
+    await vi.advanceTimersByTimeAsync(499);
+    expect(JSON.stringify(h.render())).toContain("Previous check");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(JSON.stringify(h.render())).toContain("Asking the server");
+    expect(h.composer.show(props)?.label).toBe("Quota…");
+    expect(JSON.stringify(h.strip())).toContain("Asking the server");
+    expect(h.title.show()).toEqual(titlebar);
+    reply.finish({
+      ...answer("Uncacheable live reply", 2),
+      sessionID: savedChat.id,
+      generation: 0,
+    });
+    await settle();
+    expect(JSON.stringify(h.render())).toContain("Uncacheable live reply");
+    expect(h.composer.show(props)?.title).toContain("Uncacheable live reply");
+    h.route(otherChat);
+    h.route(savedChat);
+    expect(JSON.stringify(h.render())).toContain("Asking the server");
+    h.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([
+    ["model", { ...savedChat, modelId: "other-model" }],
+    ["directory", { ...savedChat, directory: "/different" }],
+    ["server", { ...savedChat, serverId: "ssh:other" }],
+  ])("does not preview a route with a different %s", async (_what, destination) => {
+    const h = host(savedChat);
+    h.call("snapshot").finish(cacheable("Previous check"));
+    await settle();
+    h.route(otherChat);
+    h.route(destination);
+    const slot = { ...props, directory: destination.directory, server: destination.serverId };
+    expect(JSON.stringify(h.render(slot))).toContain("Asking the server");
+    if (destination.serverId === savedChat.serverId)
+      expect(h.composer.show(slot)?.label).toBe("Quota…");
+    else expect(h.composer.show(slot)).toBeNull();
+    h.dispose();
+  });
+
+  it("uses a live result without a preview marker even before the preview expires", async () => {
+    const h = host(savedChat);
+    h.call("snapshot").finish(cacheable("Previous check"));
+    await settle();
+    h.route(otherChat);
+    h.route(savedChat);
+    expect(h.composer.show(props)?.title).toContain("Previous check");
+    const live = answer("Current model", 2, { "words.onlyCurrentModel": true });
+    h.call("snapshot").finish({ ...live, generation: 0, sessionID: savedChat.id });
+    await settle();
+    expect(JSON.stringify(h.strip())).toContain("Current model");
+    expect(h.composer.show(props)?.title).toContain("Current model");
+    h.dispose();
+  });
+
+  it("ends a preview at the server's reset deadline even if 500 ms have not passed", async () => {
+    const h = host(savedChat);
+    const snapshot = cacheable("Before reset");
+    snapshot.providers[0].rows[0].resetsAt = new Date(Date.now() + 200).toISOString();
+    h.call("snapshot").finish(snapshot);
+    await settle();
+    h.route(otherChat);
+    h.route(savedChat);
+    expect(h.composer.show(props)?.title).toContain("Before reset");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(h.composer.show(props)?.label).toBe("Quota…");
+    expect(JSON.stringify(h.render())).toContain("Asking the server");
+    h.dispose();
+  });
+
+  it("holds the current-model indicators if the cached snapshot has no quota for them", async () => {
+    const h = host(savedChat);
+    const withoutModelQuota = cacheable("Other model's quota");
+    withoutModelQuota.settings!.values["words.onlyCurrentModel"] = true;
+    withoutModelQuota.currentModelProviderIds = [];
+    h.call("snapshot").finish(withoutModelQuota);
+    await settle();
+
+    h.route(otherChat);
+    h.call("snapshot").finish({ ...answer("Other chat"), sessionID: otherChat.id, generation: 0 });
+    await settle();
+    const height = h.strip({ ...props, sessionId: otherChat.id })?.h;
+    expect(height).toBeGreaterThan(0);
+
+    h.route(savedChat);
+    expect(JSON.stringify(h.render())).not.toContain("Asking the server");
+    expect(h.composer.show(props)?.label).toBe("Quota…");
+    expect(h.strip()?.h).toBe(height);
+    expect(JSON.stringify(h.strip())).toContain("Asking the server");
+    h.call("snapshot").finish({ ...withoutModelQuota, revision: 2 });
+    await settle();
+    expect(h.composer.show(props)).toBeNull();
+    expect(h.strip()).toBeNull();
+    h.dispose();
+  });
+
+  it("evicts an inactive folder's preview on a replacement server announcement without a model", async () => {
+    const h = host(savedChat);
+    h.call("snapshot").finish(cacheable("Old server"));
+    await settle();
+    h.route({ ...otherChat, directory: "/other" });
+    h.emit(changed, {
+      snapshot: { ...answer("Replacement"), serverId: "replacement" },
+      eventLocation: { directory: "/one" },
+    });
+    h.route(savedChat);
+    expect(h.composer.show(props)?.label).toBe("Quota…");
+    h.call("snapshot").finish(cacheable("Late old server", 10));
+    await settle();
+    h.route(otherChat);
+    h.route(savedChat);
+    expect(h.composer.show(props)?.label).toBe("Quota…");
+    h.dispose();
+  });
+
+  it.each(["credential.updated", "credential.switched"])(
+    "does not seed a new preview from a request overtaken by %s",
+    async (event) => {
+      const h = host(savedChat);
+      h.call("snapshot").finish(cacheable("First login"));
+      await settle();
+      h.route(otherChat);
+      h.route(savedChat);
+      expect(h.composer.show(props)?.title).toContain("First login");
+      h.emit(event, {});
+      expect(h.composer.show(props)?.label).toBe("Quota…");
+      h.call("snapshot").finish(cacheable("Old pending reply", 2));
+      await settle();
+      h.route(otherChat);
+      h.route(savedChat);
+      expect(h.composer.show(props)?.label).toBe("Quota…");
+      // A call started after the event can still reach the old generation.
+      h.call("snapshot").finish(cacheable("Old store generation", 3));
+      await settle();
+      h.route(otherChat);
+      h.route(savedChat);
+      expect(h.composer.show(props)?.label).toBe("Quota…");
+      h.call("snapshot").finish(cacheable("New login", 4, 1));
+      await settle();
+      h.route(otherChat);
+      h.route(savedChat);
+      expect(h.composer.show(props)?.title).toContain("New login");
+      h.dispose();
+    },
+  );
 
   it("shows the Home strip for selected projects and drafts without sending their directory", async () => {
     const h = host(null);
@@ -1348,7 +1526,7 @@ describe("shipped Rune window in a restricted VM", () => {
     h.commands.quota.run();
     h.calls[0].finish(answer("Ready", 1, { "statusLine.autoScrollSeconds": 2 }));
     await settle();
-    expect(h.listeners()).toBe(12);
+    expect(h.listeners()).toBe(16);
     h.commands.refresh.run();
     h.dispose();
     expect(h.listeners()).toBe(0);
@@ -1495,7 +1673,7 @@ describe("shipped Rune window in a restricted VM", () => {
     h.calls[2].finish(snapshot);
     await settle();
     expect(h.show).toHaveBeenCalledTimes(1);
-    expect(h.listeners()).toBe(12);
+    expect(h.listeners()).toBe(16);
     h.dispose();
     expect(vi.getTimerCount()).toBe(0);
   });
