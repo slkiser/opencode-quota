@@ -23,7 +23,13 @@ export function createEditors(ctx: RuneContext, refresh: () => void) {
     for (const [key, field] of fields) release(key, field);
     rendered.clear();
   }
-  function bind(key: string, initial: string, change: (text: string) => void, submit?: () => void) {
+  function bind(
+    key: string,
+    initial: string,
+    change: (text: string) => void,
+    submit?: () => void,
+    controlled = false,
+  ) {
     rendered.add(key);
     let field = fields.get(key);
     if (!field) {
@@ -47,7 +53,7 @@ export function createEditors(ctx: RuneContext, refresh: () => void) {
         });
     }
     const { editor } = field;
-    if (!editor.Focused() && editor.Text() !== initial) {
+    if ((controlled || !editor.Focused()) && editor.Text() !== initial) {
       field.change = () => {};
       editor.SetText(initial);
     }
@@ -63,15 +69,15 @@ export function createEditors(ctx: RuneContext, refresh: () => void) {
       change: (text: string) => void,
       invalid = false,
       placeholder?: string,
-      inline?: { width: number; submit(): void },
+      options?: { width: number; submit?(): void; controlled?: boolean },
     ) {
       return ui.field({
         key,
         label,
-        editor: bind(key, text, change, inline?.submit),
+        editor: bind(key, text, change, options?.submit, options?.controlled),
         invalid,
         placeholder,
-        w: inline?.width ?? 132,
+        w: options?.width ?? 132,
         shrink: true,
         minW: 0,
       });

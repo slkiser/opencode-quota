@@ -208,9 +208,38 @@ function providerRows(
   const state = screen.preferences;
   const draft = state.draft()!;
   const saved = draft.saved()!;
-  const rows: RuneNode[] = [];
+  const query = state.providerQuery().trim().toLowerCase();
+  const matches = ({ id, label }: { id: string; label: string }) =>
+    id.toLowerCase().includes(query) || label.toLowerCase().includes(query);
+  const providers = saved.providers.filter(matches);
+  const custom = saved.custom.filter(matches);
+  const count = providers.length + custom.length;
+  const label = t("providers.search");
+  const field = editors.field(
+    "providers.search",
+    label,
+    state.providerQuery(),
+    state.setProviderQuery,
+    false,
+    undefined,
+    { width: 180, controlled: true },
+  );
+  const rows = [
+    row(
+      "providers.search",
+      label,
+      query
+        ? t(count === 1 ? "settings.search.one" : "settings.search.other", { count })
+        : undefined,
+      ui.row({ gap: 4, align: "center" }, [
+        field,
+        ...(query ? [button(t("settings.search.clear"), () => state.setProviderQuery(""))] : []),
+      ]),
+    ),
+  ];
+  if (query && !count) rows.push(row("providers.search.none", t("providers.search.none")));
   const off = () => (draft.value(PROVIDERS_KEY) as string[] | undefined) ?? [];
-  for (const provider of saved.providers) {
+  for (const provider of providers) {
     const { id, label } = provider;
     const key = "provider." + id;
     const found = screen.snapshot?.providers.find((p) => p.providerId === id);
@@ -236,7 +265,7 @@ function providerRows(
         rows.push(setting(screen, editors, nested, rules[nested]));
     }
   }
-  for (const entry of saved.custom) {
+  for (const entry of custom) {
     const { id, request, label } = entry;
     const key = "custom." + id;
     const description = [

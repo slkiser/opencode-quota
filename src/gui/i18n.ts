@@ -435,6 +435,8 @@ export const en = {
   "providers.notFound": "not found",
   "providers.defined.one": "{{count}} defined",
   "providers.defined.other": "{{count}} defined",
+  "providers.search": "Search providers",
+  "providers.search.none": "No matching providers",
   "providers.switch": "Check {{name}}",
   "providers.custom": "Custom providers",
   "providers.custom.local": "Local estimate. Sends nothing.",
