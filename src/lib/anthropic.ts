@@ -46,6 +46,8 @@ const CLAUDE_NOT_AUTHENTICATED_MESSAGE =
   "Claude is not authenticated. Run `claude auth login` and try again.";
 const CLAUDE_NO_LOCAL_QUOTA_MESSAGE =
   "Claude CLI auth detected, but local quota windows were not exposed.";
+const CLAUDE_SIGN_IN_EXPIRED_MESSAGE =
+  "Claude Code sign-in expired. Send a message with this Claude account to renew it.";
 const ANTHROPIC_NO_QUOTA_MESSAGE =
   "Claude CLI auth detected, but quota was unavailable from the local CLI and OAuth credential sources.";
 
@@ -165,12 +167,14 @@ type ProbeResult<T> = { value: T; reuseUntilMs?: number };
 
 type ProbeCacheEntry<T> = { value: T; expiresAtMs: number } | { inFlight: Promise<ProbeResult<T>> };
 
+type ClaudeAccessToken = { accessToken: string; expiresAt?: number };
+
 type AnthropicCredentialsAccess =
-  | { state: "configured"; accessToken: string }
+  | ({ state: "configured" } & ClaudeAccessToken)
   | { state: "unavailable"; detail: string };
 
 type ClaudeCredentialSourceResult =
-  | { state: "configured"; accessToken: string }
+  | ({ state: "configured" } & ClaudeAccessToken)
   | { state: "not-found"; location: string }
   | { state: "unavailable"; detail: string };
 
@@ -475,12 +479,14 @@ function buildAnthropicNoQuotaDiagnosticsMessage(detail?: string): string {
     : ANTHROPIC_NO_QUOTA_MESSAGE;
 }
 
-function extractClaudeCredentialsAccessToken(data: unknown): string | undefined {
+function extractClaudeAccessToken(data: unknown): ClaudeAccessToken | undefined {
   const root = asRecord(data);
   for (const candidate of [asRecord(root?.["claudeAiOauth"]), asRecord(root?.["oauth"]), root]) {
     for (const key of ["accessToken", "access_token", "token"]) {
-      const token = nonEmptyString(candidate?.[key]);
-      if (token) return token;
+      const accessToken = nonEmptyString(candidate?.[key]);
+      if (!accessToken) continue;
+      const expiresAt = candidate?.["expiresAt"];
+      return typeof expiresAt === "number" ? { accessToken, expiresAt } : { accessToken };
     }
   }
   return undefined;
@@ -503,8 +509,8 @@ function parseClaudeCredentials(
   }
 
   try {
-    const accessToken = extractClaudeCredentialsAccessToken(JSON.parse(trimmed));
-    return accessToken ? { state: "configured", accessToken } : missing;
+    const token = extractClaudeAccessToken(JSON.parse(trimmed));
+    return token ? { state: "configured", ...token } : missing;
   } catch (error) {
     return {
       state: "unavailable",
@@ -1151,6 +1157,19 @@ async function probeAnthropicDiagnostics(
       value: buildDiagnostics(local, {
         quotaSource: "none",
         message: buildAnthropicNoQuotaDiagnosticsMessage(credentials.detail),
+      }),
+    };
+  }
+
+  // Only Claude Code renews this token, when it runs. Anthropic can answer an expired one with a
+  // 429, which looks like a rate limit and would repeat until then.
+  if (credentials.expiresAt !== undefined && credentials.expiresAt <= Date.now()) {
+    return {
+      value: buildDiagnostics(local, {
+        quotaSource: "none",
+        oauthCredentialSource: "claude-credentials",
+        message: CLAUDE_SIGN_IN_EXPIRED_MESSAGE,
+        facts: { code: "login_expired" },
       }),
     };
   }
