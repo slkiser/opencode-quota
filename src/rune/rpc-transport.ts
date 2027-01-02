@@ -26,9 +26,12 @@ function snapshotFor(value: unknown, scope: Scope): value is QuotaSnapshot {
 /** OnEvent allocates a host signal. Reuse each prefix across route and connection changes. */
 export function localEvents(server: RuneServer) {
   const signals = new Map<string, RuneSignal<RuneEvent>>();
-  return (type: string, scope: Scope, receive: (data: Record<string, unknown>) => void) => {
-    if (!scope.directory) return () => {};
-    const target = targetServer(scope.server);
+  function onServer(
+    type: string,
+    serverKey: string,
+    receive: (data: Record<string, unknown>, directory?: string) => void,
+  ) {
+    const target = targetServer(serverKey);
     const key = target + ":" + type;
     let signal = signals.get(key);
     if (!signal) {
@@ -37,13 +40,19 @@ export function localEvents(server: RuneServer) {
     }
     const connection = signal.Connect((event) => {
       if (event.serverId !== target || event.type !== type || !isRecord(event.data)) return;
+      receive(event.data, event.directory);
+    });
+    return () => connection.Disconnect();
+  }
+  function listen(type: string, scope: Scope, receive: (data: Record<string, unknown>) => void) {
+    if (!scope.directory) return () => {};
+    return onServer(type, targetServer(scope.server), (payload, directory) => {
       // Session events identify the session, often with no folder at all. RPC changes
       // are folder-scoped. Reject conflicting locations even on a nested turn payload.
-      const payload = event.data;
       const turn = type.startsWith("session.");
       const data =
         turn && payload.sessionID == null && isRecord(payload.data) ? payload.data : payload;
-      if (event.directory !== undefined && event.directory !== scope.directory) return;
+      if (directory !== undefined && directory !== scope.directory) return;
       for (const location of [payload.eventLocation, data.eventLocation]) {
         if (
           location !== undefined &&
@@ -53,19 +62,21 @@ export function localEvents(server: RuneServer) {
       }
       if (turn) {
         if (!scope.sessionID || data.sessionID !== scope.sessionID) return;
-      } else if (event.directory === undefined && data.eventLocation === undefined) return;
+      } else if (directory === undefined && data.eventLocation === undefined) return;
       receive(data);
     });
-    return () => connection.Disconnect();
-  };
+  }
+  return Object.assign(listen, { onServer });
 }
 
 export function localClient(
   server: RuneServer,
   listen: ReturnType<typeof localEvents>,
   scope: Scope,
+  captureSnapshot?: () => (snapshot: QuotaSnapshot) => void,
 ) {
   async function call<T>(method: Method, input: unknown, options: QuotaRpcCallOptions): Promise<T> {
+    const capture = method === "snapshot" || method === "refresh" ? captureSnapshot?.() : undefined;
     const response = await server.RpcAsync(QUOTA_RPC_ID, method, input, {
       server: targetServer(scope.server),
       timeout: 60,
@@ -79,11 +90,11 @@ export function localClient(
     }
     if (!isRecord(body) || !("output" in body)) throw new Error("Missing quota response");
     const output = body.output;
-    if (
-      (method === "snapshot" || method === "refresh") &&
-      (!isRecord(output) || !snapshotFor(output.snapshot, scope))
-    )
-      throw new Error("Invalid quota snapshot");
+    if (method === "snapshot" || method === "refresh") {
+      if (!isRecord(output) || !snapshotFor(output.snapshot, scope))
+        throw new Error("Invalid quota snapshot");
+      capture?.(output.snapshot);
+    }
     return output as T;
   }
 

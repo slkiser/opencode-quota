@@ -152,6 +152,71 @@ describe("quota store", () => {
     pending.resolve(ok([row("allowance", 40)]));
   });
 
+  it("only marks complete identity-backed session snapshots for navigation previews", async () => {
+    const copilot = fakeProvider();
+    const model = { providerID: "github-copilot", id: "test-model" };
+    const session = { sessionID: "chat", model };
+    const store = makeStore([copilot.provider], MINUTE, null);
+    expect(await store.refresh({ ...session, reason: "manual" })).toMatchObject({
+      generation: 0,
+      previewModel: model,
+    });
+    expect(await store.snapshot({ model, refresh: false })).not.toHaveProperty("previewModel");
+
+    const local = fakeProvider("cursor");
+    local.signInAs("unknown", false);
+    const mixed = makeStore([copilot.provider, local.provider], MINUTE, null);
+    const snapshot = await mixed.refresh({ ...session, reason: "manual" });
+    expect(snapshot.providers).toHaveLength(2);
+    expect(snapshot).not.toHaveProperty("previewModel");
+
+    const aggregate = fakeProvider();
+    const grouped = makeStore(
+      [copilot.provider, { ...aggregate.provider, key: "another-quota-check" }],
+      MINUTE,
+      null,
+    );
+    expect(await grouped.refresh({ ...session, reason: "manual" })).not.toHaveProperty(
+      "previewModel",
+    );
+    copilot.signInAs("other");
+    store.invalidateIdentity();
+    expect(await store.snapshot({ ...session, refresh: false })).toMatchObject({
+      generation: 1,
+    });
+  });
+
+  it("requires a reusable, completed check for empty providers in a preview", async () => {
+    const session = { sessionID: "chat", model: { providerID: "copilot", id: "test" } };
+    const copilot = fakeProvider();
+    const empty = fakeProvider("cursor");
+    empty.signInAs("empty");
+    empty.fetch.mockResolvedValue({ rows: [], empty: true, debug: [] });
+    const store = makeStore([copilot.provider, empty.provider], MINUTE, null);
+    expect(await store.refresh({ ...session, reason: "manual" })).toMatchObject({
+      previewModel: session.model,
+    });
+
+    clock += 2 * MINUTE;
+    const pending = deferred<ProviderFetch>();
+    empty.fetch.mockReturnValueOnce(pending.promise);
+    const refreshing = await store.snapshot(session);
+    pending.resolve({ rows: [], empty: true, debug: [] });
+    expect(refreshing.providers[1].refreshing).toBe(true);
+    expect(refreshing).not.toHaveProperty("previewModel");
+    await store.dispose();
+
+    empty.signInAs("temporary", false);
+    const mixed = makeStore([copilot.provider, empty.provider], MINUTE, null);
+    expect(await mixed.refresh({ ...session, reason: "manual" })).not.toHaveProperty(
+      "previewModel",
+    );
+    empty.signInAs("unchecked");
+    const unchecked = await mixed.snapshot({ ...session, refresh: false });
+    expect(unchecked.providers[1].checkedAtMs).toBeUndefined();
+    expect(unchecked).not.toHaveProperty("previewModel");
+  });
+
   it("does nothing at all until asked", async () => {
     const source = vi.fn();
     createQuotaStore({ source, file, now: () => clock });

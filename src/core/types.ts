@@ -197,4 +197,8 @@ export type QuotaSnapshot = {
   serverId: string;
   /** Grows with every snapshot the server builds: of two, the higher revision is newer. */
   revision: number;
+  /** Changes when the store invalidates its provider identities or settings. */
+  generation?: number;
+  /** Exact model for which this whole snapshot has identity-backed quota rows. */
+  previewModel?: { providerID: string; id: string };
 };
