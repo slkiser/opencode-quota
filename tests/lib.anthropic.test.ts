@@ -1132,6 +1132,33 @@ describe("OAuth credential sources", () => {
     expect(bearerTokensSent()).toEqual(["Bearer oauth-access-token-from-file"]);
   });
 
+  it("does not ask with an expired Claude Code token, and asks again once it is renewed", async () => {
+    useFakeNow();
+    setProcessPlatform("linux");
+    mockExecSequence(authenticatedWithoutQuotaSteps(2));
+    const credentials = (accessToken: string, expiresAt: number) =>
+      JSON.stringify({ claudeAiOauth: { accessToken, expiresAt } });
+    readFileMock.mockResolvedValue(credentials("expired-token", Date.now()));
+    fetchResponseMock.mockResolvedValue(
+      mockResponse(200, {
+        usage: { five_hour: { used_percentage: 5 }, seven_day: { used_percentage: 10 } },
+      }),
+    );
+
+    const expired = await getAnthropicDiagnostics();
+    expect(expired.quotaSupported).toBe(false);
+    expect(expired.oauthCredentialSource).toBe("claude-credentials");
+    expect(expired.facts).toEqual({ code: "login_expired" });
+    expect(expired.message).toContain("Claude Code sign-in expired");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    readFileMock.mockResolvedValue(credentials("renewed-token", Date.now() + 8 * 60 * 60_000));
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    const renewed = await getAnthropicDiagnostics();
+    expect(renewed.quota?.five_hour.percentRemaining).toBe(95);
+    expect(bearerTokensSent()).toEqual(["Bearer renewed-token"]);
+  });
   it.each([
     ["fails", false],
     ["stalls past the deadline", true],
