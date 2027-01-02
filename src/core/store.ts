@@ -838,7 +838,11 @@ export function createQuotaStore(deps: QuotaStoreDeps): QuotaStore {
       providers.some((provider) => provider.rows.length) &&
       [...groups.values()].every(
         ({ reusable, snapshot }) =>
-          !snapshot.error && (!snapshot.rows.length || (reusable && snapshot.okAtMs !== undefined)),
+          reusable &&
+          !snapshot.error &&
+          (snapshot.rows.length
+            ? snapshot.okAtMs !== undefined
+            : snapshot.checkedAtMs !== undefined && !snapshot.refreshing),
       );
     revision += 1;
     const snapshot: QuotaSnapshot = {

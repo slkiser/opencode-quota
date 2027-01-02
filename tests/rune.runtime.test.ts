@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { QuotaSnapshot } from "../src/core/types.js";
+import { createSessionCache } from "../src/rune/session-cache.js";
 import { SETTINGS_SCHEMA } from "../src/settings/schema.js";
 import { columnsOf } from "../src/view/columns.js";
 import { providerSnapshot, quotaRow } from "./helpers/fake-answers.js";
@@ -168,16 +169,82 @@ describe("shipped Rune window in a restricted VM", () => {
     h.dispose();
   });
 
+  it.each(["chat", "folder"])("evicts previews on a newer %s change", async (scope) => {
+    const h = host(savedChat);
+    h.call("snapshot").finish(cacheable("Previous check"));
+    await settle();
+    h.route({ ...otherChat, directory: "/other" });
+    const snapshot = cacheable("Updated", 2);
+    if (scope === "folder") delete snapshot.sessionID;
+    h.emit(changed, { snapshot }, { directory: savedChat.directory });
+    h.route(savedChat);
+    expect(h.composer.show(props)?.label).toBe("Quota…");
+    h.dispose();
+  });
+
+  it.each([{ sessionID: savedChat.id }, { data: { sessionID: savedChat.id } }])(
+    "invalidates a preview on model selection %j",
+    async (payload) => {
+      const h = host(savedChat);
+      h.call("snapshot").finish(cacheable("Previous check"));
+      await settle();
+      h.route(otherChat);
+      h.emit("session.model.selected", payload);
+      h.route(savedChat);
+      expect(h.composer.show(props)?.label).toBe("Quota…");
+      h.dispose();
+    },
+  );
+
+  it("rejects nonfinite revisions without blocking later direct replies", () => {
+    const cache = createSessionCache(vi.fn());
+    const { directory } = savedChat;
+    cache.capture(directory)(cacheable("Invalid", NaN));
+    expect(cache.preview(savedChat)).toBeUndefined();
+    cache.capture(directory)(cacheable("First"));
+    cache.observe(directory, cacheable("Invalid", Infinity));
+    cache.capture(directory)(cacheable("Second", 2));
+    expect(cache.preview(savedChat)?.snapshot.revision).toBe(2);
+  });
+
+  it("does not retire a confirmed server based on a change event", () => {
+    const invalidate = vi.fn();
+    const cache = createSessionCache(invalidate);
+    const { directory } = savedChat;
+    cache.capture(directory)(cacheable("First"));
+    cache.observe(directory, { ...cacheable("Unknown"), serverId: "unknown" });
+    expect(invalidate).toHaveBeenCalledOnce();
+    expect(cache.preview(savedChat)).toBeUndefined();
+    cache.capture(directory)(cacheable("Second", 2));
+    expect(cache.preview(savedChat)?.snapshot.revision).toBe(2);
+  });
+
+  it("rejects incomplete model identities at capture and preview time", () => {
+    const cache = createSessionCache(vi.fn());
+    const { directory } = savedChat;
+    const snapshot = cacheable("Invalid");
+    snapshot.previewModel!.providerID = "";
+    cache.capture(directory)(snapshot);
+    snapshot.previewModel!.providerID = savedChat.providerId;
+    expect(cache.preview(savedChat)).toBeUndefined();
+    cache.capture(directory)(snapshot);
+    expect(cache.preview(savedChat)).toBeDefined();
+    snapshot.previewModel!.id = "";
+    expect(cache.preview({ ...savedChat, modelId: "" })).toBeUndefined();
+  });
+
   it("uses a live result without a preview marker even before the preview expires", async () => {
     const h = host(savedChat);
     h.call("snapshot").finish(cacheable("Previous check"));
     await settle();
+    const timers = vi.getTimerCount();
     h.route(otherChat);
     h.route(savedChat);
     expect(h.composer.show(props)?.title).toContain("Previous check");
     const live = answer("Current model", 2, { "words.onlyCurrentModel": true });
     h.call("snapshot").finish({ ...live, generation: 0, sessionID: savedChat.id });
     await settle();
+    expect(vi.getTimerCount()).toBe(timers);
     expect(JSON.stringify(h.strip())).toContain("Current model");
     expect(h.composer.show(props)?.title).toContain("Current model");
     h.dispose();

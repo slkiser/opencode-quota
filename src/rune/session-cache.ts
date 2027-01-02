@@ -1,5 +1,5 @@
 import type { QuotaSnapshot } from "../core/types.js";
-import { isRecord } from "../lib/json-guards.js";
+import { finiteNumber, isRecord, nonEmptyString } from "../lib/json-guards.js";
 import type { RuneSession } from "./host-types.js";
 
 export const NAVIGATION_PREVIEW_MS = 500;
@@ -14,9 +14,15 @@ type Location = {
   serverId: string;
   generation?: number;
   blockedThrough?: number;
+  folderRevision?: number;
+  reconfirm?: boolean;
   retired: Set<string>;
   chats: Map<string, Chat>;
 };
+
+function validModel(model: QuotaSnapshot["previewModel"]) {
+  return !!nonEmptyString(model?.providerID) && !!nonEmptyString(model?.id);
+}
 
 function remember<Key, Value>(map: Map<Key, Value>, key: Key, value: Value, limit: number) {
   map.delete(key);
@@ -49,8 +55,15 @@ export function createSessionCache(invalidate: () => void) {
     invalidate();
   }
 
-  function observe(directory: string, value: unknown): Location | undefined {
+  function observe(directory: string, value: unknown, direct = false): Location | undefined {
     if (!isRecord(value) || typeof value.serverId !== "string") return;
+    const revision = finiteNumber(value.revision);
+    if (revision === undefined) {
+      const location = locations.get(directory);
+      if (!direct && location && value.sessionID === undefined && value.revision === undefined)
+        clearChats(location);
+      return;
+    }
     const generation =
       typeof value.generation === "number" && Number.isSafeInteger(value.generation)
         ? value.generation
@@ -58,6 +71,12 @@ export function createSessionCache(invalidate: () => void) {
     let location = locations.get(directory);
     if (location?.retired.has(value.serverId)) return;
     if (location?.serverId !== value.serverId) {
+      if (!direct && location) {
+        // An announcement can invalidate a preview, but only an RPC can retire a server.
+        clearChats(location);
+        if (generation === undefined) location.reconfirm = true;
+        return;
+      }
       const retired = location?.retired ?? new Set<string>();
       if (location) {
         retired.add(location.serverId);
@@ -75,14 +94,33 @@ export function createSessionCache(invalidate: () => void) {
       return;
     if (generation !== location.generation) {
       location.generation = generation;
+      location.folderRevision = undefined;
       clearChats(location);
     }
-    if (typeof value.sessionID === "string" && typeof value.revision === "number") {
+    if (direct && location.reconfirm) {
+      // After an unversioned replacement, use the first reply only to confirm the server.
+      location.reconfirm = false;
+      return;
+    }
+    if (location.folderRevision !== undefined && revision < location.folderRevision) return;
+    if (!direct && value.sessionID === undefined) {
+      location.folderRevision = revision;
+      let removed = false;
+      for (const [id, chat] of location.chats) {
+        if (chat.revision < revision) {
+          location.chats.delete(id);
+          removed = true;
+        }
+      }
+      if (removed) invalidate();
+    }
+    if (typeof value.sessionID === "string") {
       const previous = location.chats.get(value.sessionID);
-      if (!previous || value.revision >= previous.revision) {
+      if (!previous || revision >= previous.revision) {
         const cached = previous?.cached;
         const keep =
           cached &&
+          revision === previous.revision &&
           isRecord(value.previewModel) &&
           value.previewModel.providerID === cached.snapshot.previewModel?.providerID &&
           value.previewModel.id === cached.snapshot.previewModel?.id &&
@@ -90,7 +128,7 @@ export function createSessionCache(invalidate: () => void) {
         remember(
           location.chats,
           value.sessionID,
-          { revision: value.revision, ...(keep ? { cached } : {}) },
+          { revision, ...(keep ? { cached } : {}) },
           MAX_CHATS_PER_LOCATION,
         );
         if (cached && !keep) invalidate();
@@ -100,7 +138,9 @@ export function createSessionCache(invalidate: () => void) {
   }
 
   return {
-    observe,
+    observe(directory: string, value: unknown) {
+      observe(directory, value);
+    },
     reset() {
       epoch++;
       locations.clear();
@@ -126,8 +166,8 @@ export function createSessionCache(invalidate: () => void) {
         const currentServer = locations.get(directory)?.serverId;
         if (currentServer && currentServer !== serverAtStart && currentServer !== snapshot.serverId)
           return;
-        const location = observe(directory, snapshot);
-        if (!location || !snapshot.sessionID || !snapshot.previewModel) return;
+        const location = observe(directory, snapshot, true);
+        if (!location || !snapshot.sessionID || !validModel(snapshot.previewModel)) return;
         const previous = location.chats.get(snapshot.sessionID);
         if (!previous || snapshot.revision < previous.revision) return;
         const { sessionTokens: _tokens, resetNotices: _notices, ...quota } = snapshot;
@@ -142,6 +182,7 @@ export function createSessionCache(invalidate: () => void) {
       if (
         cached &&
         cached.expires > Date.now() &&
+        validModel(cached.snapshot.previewModel) &&
         cached.snapshot.previewModel?.providerID === session.providerId &&
         cached.snapshot.previewModel?.id === session.modelId
       )

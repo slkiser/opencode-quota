@@ -75,7 +75,8 @@ export default plugin.defineWindow((ctx) => {
       listen.onServer("credential.updated", serverKey, sessionCache.credentialsChanged),
       listen.onServer("credential.switched", serverKey, sessionCache.credentialsChanged),
       listen.onServer("session.model.selected", serverKey, (data) => {
-        if (typeof data.sessionID === "string") sessionCache.modelChanged(data.sessionID);
+        const selected = data.sessionID == null && isRecord(data.data) ? data.data : data;
+        if (typeof selected.sessionID === "string") sessionCache.modelChanged(selected.sessionID);
       }),
       listen.onServer(`rpc.${QUOTA_RPC_ID}.changed`, serverKey, (data, directory) => {
         const from = isRecord(data.eventLocation) ? data.eventLocation.directory : undefined;
@@ -242,6 +243,10 @@ export default plugin.defineWindow((ctx) => {
         directory: () => directory,
         onSnapshot(snapshot) {
           if (!active()) return;
+          if (snapshot.sessionID && snapshot.sessionID === sessionID) {
+            if (previewTimer !== undefined) clearTimeout(previewTimer);
+            previewUntil = 0;
+          }
           pending = undefined;
           if (snapshot.settings) preferences.receive(snapshot.settings);
           if (sessionID && !sessions.Routed()?.parentId) toasts.notices(snapshot);
