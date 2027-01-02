@@ -408,8 +408,8 @@ function readWindow(
 /**
  * The first of the response root and its nested usage objects that has the 5h and 7d windows.
  * A plan without one limit sends it as `null` (Ultra: `five_hour`, Enterprise: `seven_day`) and
- * keeps the other window. A missing or malformed window is still an unknown shape, and so is a
- * response where both windows are null.
+ * keeps the other window. A missing or malformed window is still an unknown shape. A response
+ * where both windows are null is returned so OAuth can still read monthly-only extra usage.
  */
 function findUsageWindows(data: unknown): {
   root: Record<string, unknown>;
@@ -420,12 +420,16 @@ function findUsageWindows(data: unknown): {
   if (!root) return null;
 
   const candidates = [root, ...NESTED_USAGE_KEYS.map((key) => asRecord(root[key]))];
+  let emptyWindows: { root: Record<string, unknown> } | null = null;
   for (const candidate of candidates) {
     if (!candidate) continue;
     const fiveHour = readWindow(candidate, "five_hour", "fiveHour");
     const sevenDay = readWindow(candidate, "seven_day", "sevenDay");
     if (fiveHour === undefined || sevenDay === undefined) continue;
-    if (fiveHour === null && sevenDay === null) continue;
+    if (fiveHour === null && sevenDay === null) {
+      emptyWindows ??= { root: candidate };
+      continue;
+    }
     return {
       root: candidate,
       ...(fiveHour ? { fiveHour } : {}),
@@ -433,7 +437,7 @@ function findUsageWindows(data: unknown): {
     };
   }
 
-  return null;
+  return emptyWindows;
 }
 
 /**
@@ -454,6 +458,7 @@ function parseOAuthUsageResponse(data: unknown): AnthropicQuotaResult | null {
 
   const extraUsage = parseExtraUsageQuota(windows.root["extra_usage"]);
   const fableWeekly = parseFableWeeklyWindow(windows.root["limits"]);
+  if (!windows.fiveHour && !windows.sevenDay && !extraUsage && !fableWeekly) return null;
   return {
     success: true,
     ...(windows.fiveHour ? { five_hour: windows.fiveHour } : {}),

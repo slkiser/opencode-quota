@@ -37,6 +37,7 @@ import { __resetResolvedAuthIdentityForTests } from "../src/lib/resolved-auth-id
 import { anthropicProvider } from "../src/providers/anthropic.js";
 import { defaultSettings } from "../src/settings/index.js";
 import fableWeeklyUsage from "./fixtures/anthropic/fable-weekly.sanitized.json";
+import monthlyOnlyLimitUsage from "./fixtures/anthropic/monthly-only-limit.sanitized.json";
 import noFiveHourUsage from "./fixtures/anthropic/no-five-hour-limit.sanitized.json";
 import noWeeklyLimitUsage from "./fixtures/anthropic/no-weekly-limit.sanitized.json";
 import { createFakeIntegration } from "./helpers/fake-integration.js";
@@ -325,6 +326,24 @@ describe("usage response parsing", () => {
       extra_usage: { percentRemaining: 75 },
       fable_weekly: { percentRemaining: 98, resetTimeIso: "2026-07-27T07:00:00.268Z" },
     });
+  });
+
+  it("parses monthly-only Enterprise usage when both windows are null", () => {
+    expect(parseOAuthUsageResponse(monthlyOnlyLimitUsage)).toEqual({
+      success: true,
+      extra_usage: { percentRemaining: 75 },
+    });
+    expect(parseUsageResponse(monthlyOnlyLimitUsage)).toBeNull();
+  });
+
+  it("still returns null for both null windows without usable extra usage", () => {
+    expect(
+      parseOAuthUsageResponse({
+        five_hour: null,
+        seven_day: null,
+        extra_usage: { is_enabled: false, utilization: 25 },
+      }),
+    ).toBeNull();
   });
 
   it.each([

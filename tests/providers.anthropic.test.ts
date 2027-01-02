@@ -21,6 +21,7 @@ import {
 import { createRuntimeProviderIdResolver } from "../src/lib/runtime-provider-ids.js";
 import { anthropicProvider } from "../src/providers/anthropic.js";
 import fableWeeklyUsage from "./fixtures/anthropic/fable-weekly.sanitized.json";
+import monthlyOnlyLimitUsage from "./fixtures/anthropic/monthly-only-limit.sanitized.json";
 import noFiveHourUsage from "./fixtures/anthropic/no-five-hour-limit.sanitized.json";
 import noWeeklyLimitUsage from "./fixtures/anthropic/no-weekly-limit.sanitized.json";
 import type { CredentialDatabaseRow } from "./helpers/credential-database.js";
@@ -762,6 +763,18 @@ describe("anthropic provider", () => {
       ["anthropic.five_hour", "work", "5h", "five_hour", 88, FIVE_HOUR_RESET],
       ["anthropic.extra_usage", "work", "Extra usage", "month", 75, null],
       ["anthropic.weekly_fable", "work", "Fable", "week", 98, WEEKLY_RESET],
+    ]);
+    expect(fetched.debug).toContainEqual({ key: "quota_supported", value: "true" });
+  });
+
+  it("shows the monthly row for a plan with no 5-hour or weekly limit", async () => {
+    world.storeLogins([claudeLogin("work")]);
+    fakeHttp(() => monthlyOnlyLimitUsage);
+
+    const fetched = await fetchRows(anthropicProvider, { anthropicBinaryPath: missingClaude() });
+
+    expect(rowSummary(fetched.rows)).toEqual([
+      ["anthropic.extra_usage", "work", "Extra usage", "month", 75, null],
     ]);
     expect(fetched.debug).toContainEqual({ key: "quota_supported", value: "true" });
   });
